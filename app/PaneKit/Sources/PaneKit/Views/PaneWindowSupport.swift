@@ -140,6 +140,11 @@ private struct PaneWindowDragBlocker: NSViewRepresentable {
 
 /// Sits behind a text field and makes that field the window's first responder: once when it appears, and again
 /// whenever the first responder changes to something that isn't a field being edited.
+///
+/// It only takes focus back while its window is the key window. Windows share the editor that a text field
+/// types into, so a field in one window loses focus when a field in another starts editing. Two windows that
+/// each took it back would pass it between them without end. A window that lost focus that way takes it back
+/// when it next becomes key.
 private struct PaneFocusHolder: NSViewRepresentable {
 
     func makeNSView(context: Context) -> HolderView {
@@ -159,8 +164,19 @@ private struct PaneFocusHolder: NSViewRepresentable {
                     MainActor.assumeIsolated { self?.claim(force: false) }
                 }
             }
-            if window != nil {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+            if let window {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(windowDidBecomeKey), name: NSWindow.didBecomeKeyNotification, object: window
+                )
                 claimOnAppear(attempts: 5)
+            }
+        }
+
+        @objc private func windowDidBecomeKey(_ notification: Notification) {
+            // The click that brings the window forward may be about to move focus, so look once it has.
+            RunLoop.main.perform { [weak self] in
+                MainActor.assumeIsolated { self?.claim(force: false) }
             }
         }
 
@@ -183,10 +199,13 @@ private struct PaneFocusHolder: NSViewRepresentable {
         }
 
         /// Focuses the field. Unless forced, a field being edited elsewhere keeps the focus it has, so renaming
-        /// a tab works while the field is on screen.
+        /// a tab works while the field is on screen, and a window that isn't key leaves focus where it is.
         private func claim(force: Bool) {
             guard let window, let field, field.currentEditor() == nil else { return }
-            if !force, let text = window.firstResponder as? NSTextView, text.isEditable { return }
+            if !force {
+                guard window.isKeyWindow else { return }
+                if let text = window.firstResponder as? NSTextView, text.isEditable { return }
+            }
             guard window.makeFirstResponder(field) else { return }
             // Taking focus selects the text. Put the insertion point at the end so typing adds to it.
             field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
