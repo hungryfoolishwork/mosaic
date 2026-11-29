@@ -177,6 +177,18 @@ public final class PanelStore<Route: PanelRoute> {
         updatePanel(nil) { tab, _ in tab.focusNeighbor(direction) }
     }
 
+    /// Moves a panel one step in a direction within its tab. Without an ID, moves the focused panel.
+    public func movePanel(_ id: UUID? = nil, toward direction: SplitDirection) {
+        guard configuration.allowsSplits else { return }
+        updatePanel(id) { tab, panelID in tab.movePanel(panelID, toward: direction) }
+    }
+
+    /// Moves a panel next to another panel in the same tab, as dropping it on that side of the panel does.
+    public func movePanel(_ id: UUID, beside target: UUID, direction: SplitDirection) {
+        guard configuration.allowsSplits else { return }
+        updatePanel(id) { tab, panelID in tab.movePanel(panelID, beside: target, direction: direction) }
+    }
+
     public func toggleExpanded(_ id: UUID? = nil) {
         guard configuration.allowsSplits else { return }
         updatePanel(id) { tab, panelID in tab.toggleExpanded(panelID) }

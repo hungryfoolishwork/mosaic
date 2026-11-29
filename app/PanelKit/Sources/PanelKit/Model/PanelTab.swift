@@ -78,6 +78,33 @@ public struct PanelTab<Route: PanelRoute>: Identifiable, Hashable, Codable, Send
         }
     }
 
+    /// Moves a panel next to another panel in the tab and focuses it. Returns false when nothing would change.
+    @discardableResult
+    public mutating func movePanel(_ id: UUID, beside target: UUID, direction: SplitDirection) -> Bool {
+        guard let moved = layout?.moving(id, beside: target, direction: direction) else { return false }
+        layout = moved
+        focusedPanelID = id
+        expandedPanelID = nil
+        return true
+    }
+
+    /// Moves a panel one step in a direction and focuses it. See `SplitLayout.moving(_:toward:)` for what a
+    /// step is. Returns false when the panel can't go that way.
+    @discardableResult
+    public mutating func movePanel(_ id: UUID, toward direction: SplitDirection) -> Bool {
+        guard canMovePanel(id, toward: direction), let moved = layout?.moving(id, toward: direction) else {
+            return false
+        }
+        layout = moved
+        focusedPanelID = id
+        return true
+    }
+
+    /// Whether a panel has somewhere to go in a direction. Nothing moves while a panel is expanded.
+    public func canMovePanel(_ id: UUID, toward direction: SplitDirection) -> Bool {
+        expandedPanelID == nil && layout?.moving(id, toward: direction) != nil
+    }
+
     public mutating func focus(_ id: UUID) {
         guard panel(id) != nil, focusedPanelID != id else { return }
         focusedPanelID = id

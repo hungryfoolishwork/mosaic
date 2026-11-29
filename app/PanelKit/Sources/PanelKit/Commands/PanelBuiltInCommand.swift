@@ -11,6 +11,10 @@ public enum PanelBuiltInCommand: String, CaseIterable, Sendable {
     case focusRight
     case focusUp
     case focusDown
+    case movePanelLeft
+    case movePanelRight
+    case movePanelUp
+    case movePanelDown
     case back
     case forward
     case newTab
@@ -35,6 +39,10 @@ public struct PanelKeymap: Sendable {
             .focusRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .option]),
             .focusUp: KeyboardShortcut(.upArrow, modifiers: [.command, .option]),
             .focusDown: KeyboardShortcut(.downArrow, modifiers: [.command, .option]),
+            .movePanelLeft: KeyboardShortcut(.leftArrow, modifiers: [.command, .control]),
+            .movePanelRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .control]),
+            .movePanelUp: KeyboardShortcut(.upArrow, modifiers: [.command, .control]),
+            .movePanelDown: KeyboardShortcut(.downArrow, modifiers: [.command, .control]),
             .back: KeyboardShortcut("[", modifiers: .command),
             .forward: KeyboardShortcut("]", modifiers: .command),
             .newTab: KeyboardShortcut("t", modifiers: .command),
@@ -58,6 +66,7 @@ extension PanelStore {
             [.commandPalette],
             [.splitRight, .splitDown, .expandPanel, .closePanel],
             [.focusLeft, .focusRight, .focusUp, .focusDown],
+            [.movePanelLeft, .movePanelRight, .movePanelUp, .movePanelDown],
             [.back, .forward],
             [.newTab, .closeTab, .nextTab, .previousTab, .renameTab],
         ]
@@ -125,6 +134,21 @@ extension PanelStore {
             let hasNeighbor = panel.flatMap { tab?.layout?.neighbor(of: $0.id, toward: direction) } != nil
             return make(title, enabled: hasNeighbor && tab?.expandedPanelID == nil) {
                 self.focusNeighbor(direction)
+            }
+
+        case .movePanelLeft, .movePanelRight, .movePanelUp, .movePanelDown:
+            guard configuration.allowsSplits else { return nil }
+            let direction: SplitDirection
+            let title: String
+            switch kind {
+            case .movePanelLeft: (direction, title) = (.left, "Move Panel Left")
+            case .movePanelRight: (direction, title) = (.right, "Move Panel Right")
+            case .movePanelUp: (direction, title) = (.up, "Move Panel Up")
+            default: (direction, title) = (.down, "Move Panel Down")
+            }
+            let canMove = panel.map { tab?.canMovePanel($0.id, toward: direction) == true } ?? false
+            return make(title, enabled: canMove) {
+                self.movePanel(toward: direction)
             }
 
         case .back:

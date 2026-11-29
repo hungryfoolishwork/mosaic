@@ -12,6 +12,8 @@ struct PanelCrumbButton<Route: PanelRoute>: View {
     /// Whether this is the last crumb, the route the panel is showing.
     let isCurrent: Bool
     let showsTitle: Bool
+    /// The width the title asks for when the bar is being measured. Nil asks for the whole title.
+    var titleIdealWidth: CGFloat?
     let onSelect: (Route) -> Void
 
     @State private var isHovering = false
@@ -66,6 +68,7 @@ struct PanelCrumbButton<Route: PanelRoute>: View {
                         .foregroundStyle(Color.panelLabel)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .frame(idealWidth: titleIdealWidth, alignment: .leading)
                 }
             }
             #if os(macOS)
