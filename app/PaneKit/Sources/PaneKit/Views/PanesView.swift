@@ -1,26 +1,26 @@
 import SwiftUI
 
-/// A tabbed window of split panels with a workspace switcher and a command palette.
+/// A tabbed window of split panes with a workspace switcher and a command palette.
 ///
 /// The view draws the chrome and you supply what goes in it: a view for each route, how a route is described
 /// in the title bar and tabs, and any commands of your own for the palette.
 ///
 /// ```swift
-/// PanelsView(store) { route in
-///     PanelDescription(route.title, icon: .symbol("doc"))
+/// PanesView(store) { route in
+///     PaneDescription(route.title, icon: .symbol("doc"))
 /// } content: { context in
 ///     DocumentView(context.route)
 /// }
 /// ```
 ///
-/// Turn parts off through `PanelStore.configuration`. With the switcher and the tabs both off, the top bar goes
-/// away and what is left is a split view whose panels each keep a history.
-public struct PanelsView<Route: PanelRoute, Content: View>: View {
-    private let store: PanelStore<Route>
-    private let workspaceLabel: (String) -> PanelLabel
-    private let describe: (Route) -> PanelDescription<Route>
-    private let commands: () -> [PanelCommandSection]
-    private let content: (PanelContext<Route>) -> Content
+/// Turn parts off through `PaneStore.configuration`. With the switcher and the tabs both off, the top bar goes
+/// away and what is left is a split view whose panes each keep a history.
+public struct PanesView<Route: PaneRoute, Content: View>: View {
+    private let store: PaneStore<Route>
+    private let workspaceLabel: (String) -> PaneLabel
+    private let describe: (Route) -> PaneDescription<Route>
+    private let commands: () -> [PaneCommandSection]
+    private let content: (PaneContext<Route>) -> Content
 
     /// - Parameters:
     ///   - store: The state to show and act on.
@@ -28,13 +28,13 @@ public struct PanelsView<Route: PanelRoute, Content: View>: View {
     ///   - commands: Your sections for the command palette, listed after the built-in shortcuts. Commands with
     ///     a shortcut respond to it whenever the window is active.
     ///   - describe: The title, icon and breadcrumb for a route.
-    ///   - content: The view for a panel.
+    ///   - content: The view for a pane.
     public init(
-        _ store: PanelStore<Route>,
-        workspaceLabel: @escaping (String) -> PanelLabel = { PanelLabel($0) },
-        commands: @escaping () -> [PanelCommandSection] = { [] },
-        describe: @escaping (Route) -> PanelDescription<Route>,
-        @ViewBuilder content: @escaping (PanelContext<Route>) -> Content
+        _ store: PaneStore<Route>,
+        workspaceLabel: @escaping (String) -> PaneLabel = { PaneLabel($0) },
+        commands: @escaping () -> [PaneCommandSection] = { [] },
+        describe: @escaping (Route) -> PaneDescription<Route>,
+        @ViewBuilder content: @escaping (PaneContext<Route>) -> Content
     ) {
         self.store = store
         self.workspaceLabel = workspaceLabel
@@ -49,17 +49,17 @@ public struct PanelsView<Route: PanelRoute, Content: View>: View {
 
         VStack {
             if configuration.showsTopBar {
-                PanelTopBar(store: store, workspaceLabel: workspaceLabel, tabTitle: title)
+                PaneTopBar(store: store, workspaceLabel: workspaceLabel, tabTitle: title)
             }
             ZStack(alignment: .top) {
-                tabs
+                tabs(sections)
                 palette(sections)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(PanelMetrics.gutter)
-        .background(Color.panelGutter)
-        .background { PanelShortcuts(commands: shortcutCommands(in: sections), run: store.run) }
+        .padding(PaneMetrics.gutter)
+        .background(Color.paneGutter)
+        .background { PaneShortcuts(commands: shortcutCommands(in: sections), run: store.run) }
         .ignoresSafeArea(.container, edges: configuration.extendsIntoTitleBar && configuration.showsTopBar ? .top : [])
         .focusedSceneValue(store)
     }
@@ -69,12 +69,15 @@ public struct PanelsView<Route: PanelRoute, Content: View>: View {
     /// Every tab in the workspace stays in the hierarchy so switching tabs keeps each one's state. Only the
     /// selected tab is visible.
     @ViewBuilder
-    private var tabs: some View {
+    private func tabs(_ sections: [PaneCommandSection]) -> some View {
         if let workspace = store.workspace {
             ZStack {
                 ForEach(workspace.tabs) { tab in
                     let isSelected = tab.id == workspace.selectedTabID
-                    PanelSplitView(store: store, tab: tab, isActive: isSelected, describe: describe, content: content)
+                    PaneSplitView(
+                        store: store, tab: tab, isActive: isSelected, commands: sections,
+                        describe: describe, content: content
+                    )
                         .opacity(isSelected ? 1 : 0)
                         .allowsHitTesting(isSelected)
                         .accessibilityHidden(!isSelected)
@@ -84,39 +87,40 @@ public struct PanelsView<Route: PanelRoute, Content: View>: View {
         }
     }
 
-    private func title(for tab: PanelTab<Route>) -> String {
+    private func title(for tab: PaneTab<Route>) -> String {
         if let title = tab.customTitle {
             return title
         }
-        if let panel = tab.focusedPanel {
-            return describe(panel.route).title
+        if let route = tab.titlePane?.route {
+            return describe(route).title
         }
         return store.configuration.newTabTitle
     }
 
     // MARK: Palette
 
-    /// An empty tab shows the palette in place. Otherwise it floats over the panels while presented, and a
-    /// click outside it dismisses it.
+    /// An empty tab shows the palette in place. Otherwise it floats over the panes while presented, and a
+    /// click outside it dismisses it. A focused empty pane shows its own palette, so nothing floats over it.
     @ViewBuilder
-    private func palette(_ sections: [PanelCommandSection]) -> some View {
-        let isInline = store.showsPaletteInPlace
-        if store.configuration.showsCommandPalette, isInline || store.isPalettePresented {
+    private func palette(_ sections: [PaneCommandSection]) -> some View {
+        let isInline = store.tab?.isEmpty ?? true
+        let isFloating = store.isPalettePresented && !store.showsPaletteInPlace
+        if store.configuration.showsCommandPalette, isInline || isFloating {
             ZStack(alignment: .top) {
                 if !isInline {
                     Color.clear
                         .contentShape(Rectangle())
                         .onTapGesture { store.dismissPalette() }
                 }
-                PanelCommandPalette(
+                PaneCommandPalette(
                     sections: sections,
                     placeholder: store.configuration.palettePlaceholder,
-                    isInline: isInline,
+                    placement: isInline ? .tab : .floating,
                     promptID: Binding { store.palettePromptID } set: { store.palettePromptID = $0 },
                     onDismiss: { store.dismissPalette() }
                 )
-                .padding(.top, PanelMetrics.paletteOffset)
-                .padding(.horizontal, PanelMetrics.gutter)
+                .padding(.top, PaneMetrics.paletteOffset)
+                .padding(.horizontal, PaneMetrics.gutter)
             }
             // A new tab or a new presentation starts with an empty field.
             .id(PaletteIdentity(tabID: store.tab?.id, isInline: isInline))
@@ -132,43 +136,43 @@ public struct PanelsView<Route: PanelRoute, Content: View>: View {
 
     /// Everything the palette can run: the built-in commands, the app's sections, then ways to jump to another
     /// tab or workspace. The command that shows the palette is left out, since the palette is already showing.
-    private var sections: [PanelCommandSection] {
-        let builtIn = store.builtInCommands.filter { $0.id != PanelBuiltInCommand.commandPalette.commandID }
-        var sections = [PanelCommandSection(commands: builtIn)]
+    private var sections: [PaneCommandSection] {
+        let builtIn = store.builtInCommands.filter { $0.id != PaneBuiltInCommand.commandPalette.commandID }
+        var sections = [PaneCommandSection(commands: builtIn)]
         sections += commands()
 
         if store.configuration.showsTabs, let workspace = store.workspace, workspace.tabs.count > 1 {
             let commands = workspace.tabs.map { tab in
-                PanelCommand(
-                    id: "panelkit.tab.\(tab.id)", title: "Go to \(title(for: tab))", icon: .symbol("rectangle.on.rectangle"),
+                PaneCommand(
+                    id: "panekit.tab.\(tab.id)", title: "Go to \(title(for: tab))", icon: .symbol("rectangle.on.rectangle"),
                     keywords: ["tab"], isEnabled: tab.id != workspace.selectedTabID
                 ) { store.selectTab(tab.id) }
             }
-            sections.append(PanelCommandSection("Tabs", commands: commands))
+            sections.append(PaneCommandSection("Tabs", commands: commands))
         }
         if store.configuration.showsSwitcher, store.workspaces.count > 1 {
             let commands = store.workspaces.map { workspace in
                 let label = workspaceLabel(workspace.id)
-                return PanelCommand(
-                    id: "panelkit.workspace.\(workspace.id)", title: "Switch to \(label.title)", icon: label.icon,
+                return PaneCommand(
+                    id: "panekit.workspace.\(workspace.id)", title: "Switch to \(label.title)", icon: label.icon,
                     keywords: ["workspace"], isEnabled: workspace.id != store.state.selectedWorkspaceID
                 ) { store.selectWorkspace(workspace.id) }
             }
-            sections.append(PanelCommandSection("Workspaces", commands: commands))
+            sections.append(PaneCommandSection("Workspaces", commands: commands))
         }
         return sections
     }
 
     /// Every command that has a keyboard shortcut, including the one that shows the palette.
-    private func shortcutCommands(in sections: [PanelCommandSection]) -> [PanelCommand] {
+    private func shortcutCommands(in sections: [PaneCommandSection]) -> [PaneCommand] {
         sections.flatMap(\.commands) + [store.command(.commandPalette)].compactMap { $0 }
     }
 }
 
 /// Invisible buttons that give every command with a keyboard shortcut a way to fire while the window is active.
-private struct PanelShortcuts: View {
-    let commands: [PanelCommand]
-    let run: (PanelCommand) -> Void
+private struct PaneShortcuts: View {
+    let commands: [PaneCommand]
+    let run: (PaneCommand) -> Void
 
     var body: some View {
         ZStack {

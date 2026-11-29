@@ -1,7 +1,7 @@
 import SwiftUI
-import PanelKit
+import PaneKit
 
-/// Stand-in content so the panel interface has something to show until Noah reads from a real server.
+/// Stand-in content so the pane interface has something to show until Noah reads from a real server.
 /// Everything here is made up and meant to be replaced.
 @MainActor
 enum SampleLibrary {
@@ -23,7 +23,7 @@ enum SampleLibrary {
             kind == .file ? .file(path) : .folder(path)
         }
 
-        var icon: PanelIcon {
+        var icon: PaneIcon {
             switch kind {
             case .notebook: .image(Image("Package/Package", bundle: .module))
             case .folder: .image(Image("Folder/Folder", bundle: .module))
@@ -89,8 +89,8 @@ enum SampleLibrary {
     }
 
     /// A breadcrumb menu entry. Folders get a submenu of their contents.
-    static func menuItem(_ item: Item) -> PanelMenuItem<Route> {
-        var result = PanelMenuItem<Route>(item.name, icon: item.icon, route: item.route)
+    static func menuItem(_ item: Item) -> PaneMenuItem<Route> {
+        var result = PaneMenuItem<Route>(item.name, icon: item.icon, route: item.route)
         if item.kind != .file {
             result.children = { children(of: item.path).map { menuItem($0) } }
         }
@@ -106,16 +106,16 @@ enum SampleLibrary {
     static func paragraphs(for item: Item) -> [String] {
         [
             "This is sample text standing in for \(item.name). Noah does not load real files yet, so every document shows the same few paragraphs.",
-            "Use it to try the window: split this panel to the right or down, jump somewhere else from the breadcrumb above, then step back and forward through where you have been.",
-            "Each panel keeps its own history. Each tab keeps its own arrangement of panels, and each server keeps its own tabs.",
+            "Use it to try the window: split this pane to the right or down, jump somewhere else from the breadcrumb above, then step back and forward through where you have been.",
+            "Each pane keeps its own history. Each tab keeps its own arrangement of panes, and each server keeps its own tabs.",
         ]
     }
 }
 
-/// Lists a folder's contents. Clicking an item opens it in the same panel.
+/// Lists a folder's contents. Clicking an item opens it in the same pane.
 struct SampleFolderView: View {
     let item: SampleLibrary.Item
-    let context: PanelContext<Route>
+    let context: PaneContext<Route>
 
     var body: some View {
         ScrollView {
@@ -125,7 +125,7 @@ struct SampleFolderView: View {
                         context.navigate(to: child.route)
                     } label: {
                         HStack(spacing: 8) {
-                            PanelIconView(child.icon)
+                            PaneIconView(child.icon)
                             Text(child.name)
                                 .font(.small)
                             Spacer(minLength: 0)

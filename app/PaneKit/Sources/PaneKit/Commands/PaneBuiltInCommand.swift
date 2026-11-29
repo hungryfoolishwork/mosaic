@@ -1,22 +1,22 @@
 import SwiftUI
 
-/// The commands PanelKit provides itself. Use these to look up or change their shortcuts in `PanelKeymap`.
-public enum PanelBuiltInCommand: String, CaseIterable, Sendable {
+/// The commands PaneKit provides itself. Use these to look up or change their shortcuts in `PaneKeymap`.
+public enum PaneBuiltInCommand: String, CaseIterable, Sendable {
     case commandPalette
     case splitLeft
     case splitRight
     case splitUp
     case splitDown
-    case expandPanel
-    case closePanel
+    case expandPane
+    case closePane
     case focusLeft
     case focusRight
     case focusUp
     case focusDown
-    case movePanelLeft
-    case movePanelRight
-    case movePanelUp
-    case movePanelDown
+    case movePaneLeft
+    case movePaneRight
+    case movePaneUp
+    case movePaneDown
     case back
     case forward
     case newTab
@@ -26,14 +26,14 @@ public enum PanelBuiltInCommand: String, CaseIterable, Sendable {
     case renameTab
 }
 
-extension PanelBuiltInCommand {
-    /// The `PanelCommand.id` of the built-in command.
-    public var commandID: String { "panelkit.\(rawValue)" }
+extension PaneBuiltInCommand {
+    /// The `PaneCommand.id` of the built-in command.
+    public var commandID: String { "panekit.\(rawValue)" }
 }
 
 /// The keyboard shortcuts for the built-in commands. Assign nil to leave a command without one.
-public struct PanelKeymap: Sendable {
-    private var shortcuts: [PanelBuiltInCommand: KeyboardShortcut]
+public struct PaneKeymap: Sendable {
+    private var shortcuts: [PaneBuiltInCommand: KeyboardShortcut]
 
     public init() {
         shortcuts = [
@@ -42,16 +42,16 @@ public struct PanelKeymap: Sendable {
             .splitRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .shift]),
             .splitUp: KeyboardShortcut(.upArrow, modifiers: [.command, .shift]),
             .splitDown: KeyboardShortcut(.downArrow, modifiers: [.command, .shift]),
-            .expandPanel: KeyboardShortcut(.return, modifiers: [.command, .shift]),
-            .closePanel: KeyboardShortcut("w", modifiers: .command),
+            .expandPane: KeyboardShortcut(.return, modifiers: [.command, .shift]),
+            .closePane: KeyboardShortcut("w", modifiers: .command),
             .focusLeft: KeyboardShortcut(.leftArrow, modifiers: [.command, .option]),
             .focusRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .option]),
             .focusUp: KeyboardShortcut(.upArrow, modifiers: [.command, .option]),
             .focusDown: KeyboardShortcut(.downArrow, modifiers: [.command, .option]),
-            .movePanelLeft: KeyboardShortcut(.leftArrow, modifiers: [.command, .control]),
-            .movePanelRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .control]),
-            .movePanelUp: KeyboardShortcut(.upArrow, modifiers: [.command, .control]),
-            .movePanelDown: KeyboardShortcut(.downArrow, modifiers: [.command, .control]),
+            .movePaneLeft: KeyboardShortcut(.leftArrow, modifiers: [.command, .control]),
+            .movePaneRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .control]),
+            .movePaneUp: KeyboardShortcut(.upArrow, modifiers: [.command, .control]),
+            .movePaneDown: KeyboardShortcut(.downArrow, modifiers: [.command, .control]),
             .back: KeyboardShortcut("[", modifiers: .command),
             .forward: KeyboardShortcut("]", modifiers: .command),
             .newTab: KeyboardShortcut("t", modifiers: .command),
@@ -62,21 +62,21 @@ public struct PanelKeymap: Sendable {
         ]
     }
 
-    public subscript(command: PanelBuiltInCommand) -> KeyboardShortcut? {
+    public subscript(command: PaneBuiltInCommand) -> KeyboardShortcut? {
         get { shortcuts[command] }
         set { shortcuts[command] = newValue }
     }
 }
 
-extension PanelStore {
+extension PaneStore {
 
     /// The built-in commands that apply under the current configuration, grouped the way a menu would list them.
-    public var builtInCommandGroups: [[PanelCommand]] {
-        let groups: [[PanelBuiltInCommand]] = [
+    public var builtInCommandGroups: [[PaneCommand]] {
+        let groups: [[PaneBuiltInCommand]] = [
             [.commandPalette],
-            [.splitLeft, .splitRight, .splitUp, .splitDown, .expandPanel, .closePanel],
+            [.splitLeft, .splitRight, .splitUp, .splitDown, .expandPane, .closePane],
             [.focusLeft, .focusRight, .focusUp, .focusDown],
-            [.movePanelLeft, .movePanelRight, .movePanelUp, .movePanelDown],
+            [.movePaneLeft, .movePaneRight, .movePaneUp, .movePaneDown],
             [.back, .forward],
             [.newTab, .closeTab, .nextTab, .previousTab, .renameTab],
         ]
@@ -85,19 +85,19 @@ extension PanelStore {
             .filter { !$0.isEmpty }
     }
 
-    public var builtInCommands: [PanelCommand] {
+    public var builtInCommands: [PaneCommand] {
         builtInCommandGroups.flatMap { $0 }
     }
 
     /// A built-in command, or nil when the configuration turns its feature off.
-    public func command(_ kind: PanelBuiltInCommand) -> PanelCommand? {
+    public func command(_ kind: PaneBuiltInCommand) -> PaneCommand? {
         let tab = tab
-        let panel = tab?.focusedPanel
-        let panelCount = tab?.panels.count ?? 0
+        let pane = tab?.focusedPane
+        let paneCount = tab?.panes.count ?? 0
         let tabCount = workspace?.tabs.count ?? 0
 
-        func make(_ title: String, enabled: Bool = true, _ action: @escaping @MainActor () -> Void) -> PanelCommand {
-            PanelCommand(
+        func make(_ title: String, enabled: Bool = true, _ action: @escaping @MainActor () -> Void) -> PaneCommand {
+            PaneCommand(
                 id: kind.commandID, title: title,
                 shortcut: configuration.keymap[kind], isEnabled: enabled, action: action
             )
@@ -113,58 +113,58 @@ extension PanelStore {
             let direction: SplitDirection
             let title: String
             switch kind {
-            case .splitLeft: (direction, title) = (.left, "Split Panel Left")
-            case .splitRight: (direction, title) = (.right, "Split Panel Right")
-            case .splitUp: (direction, title) = (.up, "Split Panel Up")
-            default: (direction, title) = (.down, "Split Panel Down")
+            case .splitLeft: (direction, title) = (.left, "Split Pane Left")
+            case .splitRight: (direction, title) = (.right, "Split Pane Right")
+            case .splitUp: (direction, title) = (.up, "Split Pane Up")
+            default: (direction, title) = (.down, "Split Pane Down")
             }
-            return make(title, enabled: panel != nil) {
+            return make(title, enabled: pane != nil) {
                 self.split(direction)
             }
-        case .expandPanel:
+        case .expandPane:
             guard configuration.allowsSplits else { return nil }
-            let isExpanded = tab?.expandedPanelID != nil
-            return make(isExpanded ? "Restore Panels" : "Expand Panel", enabled: panelCount > 1) {
+            let isExpanded = tab?.expandedPaneID != nil
+            return make(isExpanded ? "Restore Panes" : "Expand Pane", enabled: paneCount > 1) {
                 self.toggleExpanded()
             }
 
-        case .closePanel:
-            return make("Close Panel", enabled: panel != nil) { self.closePanel() }
+        case .closePane:
+            return make("Close Pane", enabled: pane != nil) { self.closePane() }
 
         case .focusLeft, .focusRight, .focusUp, .focusDown:
             guard configuration.allowsSplits else { return nil }
             let direction: SplitDirection
             let title: String
             switch kind {
-            case .focusLeft: (direction, title) = (.left, "Focus Panel Left")
-            case .focusRight: (direction, title) = (.right, "Focus Panel Right")
-            case .focusUp: (direction, title) = (.up, "Focus Panel Above")
-            default: (direction, title) = (.down, "Focus Panel Below")
+            case .focusLeft: (direction, title) = (.left, "Focus Pane Left")
+            case .focusRight: (direction, title) = (.right, "Focus Pane Right")
+            case .focusUp: (direction, title) = (.up, "Focus Pane Above")
+            default: (direction, title) = (.down, "Focus Pane Below")
             }
-            let hasNeighbor = panel.flatMap { tab?.layout?.neighbor(of: $0.id, toward: direction) } != nil
-            return make(title, enabled: hasNeighbor && tab?.expandedPanelID == nil) {
+            let hasNeighbor = pane.flatMap { tab?.layout?.neighbor(of: $0.id, toward: direction) } != nil
+            return make(title, enabled: hasNeighbor && tab?.expandedPaneID == nil) {
                 self.focusNeighbor(direction)
             }
 
-        case .movePanelLeft, .movePanelRight, .movePanelUp, .movePanelDown:
+        case .movePaneLeft, .movePaneRight, .movePaneUp, .movePaneDown:
             guard configuration.allowsSplits else { return nil }
             let direction: SplitDirection
             let title: String
             switch kind {
-            case .movePanelLeft: (direction, title) = (.left, "Move Panel Left")
-            case .movePanelRight: (direction, title) = (.right, "Move Panel Right")
-            case .movePanelUp: (direction, title) = (.up, "Move Panel Up")
-            default: (direction, title) = (.down, "Move Panel Down")
+            case .movePaneLeft: (direction, title) = (.left, "Move Pane Left")
+            case .movePaneRight: (direction, title) = (.right, "Move Pane Right")
+            case .movePaneUp: (direction, title) = (.up, "Move Pane Up")
+            default: (direction, title) = (.down, "Move Pane Down")
             }
-            let canMove = panel.map { tab?.canMovePanel($0.id, toward: direction) == true } ?? false
+            let canMove = pane.map { tab?.canMovePane($0.id, toward: direction) == true } ?? false
             return make(title, enabled: canMove) {
-                self.movePanel(toward: direction)
+                self.movePane(toward: direction)
             }
 
         case .back:
-            return make("Back", enabled: panel?.history.canGoBack == true) { self.goBack() }
+            return make("Back", enabled: pane?.history.canGoBack == true) { self.goBack() }
         case .forward:
-            return make("Forward", enabled: panel?.history.canGoForward == true) { self.goForward() }
+            return make("Forward", enabled: pane?.history.canGoForward == true) { self.goForward() }
 
         case .newTab:
             guard configuration.showsTabs else { return nil }
@@ -186,11 +186,11 @@ extension PanelStore {
             guard configuration.showsCommandPalette else {
                 return make("Rename Tab") { self.beginRenamingTab() }
             }
-            // The new name is typed into the palette. An empty name goes back to following the focused panel.
-            return PanelCommand(
+            // The new name is typed into the palette. An empty name goes back to following the focused pane.
+            return PaneCommand(
                 id: kind.commandID, title: "Rename Tab", shortcut: configuration.keymap[kind]
             ) {
-                PanelCommandPrompt(placeholder: "Tab name") { self.renameTab(tab.id, to: $0) }
+                PaneCommandPrompt(placeholder: "Tab name") { self.renameTab(tab.id, to: $0) }
             }
         }
     }
@@ -198,14 +198,14 @@ extension PanelStore {
 
 /// Menu bar items for the built-in commands, acting on the window that has focus.
 ///
-/// Add it to a scene with `.commands { PanelCommands<Route>() }`. The shortcuts work without it; this only
+/// Add it to a scene with `.commands { PaneCommands<Route>() }`. The shortcuts work without it; this only
 /// makes the commands visible in the menu bar.
-public struct PanelCommands<Route: PanelRoute>: Commands {
-    @FocusedValue(PanelStore<Route>.self) private var store
+public struct PaneCommands<Route: PaneRoute>: Commands {
+    @FocusedValue(PaneStore<Route>.self) private var store
 
     private let title: String
 
-    public init(_ title: String = "Panels") {
+    public init(_ title: String = "Panes") {
         self.title = title
     }
 

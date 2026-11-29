@@ -2,10 +2,10 @@
 import AppKit
 import Testing
 
-@testable import PanelKit
+@testable import PaneKit
 
 @MainActor
-@Suite struct PanelMenuTests {
+@Suite struct PaneMenuTests {
 
     /// Sends an item's action to its target, as choosing it in the menu would.
     func choose(_ item: NSMenuItem) {
@@ -15,10 +15,10 @@ import Testing
 
     @Test func itemsBecomeMenuItemsThatNavigate() {
         var selected: [String] = []
-        let menu = PanelMenuBuilder.menu(
+        let menu = PaneMenuBuilder.menu(
             [
-                PanelMenuItem("Notes", route: "notes"),
-                PanelMenuItem("Heading"),
+                PaneMenuItem("Notes", route: "notes"),
+                PaneMenuItem("Heading"),
             ],
             colorScheme: .light
         ) { selected.append($0) }
@@ -34,11 +34,11 @@ import Testing
     @Test func submenusLoadOnlyWhenTheyOpen() throws {
         var loads = 0
         var selected: [String] = []
-        let menu = PanelMenuBuilder.menu(
+        let menu = PaneMenuBuilder.menu(
             [
-                PanelMenuItem("Books", route: "books") {
+                PaneMenuItem("Books", route: "books") {
                     loads += 1
-                    return [PanelMenuItem("Chapter 1", route: "books/1"), PanelMenuItem("Drafts", route: "books/drafts") { [] }]
+                    return [PaneMenuItem("Chapter 1", route: "books/1"), PaneMenuItem("Drafts", route: "books/drafts") { [] }]
                 },
             ],
             colorScheme: .light

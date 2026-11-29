@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// The row at the top of the window: the workspace switcher, the tabs and the new tab button.
-struct PanelTopBar<Route: PanelRoute>: View {
-    let store: PanelStore<Route>
-    let workspaceLabel: (String) -> PanelLabel
-    let tabTitle: (PanelTab<Route>) -> String
+struct PaneTopBar<Route: PaneRoute>: View {
+    let store: PaneStore<Route>
+    let workspaceLabel: (String) -> PaneLabel
+    let tabTitle: (PaneTab<Route>) -> String
 
     /// The window's close, minimize and zoom buttons in the bar's coordinates, when the bar shares the title bar
     /// with them.
@@ -21,10 +21,10 @@ struct PanelTopBar<Route: PanelRoute>: View {
             }
             HStack(spacing: 4) {
                 if configuration.showsSwitcher {
-                    PanelSwitcher(store: store, workspaceLabel: workspaceLabel)
+                    PaneSwitcher(store: store, workspaceLabel: workspaceLabel)
                 }
                 if configuration.showsTabs, !tabs.isEmpty {
-                    PanelTabBar(store: store, tabs: tabs, title: tabTitle)
+                    PaneTabBar(store: store, tabs: tabs, title: tabTitle)
                 }
             }
             .layoutPriority(1)
@@ -34,29 +34,29 @@ struct PanelTopBar<Route: PanelRoute>: View {
             if configuration.showsTabs {
                 HStack(spacing: 16) {
                     if configuration.showsCommandPalette {
-                        PanelGlyphButton(symbol: "command", help: "Show Commands") {
+                        PaneGlyphButton(symbol: "command", help: "Show Commands") {
                             store.togglePalette()
                         }
                     }
-                    PanelGlyphButton(symbol: "plus", help: "New Tab") {
+                    PaneGlyphButton(symbol: "plus", help: "New Tab") {
                         store.newTab()
                     }
                 }
                 .padding(.trailing, 12)
             }
         }
-        .font(.panel)
-        .frame(height: PanelMetrics.topBarHeight)
-        .onWindowControlsChange(leadingInset: configuration.extendsIntoTitleBar && configuration.alignsWindowControls ? PanelMetrics.topBarPadding : nil) {
+        .font(.pane)
+        .frame(height: PaneMetrics.topBarHeight)
+        .onWindowControlsChange(leadingInset: configuration.extendsIntoTitleBar && configuration.alignsWindowControls ? PaneMetrics.topBarPadding : nil) {
             windowControls = $0
         }
     }
 }
 
 /// The current workspace's name and icon. Clicking it lists the workspaces to switch to.
-private struct PanelSwitcher<Route: PanelRoute>: View {
-    let store: PanelStore<Route>
-    let workspaceLabel: (String) -> PanelLabel
+private struct PaneSwitcher<Route: PaneRoute>: View {
+    let store: PaneStore<Route>
+    let workspaceLabel: (String) -> PaneLabel
 
     var body: some View {
         let current = store.workspace.map { workspaceLabel($0.id) }
@@ -76,10 +76,10 @@ private struct PanelSwitcher<Route: PanelRoute>: View {
         } label: {
             HStack(spacing: 4) {
                 if let icon = current?.icon {
-                    PanelIconView(icon)
+                    PaneIconView(icon)
                 }
                 Text(current?.title ?? "No Workspace")
-                    .foregroundStyle(Color.panelLabel)
+                    .foregroundStyle(Color.paneLabel)
                     .lineLimit(1)
             }
             .padding(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 12))
@@ -94,13 +94,13 @@ private struct PanelSwitcher<Route: PanelRoute>: View {
 }
 
 /// The segmented row of tabs. Dragging a tab sideways moves it among the others.
-private struct PanelTabBar<Route: PanelRoute>: View {
-    let store: PanelStore<Route>
-    let tabs: [PanelTab<Route>]
-    let title: (PanelTab<Route>) -> String
+private struct PaneTabBar<Route: PaneRoute>: View {
+    let store: PaneStore<Route>
+    let tabs: [PaneTab<Route>]
+    let title: (PaneTab<Route>) -> String
 
     /// The drag in progress. It clears when the drag ends or is cancelled, and the tabs settle into place.
-    @GestureState(resetTransaction: Transaction(animation: PanelTabDrag.settle)) private var drag: PanelTabDrag?
+    @GestureState(resetTransaction: Transaction(animation: PaneTabDrag.settle)) private var drag: PaneTabDrag?
     /// The width of the row of tabs, which gives the distance from one tab to the next.
     @State private var rowWidth: CGFloat = 0
 
@@ -108,7 +108,7 @@ private struct PanelTabBar<Route: PanelRoute>: View {
     /// tabs around them change places.
     private enum Slot: Identifiable {
         case separator(Int)
-        case tab(Int, PanelTab<Route>)
+        case tab(Int, PaneTab<Route>)
 
         var id: SlotID {
             switch self {
@@ -123,11 +123,11 @@ private struct PanelTabBar<Route: PanelRoute>: View {
         case tab(UUID)
     }
 
-    private var reorder: PanelTabReorder? {
+    private var reorder: PaneTabReorder? {
         guard let drag, tabs.count > 1, rowWidth > 0,
               let current = tabs.firstIndex(where: { $0.id == drag.tabID })
         else { return nil }
-        return PanelTabReorder(
+        return PaneTabReorder(
             start: drag.startIndex, current: current, count: tabs.count,
             pitch: (rowWidth + 1) / CGFloat(tabs.count), translation: drag.translation
         )
@@ -154,11 +154,11 @@ private struct PanelTabBar<Route: PanelRoute>: View {
                     // don't shift when the selection changes.
                     let isVisible = shown[index].id != selectedID && shown[index - 1].id != selectedID
                     Rectangle()
-                        .fill(isVisible ? Color.panelSeparator : .clear)
+                        .fill(isVisible ? Color.paneSeparator : .clear)
                         .frame(width: 1, height: 17)
                 case .tab(let index, let tab):
                     let isDragged = drag?.tabID == tab.id
-                    PanelTabItem(
+                    PaneTabItem(
                         title: title(tab),
                         isSelected: tab.id == selectedID,
                         isRenaming: store.renamingTabID == tab.id,
@@ -166,7 +166,7 @@ private struct PanelTabBar<Route: PanelRoute>: View {
                         onSelect: { store.selectTab(tab.id) },
                         onBeginRename: { store.beginRenamingTab(tab.id) },
                         onRename: { newTitle in
-                            // Leaving the title as it was keeps the tab following its focused panel.
+                            // Leaving the title as it was keeps the tab following its focused pane.
                             if let newTitle, newTitle != title(tab) {
                                 store.renameTab(tab.id, to: newTitle)
                             }
@@ -178,7 +178,7 @@ private struct PanelTabBar<Route: PanelRoute>: View {
                     .offset(x: reorder?.offset(at: index) ?? 0)
                     .zIndex(isDragged ? 1 : 0)
                     // The dragged tab stays under the pointer. The others slide aside to show where it would land.
-                    .animation(isDragged ? nil : PanelTabDrag.settle, value: reorder?.target)
+                    .animation(isDragged ? nil : PaneTabDrag.settle, value: reorder?.target)
                     .simultaneousGesture(
                         dragGesture(for: tab, at: index),
                         isEnabled: tabs.count > 1 && store.renamingTabID != tab.id
@@ -188,32 +188,32 @@ private struct PanelTabBar<Route: PanelRoute>: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
         .padding(1)
-        .background(Color.panelWell, in: RoundedRectangle(cornerRadius: 6))
+        .background(Color.paneWell, in: RoundedRectangle(cornerRadius: 6))
         // The tabs sit in the title bar, where a drag would otherwise move the window.
         .blocksWindowDrag()
-        .coordinateSpace(.named(PanelTabDrag.space))
+        .coordinateSpace(.named(PaneTabDrag.space))
     }
 
     /// Measured against the tab bar, which stays still, rather than the tab, which follows the pointer.
-    private func dragGesture(for tab: PanelTab<Route>, at index: Int) -> some Gesture {
-        DragGesture(minimumDistance: 4, coordinateSpace: .named(PanelTabDrag.space))
+    private func dragGesture(for tab: PaneTab<Route>, at index: Int) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(PaneTabDrag.space))
             .onChanged { _ in
                 // The tab being dragged is the one in front.
                 if store.workspace?.selectedTabID != tab.id { store.selectTab(tab.id) }
             }
             .updating($drag) { value, state, _ in
-                state = PanelTabDrag(
+                state = PaneTabDrag(
                     tabID: tab.id, startIndex: state?.startIndex ?? index, translation: value.translation.width
                 )
             }
             .onEnded { value in
                 guard rowWidth > 0, tabs.count > 1 else { return }
-                let reorder = PanelTabReorder(
+                let reorder = PaneTabReorder(
                     start: index, current: index, count: tabs.count,
                     pitch: (rowWidth + 1) / CGFloat(tabs.count), translation: value.translation.width
                 )
                 guard reorder.target != index else { return }
-                withAnimation(PanelTabDrag.settle) {
+                withAnimation(PaneTabDrag.settle) {
                     store.moveTab(tab.id, to: reorder.target)
                 }
             }
@@ -222,15 +222,15 @@ private struct PanelTabBar<Route: PanelRoute>: View {
 
 /// Draws a tab's label as it is. The plain style dims a pressed label, and a tab stays pressed for as long as it
 /// is being dragged.
-private struct PanelTabButtonStyle: ButtonStyle {
+private struct PaneTabButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
     }
 }
 
 /// A tab being dragged along the tab bar.
-private struct PanelTabDrag: Equatable {
-    static let space = "PanelTabBar"
+private struct PaneTabDrag: Equatable {
+    static let space = "PaneTabBar"
     static let settle = Animation.snappy(duration: 0.2)
 
     var tabID: UUID
@@ -243,7 +243,7 @@ private struct PanelTabDrag: Equatable {
 ///
 /// The dragged tab is placed from where it started, so nothing jumps if the stored order changes under it: once
 /// the tab has been moved to its target, every offset here comes out as the distance left to settle.
-struct PanelTabReorder: Equatable {
+struct PaneTabReorder: Equatable {
     /// The dragged tab's index when the drag began.
     var start: Int
     /// The dragged tab's index now.
@@ -272,7 +272,7 @@ struct PanelTabReorder: Equatable {
     }
 }
 
-private struct PanelTabItem: View {
+private struct PaneTabItem: View {
     let title: String
     let isSelected: Bool
     let isRenaming: Bool
@@ -313,10 +313,10 @@ private struct PanelTabItem: View {
                         .truncationMode(.middle)
                         .padding(.horizontal, sideInset)
                         .frame(maxWidth: .infinity)
-                        .frame(height: PanelMetrics.tabHeight)
+                        .frame(height: PaneMetrics.tabHeight)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(PanelTabButtonStyle())
+                .buttonStyle(PaneTabButtonStyle())
                 .simultaneousGesture(TapGesture(count: 2).onEnded(onBeginRename))
 
                 if showsClose {
@@ -324,11 +324,11 @@ private struct PanelTabItem: View {
                 }
             }
         }
-        .foregroundStyle(Color.panelLabel)
-        .frame(minWidth: 56, idealWidth: PanelMetrics.tabWidth, maxWidth: PanelMetrics.tabWidth)
+        .foregroundStyle(Color.paneLabel)
+        .frame(minWidth: 56, idealWidth: PaneMetrics.tabWidth, maxWidth: PaneMetrics.tabWidth)
         .background {
             if isSelected {
-                Color.clear.panelSurface(RoundedRectangle(cornerRadius: 5), outline: .raised)
+                Color.clear.paneSurface(RoundedRectangle(cornerRadius: 5), outline: .raised)
             }
         }
         .onHover { isHovering = $0 }
@@ -346,11 +346,11 @@ private struct PanelTabItem: View {
         Button(action: onClose) {
             Image(systemName: "xmark")
                 .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(isHoveringClose ? Color.panelSecondaryLabel : Color.panelTertiaryLabel)
+                .foregroundStyle(isHoveringClose ? Color.paneSecondaryLabel : Color.paneTertiaryLabel)
                 .frame(width: 16, height: 16)
                 .background {
                     if isHoveringClose {
-                        RoundedRectangle(cornerRadius: 4).fill(Color.panelWell)
+                        RoundedRectangle(cornerRadius: 4).fill(Color.paneWell)
                     }
                 }
                 .contentShape(Rectangle())
@@ -367,7 +367,7 @@ private struct PanelTabItem: View {
             .textFieldStyle(.plain)
             .multilineTextAlignment(.center)
             .padding(.horizontal, sideInset)
-            .frame(height: PanelMetrics.tabHeight)
+            .frame(height: PaneMetrics.tabHeight)
             .focused($isEditing)
             .onAppear {
                 draft = title

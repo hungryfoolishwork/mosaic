@@ -29,9 +29,9 @@
     },
     {
       "target" : {
-        "containerPath" : "container:PanelKit",
-        "identifier" : "PanelKitTests",
-        "name" : "PanelKitTests"
+        "containerPath" : "container:PaneKit",
+        "identifier" : "PaneKitTests",
+        "name" : "PaneKitTests"
       }
     }
   ],

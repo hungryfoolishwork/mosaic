@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// One step of a panel's breadcrumb: an icon and title, followed by a chevron unless it is the last step.
+/// One step of a pane's breadcrumb: an icon and title, followed by a chevron unless it is the last step.
 ///
 /// A crumb with a menu pops it up when clicked, with the crumb's own item under the pointer. Folders in the menu
-/// open submenus, and choosing any item navigates the panel there. A crumb without a menu navigates directly.
-struct PanelCrumbButton<Route: PanelRoute>: View {
+/// open submenus, and choosing any item navigates the pane there. A crumb without a menu navigates directly.
+struct PaneCrumbButton<Route: PaneRoute>: View {
     let title: String
-    let icon: PanelIcon?
+    let icon: PaneIcon?
     let route: Route?
-    let menu: (@MainActor () -> [PanelMenuItem<Route>])?
-    /// Whether this is the last crumb, the route the panel is showing.
+    let menu: (@MainActor () -> [PaneMenuItem<Route>])?
+    /// Whether this is the last crumb, the route the pane is showing.
     let isCurrent: Bool
     let showsTitle: Bool
     /// The width the title asks for when the bar is being measured. Nil asks for the whole title.
@@ -19,7 +19,7 @@ struct PanelCrumbButton<Route: PanelRoute>: View {
     @State private var isHovering = false
     @Environment(\.colorScheme) private var colorScheme
     #if os(macOS)
-    @State private var anchor = PanelMenuAnchor()
+    @State private var anchor = PaneMenuAnchor()
     #endif
 
     /// The current crumb has nowhere to navigate to, so it only responds when it has a menu.
@@ -45,7 +45,7 @@ struct PanelCrumbButton<Route: PanelRoute>: View {
         #else
         if let menu {
             Menu {
-                PanelMenuContent(items: menu(), onSelect: onSelect)
+                PaneMenuContent(items: menu(), onSelect: onSelect)
             } label: {
                 label
             }
@@ -61,25 +61,25 @@ struct PanelCrumbButton<Route: PanelRoute>: View {
         HStack(spacing: 4) {
             HStack(spacing: 4) {
                 if let icon {
-                    PanelIconView(icon)
+                    PaneIconView(icon)
                 }
                 if showsTitle {
                     Text(title)
-                        .foregroundStyle(Color.panelLabel)
+                        .foregroundStyle(Color.paneLabel)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .frame(idealWidth: titleIdealWidth, alignment: .leading)
                 }
             }
             #if os(macOS)
-            .background { PanelMenuAnchorView(anchor: anchor) }
+            .background { PaneMenuAnchorView(anchor: anchor) }
             #endif
 
             if !isCurrent {
                 // Hovering a crumb that has a menu swaps the separator for the pop-up indicator.
                 let showsIndicator = isHovering && menu != nil
                 Image(systemName: showsIndicator ? "chevron.up.chevron.down" : "chevron.compact.right")
-                    .font(.system(size: showsIndicator ? 9 : PanelMetrics.fontSize, weight: showsIndicator ? .medium : .regular))
+                    .font(.system(size: showsIndicator ? 9 : PaneMetrics.fontSize, weight: showsIndicator ? .medium : .regular))
                     .foregroundStyle(showsIndicator ? .secondary : .tertiary)
                     .frame(width: 12)
             }
@@ -98,7 +98,7 @@ struct PanelCrumbButton<Route: PanelRoute>: View {
         if let menu, let view = anchor.view {
             let items = menu()
             if !items.isEmpty {
-                PanelMenuBuilder.popUp(items, current: route, from: view, colorScheme: colorScheme, onSelect: onSelect)
+                PaneMenuBuilder.popUp(items, current: route, from: view, colorScheme: colorScheme, onSelect: onSelect)
                 return
             }
         }
@@ -114,12 +114,12 @@ import AppKit
 
 /// Holds the AppKit view a crumb's menu pops up from.
 @MainActor
-final class PanelMenuAnchor {
+final class PaneMenuAnchor {
     weak var view: NSView?
 }
 
-private struct PanelMenuAnchorView: NSViewRepresentable {
-    let anchor: PanelMenuAnchor
+private struct PaneMenuAnchorView: NSViewRepresentable {
+    let anchor: PaneMenuAnchor
 
     func makeNSView(context: Context) -> AnchorView {
         let view = AnchorView()
@@ -139,7 +139,7 @@ private struct PanelMenuAnchorView: NSViewRepresentable {
 
 /// Builds the native menu for a breadcrumb.
 @MainActor
-enum PanelMenuBuilder {
+enum PaneMenuBuilder {
 
     /// Where a menu item's icon starts, measured from the menu's leading edge, and how tall an item is, as
     /// measured on macOS 27. Used to land the current item's icon on top of the crumb's.
@@ -148,8 +148,8 @@ enum PanelMenuBuilder {
 
     /// Shows the menu over `view`, the crumb's icon and title. The item for `current` opens under the crumb, the
     /// way a pop-up button shows its selection. Returns once the menu closes.
-    static func popUp<Route: PanelRoute>(
-        _ items: [PanelMenuItem<Route>], current: Route?, from view: NSView,
+    static func popUp<Route: PaneRoute>(
+        _ items: [PaneMenuItem<Route>], current: Route?, from view: NSView,
         colorScheme: ColorScheme, onSelect: @escaping (Route) -> Void
     ) {
         let menu = menu(items, colorScheme: colorScheme, onSelect: onSelect)
@@ -167,8 +167,8 @@ enum PanelMenuBuilder {
         }
     }
 
-    static func menu<Route: PanelRoute>(
-        _ items: [PanelMenuItem<Route>], colorScheme: ColorScheme, onSelect: @escaping (Route) -> Void
+    static func menu<Route: PaneRoute>(
+        _ items: [PaneMenuItem<Route>], colorScheme: ColorScheme, onSelect: @escaping (Route) -> Void
     ) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -176,8 +176,8 @@ enum PanelMenuBuilder {
         return menu
     }
 
-    private static func menuItems<Route: PanelRoute>(
-        _ items: [PanelMenuItem<Route>], colorScheme: ColorScheme, onSelect: @escaping (Route) -> Void
+    private static func menuItems<Route: PaneRoute>(
+        _ items: [PaneMenuItem<Route>], colorScheme: ColorScheme, onSelect: @escaping (Route) -> Void
     ) -> [NSMenuItem] {
         items.map { item in
             let result = NSMenuItem(title: item.title, action: nil, keyEquivalent: "")
@@ -186,13 +186,13 @@ enum PanelMenuBuilder {
 
             if let route = item.route {
                 // The item keeps its action alive through `representedObject`; `target` alone is a weak reference.
-                let action = PanelMenuAction { onSelect(route) }
+                let action = PaneMenuAction { onSelect(route) }
                 result.representedObject = action
                 result.target = action
-                result.action = #selector(PanelMenuAction.invoke)
+                result.action = #selector(PaneMenuAction.invoke)
             }
             if let children = item.children {
-                result.submenu = PanelLazyMenu {
+                result.submenu = PaneLazyMenu {
                     menuItems(children(), colorScheme: colorScheme, onSelect: onSelect)
                 }
             }
@@ -200,19 +200,19 @@ enum PanelMenuBuilder {
         }
     }
 
-    private static func image(for icon: PanelIcon?, colorScheme: ColorScheme) -> NSImage? {
+    private static func image(for icon: PaneIcon?, colorScheme: ColorScheme) -> NSImage? {
         guard let icon else { return nil }
         // An untinted symbol stays a template image, so the menu draws it white while the item is highlighted.
         if case .symbol(let name, nil) = icon.source {
             return NSImage(systemSymbolName: name, accessibilityDescription: nil)
         }
-        let renderer = ImageRenderer(content: PanelIconView(icon).environment(\.colorScheme, colorScheme))
+        let renderer = ImageRenderer(content: PaneIconView(icon).environment(\.colorScheme, colorScheme))
         renderer.scale = NSScreen.main?.backingScaleFactor ?? 2
         return renderer.nsImage
     }
 }
 
-private final class PanelMenuAction: NSObject {
+private final class PaneMenuAction: NSObject {
     private let run: () -> Void
 
     init(_ run: @escaping () -> Void) {
@@ -225,7 +225,7 @@ private final class PanelMenuAction: NSObject {
 }
 
 /// A submenu that reads its items the first time it is about to open.
-final class PanelLazyMenu: NSMenu, NSMenuDelegate {
+final class PaneLazyMenu: NSMenu, NSMenuDelegate {
     private var load: (() -> [NSMenuItem])?
 
     init(load: @escaping () -> [NSMenuItem]) {
@@ -257,8 +257,8 @@ final class PanelLazyMenu: NSMenu, NSMenuDelegate {
 
 /// The menu's items as SwiftUI views, for platforms without a native pop-up menu. A folder's submenu starts
 /// with an item that opens the folder itself.
-private struct PanelMenuContent<Route: PanelRoute>: View {
-    let items: [PanelMenuItem<Route>]
+private struct PaneMenuContent<Route: PaneRoute>: View {
+    let items: [PaneMenuItem<Route>]
     let onSelect: (Route) -> Void
 
     var body: some View {
@@ -269,7 +269,7 @@ private struct PanelMenuContent<Route: PanelRoute>: View {
                         Button("Open") { onSelect(route) }
                         Divider()
                     }
-                    PanelMenuContent(items: children(), onSelect: onSelect)
+                    PaneMenuContent(items: children(), onSelect: onSelect)
                 } label: {
                     label(item)
                 }
@@ -284,12 +284,12 @@ private struct PanelMenuContent<Route: PanelRoute>: View {
         }
     }
 
-    private func label(_ item: PanelMenuItem<Route>) -> some View {
+    private func label(_ item: PaneMenuItem<Route>) -> some View {
         Label {
             Text(item.title)
         } icon: {
             if let icon = item.icon {
-                PanelIconView(icon)
+                PaneIconView(icon)
             }
         }
     }

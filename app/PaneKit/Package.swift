@@ -3,21 +3,21 @@
 import PackageDescription
 
 let package = Package(
-    name: "PanelKit",
+    name: "PaneKit",
     platforms: [
         .macOS(.v26),
         .iOS(.v26),
     ],
     products: [
-        .library(name: "PanelKit", targets: ["PanelKit"]),
+        .library(name: "PaneKit", targets: ["PaneKit"]),
     ],
     targets: [
         .target(
-            name: "PanelKit"
+            name: "PaneKit"
         ),
         .testTarget(
-            name: "PanelKitTests",
-            dependencies: ["PanelKit"]
+            name: "PaneKitTests",
+            dependencies: ["PaneKit"]
         ),
     ]
 )

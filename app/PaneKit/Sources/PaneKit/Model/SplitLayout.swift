@@ -21,11 +21,11 @@ public enum SplitDirection: String, Codable, Sendable, CaseIterable {
     var isTrailing: Bool { self == .right || self == .down }
 }
 
-/// How a tab's panels are arranged: a tree whose leaves are panel IDs.
+/// How a tab's panes are arranged: a tree whose leaves are pane IDs.
 ///
-/// The tree only knows about IDs, so it can be laid out and tested without the panels themselves.
+/// The tree only knows about IDs, so it can be laid out and tested without the panes themselves.
 public enum SplitLayout: Hashable, Codable, Sendable {
-    case panel(UUID)
+    case pane(UUID)
     case split(Split)
 
     public struct Split: Hashable, Codable, Sendable, Identifiable {
@@ -61,16 +61,16 @@ public enum SplitLayout: Hashable, Codable, Sendable {
         }
     }
 
-    /// The panel IDs in reading order: left to right, top to bottom.
-    public var panelIDs: [UUID] {
+    /// The pane IDs in reading order: left to right, top to bottom.
+    public var paneIDs: [UUID] {
         switch self {
-        case .panel(let id): [id]
-        case .split(let split): split.children.flatMap(\.panelIDs)
+        case .pane(let id): [id]
+        case .split(let split): split.children.flatMap(\.paneIDs)
         }
     }
 
     public func contains(_ id: UUID) -> Bool {
-        panelIDs.contains(id)
+        paneIDs.contains(id)
     }
 
     // MARK: Editing
@@ -80,20 +80,20 @@ public enum SplitLayout: Hashable, Codable, Sendable {
     @discardableResult
     public mutating func insert(_ new: UUID, beside target: UUID, direction: SplitDirection) -> Bool {
         switch self {
-        case .panel(let id):
+        case .pane(let id):
             guard id == target else { return false }
-            let children: [SplitLayout] = direction.isTrailing ? [self, .panel(new)] : [.panel(new), self]
+            let children: [SplitLayout] = direction.isTrailing ? [self, .pane(new)] : [.pane(new), self]
             self = .split(Split(axis: direction.axis, children: children))
             return true
 
         case .split(var split):
-            if split.axis == direction.axis, let index = split.children.firstIndex(of: .panel(target)) {
+            if split.axis == direction.axis, let index = split.children.firstIndex(of: .pane(target)) {
                 var shares = split.shares
                 let half = shares[index] / 2
                 shares[index] = half
                 let position = direction.isTrailing ? index + 1 : index
                 shares.insert(half, at: position)
-                split.children.insert(.panel(new), at: position)
+                split.children.insert(.pane(new), at: position)
                 split.fractions = shares
                 self = .split(split)
                 return true
@@ -109,8 +109,8 @@ public enum SplitLayout: Hashable, Codable, Sendable {
     /// The layout without `id`, or nil when nothing is left. Splits left with one child collapse into it.
     public func removing(_ id: UUID) -> SplitLayout? {
         switch self {
-        case .panel(let panel):
-            return panel == id ? nil : self
+        case .pane(let pane):
+            return pane == id ? nil : self
 
         case .split(var split):
             var children: [SplitLayout] = []
@@ -135,8 +135,8 @@ public enum SplitLayout: Hashable, Codable, Sendable {
 
     // MARK: Moving
 
-    /// The layout with `id` taken out and put next to `target`, the way `insert` places a new panel. Nil when
-    /// either panel is missing, or when every panel would end up where it already is.
+    /// The layout with `id` taken out and put next to `target`, the way `insert` places a new pane. Nil when
+    /// either pane is missing, or when every pane would end up where it already is.
     public func moving(_ id: UUID, beside target: UUID, direction: SplitDirection) -> SplitLayout? {
         guard id != target, contains(id), var result = removing(id),
               result.insert(id, beside: target, direction: direction)
@@ -144,11 +144,11 @@ public enum SplitLayout: Hashable, Codable, Sendable {
         return result.shape == shape ? nil : result
     }
 
-    /// The layout with `id` moved one step in a direction. Nil when the panel is already at that edge.
+    /// The layout with `id` moved one step in a direction. Nil when the pane is already at that edge.
     ///
-    /// A step is the smallest change that takes the panel that way:
-    /// - Next to a panel in the same row or column, the two swap places.
-    /// - Next to a group of panels, it joins the group as its first panel.
+    /// A step is the smallest change that takes the pane that way:
+    /// - Next to a pane in the same row or column, the two swap places.
+    /// - Next to a group of panes, it joins the group as its first pane.
     /// - Otherwise it leaves its row or column and sits beside it, spanning its whole length. At the edge of
     ///   the layout, that means spanning the whole tab.
     public func moving(_ id: UUID, toward direction: SplitDirection) -> SplitLayout? {
@@ -156,14 +156,14 @@ public enum SplitLayout: Hashable, Codable, Sendable {
         let parentPath = path.dropLast()
         guard let parent = split(at: parentPath) else { return nil }
 
-        // The panel is added in its new place under a stand-in ID and then removed from its old one. Removing
+        // The pane is added in its new place under a stand-in ID and then removed from its old one. Removing
         // can collapse splits, so doing it first would shift the paths worked out above.
         let placeholder = UUID()
         var result = self
         let neighbor = index + (direction.isTrailing ? 1 : -1)
 
         if parent.axis == direction.axis, parent.children.indices.contains(neighbor) {
-            if case .panel = parent.children[neighbor] {
+            if case .pane = parent.children[neighbor] {
                 result.updateSplit(at: parentPath) { split in
                     var shares = split.shares
                     shares.swapAt(index, neighbor)
@@ -172,25 +172,25 @@ public enum SplitLayout: Hashable, Codable, Sendable {
                 }
                 return result
             }
-            result.updateSplit(at: parentPath + [neighbor]) { $0.insertEvenly(.panel(placeholder), at: 0) }
+            result.updateSplit(at: parentPath + [neighbor]) { $0.insertEvenly(.pane(placeholder), at: 0) }
         } else if let level = (0..<parentPath.count).reversed().first(where: { split(at: path.prefix($0))?.axis == direction.axis }) {
-            // The nearest split further out that runs the right way: go beside the branch the panel is in.
+            // The nearest split further out that runs the right way: go beside the branch the pane is in.
             let position = path[level] + (direction.isTrailing ? 1 : 0)
-            result.updateSplit(at: path.prefix(level)) { $0.insertEvenly(.panel(placeholder), at: position) }
+            result.updateSplit(at: path.prefix(level)) { $0.insertEvenly(.pane(placeholder), at: position) }
         } else if parent.axis == direction.axis, parentPath.isEmpty {
             return nil
         } else {
-            let children: [SplitLayout] = direction.isTrailing ? [self, .panel(placeholder)] : [.panel(placeholder), self]
+            let children: [SplitLayout] = direction.isTrailing ? [self, .pane(placeholder)] : [.pane(placeholder), self]
             result = .split(Split(axis: direction.axis, children: children))
         }
         return result.removing(id)?.replacing(placeholder, with: id)
     }
 
-    /// The child indexes that lead from the root to a panel.
+    /// The child indexes that lead from the root to a pane.
     private func path(to id: UUID) -> [Int]? {
         switch self {
-        case .panel(let panel):
-            return panel == id ? [] : nil
+        case .pane(let pane):
+            return pane == id ? [] : nil
         case .split(let split):
             for (index, child) in split.children.enumerated() {
                 if let rest = child.path(to: id) { return [index] + rest }
@@ -219,8 +219,8 @@ public enum SplitLayout: Hashable, Codable, Sendable {
 
     private func replacing(_ old: UUID, with new: UUID) -> SplitLayout {
         switch self {
-        case .panel(let id):
-            return .panel(id == old ? new : id)
+        case .pane(let id):
+            return .pane(id == old ? new : id)
         case .split(var split):
             split.children = split.children.map { $0.replacing(old, with: new) }
             return .split(split)
@@ -229,13 +229,13 @@ public enum SplitLayout: Hashable, Codable, Sendable {
 
     /// The arrangement without its sizes or split IDs, for telling whether an edit moved anything.
     private indirect enum Shape: Equatable {
-        case panel(UUID)
+        case pane(UUID)
         case split(SplitAxis, [Shape])
     }
 
     private var shape: Shape {
         switch self {
-        case .panel(let id): .panel(id)
+        case .pane(let id): .pane(id)
         case .split(let split): .split(split.axis, split.children.map(\.shape))
         }
     }
@@ -285,8 +285,8 @@ public enum SplitLayout: Hashable, Codable, Sendable {
         public var frames: [UUID: CGRect] = [:]
         public var dividers: [Divider] = []
 
-        /// Where a panel dragged to `point` would go: beside the panel under the point, on the side the point
-        /// is nearest. A point in the gap between panels counts toward the closest one within `spacing`.
+        /// Where a pane dragged to `point` would go: beside the pane under the point, on the side the point
+        /// is nearest. A point in the gap between panes counts toward the closest one within `spacing`.
         public func dropTarget(at point: CGPoint, spacing: CGFloat = 0) -> DropTarget? {
             func distance(to frame: CGRect) -> CGFloat {
                 let dx = max(frame.minX - point.x, 0, point.x - frame.maxX)
@@ -299,16 +299,16 @@ public enum SplitLayout: Hashable, Codable, Sendable {
                 .min { ($0.distance, $0.frame.minY, $0.frame.minX) < ($1.distance, $1.frame.minY, $1.frame.minX) }
             guard let nearest, nearest.frame.width > 0, nearest.frame.height > 0 else { return nil }
 
-            // Comparing the offsets as fractions of the panel's size divides it along its diagonals.
+            // Comparing the offsets as fractions of the pane's size divides it along its diagonals.
             let dx = (point.x - nearest.frame.midX) / nearest.frame.width
             let dy = (point.y - nearest.frame.midY) / nearest.frame.height
             let direction: SplitDirection = abs(dx) > abs(dy) ? (dx < 0 ? .left : .right) : (dy < 0 ? .up : .down)
-            return DropTarget(panelID: nearest.id, direction: direction)
+            return DropTarget(paneID: nearest.id, direction: direction)
         }
 
-        /// The half of the target panel that a drop there would take.
+        /// The half of the target pane that a drop there would take.
         public func frame(of target: DropTarget, spacing: CGFloat) -> CGRect? {
-            guard let frame = frames[target.panelID] else { return nil }
+            guard let frame = frames[target.paneID] else { return nil }
             let width = max(0, (frame.width - spacing) / 2)
             let height = max(0, (frame.height - spacing) / 2)
             switch target.direction {
@@ -320,13 +320,13 @@ public enum SplitLayout: Hashable, Codable, Sendable {
         }
     }
 
-    /// A place to drop a dragged panel: next to `panelID`, on the given side of it.
+    /// A place to drop a dragged pane: next to `paneID`, on the given side of it.
     public struct DropTarget: Equatable, Sendable {
-        public var panelID: UUID
+        public var paneID: UUID
         public var direction: SplitDirection
     }
 
-    /// Frames for every panel and divider, with `spacing` between neighbors. Edges land on whole points.
+    /// Frames for every pane and divider, with `spacing` between neighbors. Edges land on whole points.
     public func arrangement(in bounds: CGRect, spacing: CGFloat) -> Arrangement {
         var result = Arrangement()
         arrange(in: bounds, spacing: spacing, into: &result)
@@ -335,7 +335,7 @@ public enum SplitLayout: Hashable, Codable, Sendable {
 
     private func arrange(in bounds: CGRect, spacing: CGFloat, into result: inout Arrangement) {
         switch self {
-        case .panel(let id):
+        case .pane(let id):
             result.frames[id] = bounds
 
         case .split(let split):
@@ -371,7 +371,7 @@ public enum SplitLayout: Hashable, Codable, Sendable {
         }
     }
 
-    /// The panel that shares an edge with `id` in the given direction. When several do, the one that overlaps
+    /// The pane that shares an edge with `id` in the given direction. When several do, the one that overlaps
     /// it most wins.
     public func neighbor(of id: UUID, toward direction: SplitDirection) -> UUID? {
         let frames = arrangement(in: CGRect(x: 0, y: 0, width: 10_000, height: 10_000), spacing: 0).frames

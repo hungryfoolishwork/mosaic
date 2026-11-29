@@ -13,14 +13,14 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../NoahCore"),
-        .package(path: "../PanelKit"),
+        .package(path: "../PaneKit"),
     ],
     targets: [
         .target(
             name: "NoahKit",
             dependencies: [
                 .product(name: "NoahProtocol", package: "NoahCore"),
-                .product(name: "PanelKit", package: "PanelKit"),
+                .product(name: "PaneKit", package: "PaneKit"),
             ],
             resources: [
                 .process("Assets.xcassets"),

@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// Sizes taken from the design mocks.
-enum PanelMetrics {
-    /// The space around the window's edge and between neighboring panels.
+enum PaneMetrics {
+    /// The space around the window's edge and between neighboring panes.
     static let gutter: CGFloat = 8
-    static let panelRadius: CGFloat = 8
+    static let paneRadius: CGFloat = 8
     static let topBarHeight: CGFloat = 28
     static let topBarPadding: CGFloat = 12
     static let titleBarHeight: CGFloat = 36
@@ -17,37 +17,37 @@ enum PanelMetrics {
     /// Cuts a long list partway through a row, which shows there is more to scroll to.
     static let paletteMaxHeight: CGFloat = 408
     static let paletteRadius: CGFloat = 16
-    /// How far the palette sits below the top of the panel area.
+    /// How far the palette sits below the top of the pane area.
     static let paletteOffset: CGFloat = 48
-    /// The smallest a panel can be dragged along a split's axis.
-    static let minimumPanelLength: CGFloat = 120
+    /// The smallest a pane can be dragged along a split's axis.
+    static let minimumPaneLength: CGFloat = 120
 }
 
 extension Font {
-    static let panel = Font.system(size: PanelMetrics.fontSize)
+    static let pane = Font.system(size: PaneMetrics.fontSize)
 }
 
 extension Color {
 
     /// The window background that shows in the gutters.
-    static let panelGutter = dynamic(light: Color(white: 0.95), dark: Color(white: 0.1))
+    static let paneGutter = dynamic(light: Color(white: 0.95), dark: Color(white: 0.1))
 
-    /// The background of panels, the selected tab and the palette.
-    static let panelSurface = dynamic(light: .white, dark: Color(white: 0.16))
+    /// The background of panes, the selected tab and the palette.
+    static let paneSurface = dynamic(light: .white, dark: Color(white: 0.16))
 
     /// Label text in the chrome. Slightly softer than primary text.
-    static let panelLabel = Color.primary.opacity(0.85)
+    static let paneLabel = Color.primary.opacity(0.85)
 
     /// Glyphs that act, such as the search icon and a command's chevron.
-    static let panelSecondaryLabel = Color.primary.opacity(0.5)
+    static let paneSecondaryLabel = Color.primary.opacity(0.5)
 
     /// Text that stays in the background: placeholders, section headings and shortcut glyphs.
-    static let panelTertiaryLabel = Color.primary.opacity(0.25)
+    static let paneTertiaryLabel = Color.primary.opacity(0.25)
 
-    static let panelSeparator = Color.primary.opacity(0.1)
+    static let paneSeparator = Color.primary.opacity(0.1)
 
     /// The fill behind the tab bar and the palette's field.
-    static let panelWell = Color.primary.opacity(0.05)
+    static let paneWell = Color.primary.opacity(0.05)
 
     static func dynamic(light: Color, dark: Color) -> Color {
         #if os(macOS)
@@ -65,10 +65,10 @@ extension Color {
 extension View {
 
     /// Fills `shape` with the surface color behind the view and draws a hairline outline around it.
-    func panelSurface(_ shape: some InsettableShape, outline: PanelOutline) -> some View {
+    func paneSurface(_ shape: some InsettableShape, outline: PaneOutline) -> some View {
         background {
             shape
-                .fill(Color.panelSurface)
+                .fill(Color.paneSurface)
                 .shadow(color: .black.opacity(outline.shadowOpacity), radius: 0.5)
         }
         .overlay {
@@ -81,12 +81,12 @@ extension View {
 }
 
 /// How strongly a surface is outlined.
-enum PanelOutline {
-    /// A panel that doesn't have focus.
+enum PaneOutline {
+    /// A pane that doesn't have focus.
     case faint
     /// The selected tab and the palette.
     case raised
-    /// The focused panel.
+    /// The focused pane.
     case focused
 
     var shadowOpacity: Double {
@@ -109,7 +109,7 @@ enum PanelOutline {
 // MARK: Icons and labels
 
 /// A small icon shown beside a title in the chrome.
-public struct PanelIcon {
+public struct PaneIcon {
     enum Source {
         case symbol(String, Color?)
         case image(Image)
@@ -119,45 +119,45 @@ public struct PanelIcon {
     let source: Source
 
     /// An SF Symbol. Without a tint it takes the secondary label color.
-    public static func symbol(_ name: String, tint: Color? = nil) -> PanelIcon {
-        PanelIcon(source: .symbol(name, tint))
+    public static func symbol(_ name: String, tint: Color? = nil) -> PaneIcon {
+        PaneIcon(source: .symbol(name, tint))
     }
 
     /// An image scaled to fit the 16 point icon box.
-    public static func image(_ image: Image) -> PanelIcon {
-        PanelIcon(source: .image(image))
+    public static func image(_ image: Image) -> PaneIcon {
+        PaneIcon(source: .image(image))
     }
 
-    public static func custom(_ view: some View) -> PanelIcon {
-        PanelIcon(source: .custom(AnyView(view)))
+    public static func custom(_ view: some View) -> PaneIcon {
+        PaneIcon(source: .custom(AnyView(view)))
     }
 }
 
 /// A title with an optional icon, used for workspaces.
-public struct PanelLabel {
+public struct PaneLabel {
     public var title: String
-    public var icon: PanelIcon?
+    public var icon: PaneIcon?
 
-    public init(_ title: String, icon: PanelIcon? = nil) {
+    public init(_ title: String, icon: PaneIcon? = nil) {
         self.title = title
         self.icon = icon
     }
 }
 
 /// How a route appears in the chrome: its title and icon, and the path leading to it.
-public struct PanelDescription<Route: PanelRoute> {
+public struct PaneDescription<Route: PaneRoute> {
     public var title: String
-    public var icon: PanelIcon?
+    public var icon: PaneIcon?
     /// The breadcrumbs before this route, outermost first.
-    public var ancestors: [PanelCrumb<Route>]
-    /// The menu for the last breadcrumb, the route itself. See `PanelCrumb.menu`.
-    public var menu: (@MainActor () -> [PanelMenuItem<Route>])?
+    public var ancestors: [PaneCrumb<Route>]
+    /// The menu for the last breadcrumb, the route itself. See `PaneCrumb.menu`.
+    public var menu: (@MainActor () -> [PaneMenuItem<Route>])?
 
     public init(
         _ title: String,
-        icon: PanelIcon? = nil,
-        ancestors: [PanelCrumb<Route>] = [],
-        menu: (@MainActor () -> [PanelMenuItem<Route>])? = nil
+        icon: PaneIcon? = nil,
+        ancestors: [PaneCrumb<Route>] = [],
+        menu: (@MainActor () -> [PaneMenuItem<Route>])? = nil
     ) {
         self.title = title
         self.icon = icon
@@ -166,22 +166,22 @@ public struct PanelDescription<Route: PanelRoute> {
     }
 }
 
-/// One step in a panel's breadcrumb.
+/// One step in a pane's breadcrumb.
 ///
-/// A crumb with a menu shows it when clicked. Without one, clicking navigates the panel to `route`.
-public struct PanelCrumb<Route: PanelRoute> {
+/// A crumb with a menu shows it when clicked. Without one, clicking navigates the pane to `route`.
+public struct PaneCrumb<Route: PaneRoute> {
     public var title: String
-    public var icon: PanelIcon?
+    public var icon: PaneIcon?
     public var route: Route?
     /// What else is at this level, usually the crumb's siblings with the crumb among them. The item whose route
     /// matches the crumb's opens under the pointer. Called each time the menu is about to show.
-    public var menu: (@MainActor () -> [PanelMenuItem<Route>])?
+    public var menu: (@MainActor () -> [PaneMenuItem<Route>])?
 
     public init(
         _ title: String,
-        icon: PanelIcon? = nil,
+        icon: PaneIcon? = nil,
         route: Route? = nil,
-        menu: (@MainActor () -> [PanelMenuItem<Route>])? = nil
+        menu: (@MainActor () -> [PaneMenuItem<Route>])? = nil
     ) {
         self.title = title
         self.icon = icon
@@ -191,20 +191,20 @@ public struct PanelCrumb<Route: PanelRoute> {
 }
 
 /// An entry in a breadcrumb's menu.
-public struct PanelMenuItem<Route: PanelRoute> {
+public struct PaneMenuItem<Route: PaneRoute> {
     public var title: String
-    public var icon: PanelIcon?
-    /// Where choosing the item takes the panel. An item with neither a route nor children is shown disabled.
+    public var icon: PaneIcon?
+    /// Where choosing the item takes the pane. An item with neither a route nor children is shown disabled.
     public var route: Route?
     /// The items of a submenu. Called when the submenu is about to open, so a deep tree is only read as far
     /// as the user goes.
-    public var children: (@MainActor () -> [PanelMenuItem<Route>])?
+    public var children: (@MainActor () -> [PaneMenuItem<Route>])?
 
     public init(
         _ title: String,
-        icon: PanelIcon? = nil,
+        icon: PaneIcon? = nil,
         route: Route? = nil,
-        children: (@MainActor () -> [PanelMenuItem<Route>])? = nil
+        children: (@MainActor () -> [PaneMenuItem<Route>])? = nil
     ) {
         self.title = title
         self.icon = icon
@@ -213,11 +213,11 @@ public struct PanelMenuItem<Route: PanelRoute> {
     }
 }
 
-/// Draws a `PanelIcon` in the 16 point box the chrome uses, for when your own content shows the same icons.
-public struct PanelIconView: View {
-    private let icon: PanelIcon
+/// Draws a `PaneIcon` in the 16 point box the chrome uses, for when your own content shows the same icons.
+public struct PaneIconView: View {
+    private let icon: PaneIcon
 
-    public init(_ icon: PanelIcon) {
+    public init(_ icon: PaneIcon) {
         self.icon = icon
     }
 
@@ -236,12 +236,12 @@ public struct PanelIconView: View {
                 view
             }
         }
-        .frame(width: PanelMetrics.iconSize, height: PanelMetrics.iconSize)
+        .frame(width: PaneMetrics.iconSize, height: PaneMetrics.iconSize)
     }
 }
 
 /// A small symbol button, such as the title bar controls.
-struct PanelGlyphButton: View {
+struct PaneGlyphButton: View {
     let symbol: String
     let help: String
     var isEnabled = true
@@ -251,7 +251,7 @@ struct PanelGlyphButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.panel)
+                .font(.pane)
                 .foregroundStyle(isEnabled ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
                 .frame(width: width, height: 13)
                 .contentShape(Rectangle().inset(by: -6))

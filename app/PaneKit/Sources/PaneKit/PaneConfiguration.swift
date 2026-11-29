@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Which parts of the interface are on, and the defaults they use.
-public struct PanelConfiguration: Sendable {
+public struct PaneConfiguration: Sendable {
 
     /// Shows the workspace switcher at the leading edge of the top bar.
     public var showsSwitcher = true
@@ -9,10 +9,10 @@ public struct PanelConfiguration: Sendable {
     /// Shows the tab bar and the new tab button. When off, each workspace has a single implicit tab.
     public var showsTabs = true
 
-    /// Lets panels be split, resized and expanded.
+    /// Lets panes be split, resized and expanded.
     public var allowsSplits = true
 
-    /// Enables the command palette, including the one shown in an empty tab.
+    /// Enables the command palette, including the one shown in an empty tab or pane.
     public var showsCommandPalette = true
 
     /// Draws the top bar in the title bar area, beside the window buttons. This expects a window whose content
@@ -25,11 +25,13 @@ public struct PanelConfiguration: Sendable {
 
     public var palettePlaceholder = "Search commands"
     public var newTabTitle = "New Tab"
+    /// The title of a pane that isn't showing anything yet.
+    public var newPaneTitle = "New Pane"
 
     /// The workspace created on demand when something is opened before any workspace exists.
     public var defaultWorkspaceID = "default"
 
-    public var keymap = PanelKeymap()
+    public var keymap = PaneKeymap()
 
     public init() {}
 
@@ -37,11 +39,11 @@ public struct PanelConfiguration: Sendable {
     var showsTopBar: Bool { showsSwitcher || showsTabs }
 }
 
-/// Where `PanelStore.open` puts a route.
-public enum PanelOpenTarget: Hashable, Sendable {
-    /// Navigates the focused panel, adding to its history.
-    case focusedPanel
+/// Where `PaneStore.open` puts a route.
+public enum PaneOpenTarget: Hashable, Sendable {
+    /// Navigates the focused pane, adding to its history.
+    case focusedPane
     case newTab
-    /// Opens a new panel beside the focused one.
+    /// Opens a new pane beside the focused one.
     case split(SplitDirection)
 }

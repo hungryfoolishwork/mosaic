@@ -3,12 +3,12 @@ import SwiftUI
 extension View {
 
     /// Calls `action` when a click lands anywhere inside the view, whatever the content does with the click.
-    /// Used to focus a panel.
+    /// Used to focus a pane.
     @ViewBuilder
-    func onPanelClick(isEnabled: Bool, perform action: @escaping () -> Void) -> some View {
+    func onPaneClick(isEnabled: Bool, perform action: @escaping () -> Void) -> some View {
         #if os(macOS)
         background {
-            PanelClickMonitor(isEnabled: isEnabled, action: action)
+            PaneClickMonitor(isEnabled: isEnabled, action: action)
         }
         #else
         simultaneousGesture(TapGesture().onEnded { if isEnabled { action() } })
@@ -37,7 +37,7 @@ extension View {
     func blocksWindowDrag() -> some View {
         #if os(macOS)
         background {
-            PanelWindowDragBlocker()
+            PaneWindowDragBlocker()
         }
         #else
         self
@@ -49,10 +49,12 @@ extension View {
     /// The field takes focus when it appears, and takes it back whenever focus moves to anything but another
     /// field being edited. `@FocusState` alone asks once and can't tell when focus has since gone elsewhere.
     @ViewBuilder
-    func holdsKeyboardFocus() -> some View {
+    func holdsKeyboardFocus(isEnabled: Bool = true) -> some View {
         #if os(macOS)
         background {
-            PanelFocusHolder()
+            if isEnabled {
+                PaneFocusHolder()
+            }
         }
         #else
         self
@@ -68,7 +70,7 @@ import AppKit
 /// The system moves a window by its title bar on its own, before the app is told about the mouse down, so a
 /// gesture there never gets the chance to claim a drag. The window has to be told ahead of the press, which is
 /// why this follows the pointer rather than the click.
-private struct PanelWindowDragBlocker: NSViewRepresentable {
+private struct PaneWindowDragBlocker: NSViewRepresentable {
 
     func makeNSView(context: Context) -> BlockerView {
         BlockerView()
@@ -138,7 +140,7 @@ private struct PanelWindowDragBlocker: NSViewRepresentable {
 
 /// Sits behind a text field and makes that field the window's first responder: once when it appears, and again
 /// whenever the first responder changes to something that isn't a field being edited.
-private struct PanelFocusHolder: NSViewRepresentable {
+private struct PaneFocusHolder: NSViewRepresentable {
 
     func makeNSView(context: Context) -> HolderView {
         HolderView()
@@ -213,7 +215,7 @@ private struct PanelFocusHolder: NSViewRepresentable {
 
 /// Watches for mouse downs inside its bounds. A gesture would miss clicks that AppKit content such as a text
 /// view or web view handles itself, so this listens at the event level instead.
-private struct PanelClickMonitor: NSViewRepresentable {
+private struct PaneClickMonitor: NSViewRepresentable {
     var isEnabled: Bool
     var action: () -> Void
 

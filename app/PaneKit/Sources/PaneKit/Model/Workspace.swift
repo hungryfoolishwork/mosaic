@@ -3,34 +3,34 @@ import Foundation
 /// One entry in the switcher, for example a server, with its own set of tabs.
 ///
 /// The ID is yours to choose, such as a host name. Its title and icon come from the `workspaceLabel` closure
-/// you give `PanelsView`, so nothing about how it looks is stored here.
-public struct Workspace<Route: PanelRoute>: Identifiable, Hashable, Codable, Sendable {
+/// you give `PanesView`, so nothing about how it looks is stored here.
+public struct Workspace<Route: PaneRoute>: Identifiable, Hashable, Codable, Sendable {
     public let id: String
-    public private(set) var tabs: [PanelTab<Route>]
+    public private(set) var tabs: [PaneTab<Route>]
     public private(set) var selectedTabID: UUID?
 
-    public init(id: String, tabs: [PanelTab<Route>] = []) {
+    public init(id: String, tabs: [PaneTab<Route>] = []) {
         self.id = id
         self.tabs = tabs
         self.selectedTabID = tabs.first?.id
     }
 
-    public var selectedTab: PanelTab<Route>? {
+    public var selectedTab: PaneTab<Route>? {
         selectedTabID.flatMap { tab($0) }
     }
 
-    public func tab(_ id: UUID) -> PanelTab<Route>? {
+    public func tab(_ id: UUID) -> PaneTab<Route>? {
         tabs.first { $0.id == id }
     }
 
-    public func tab(containing panelID: UUID) -> PanelTab<Route>? {
-        tabs.first { $0.panel(panelID) != nil }
+    public func tab(containing paneID: UUID) -> PaneTab<Route>? {
+        tabs.first { $0.pane(paneID) != nil }
     }
 
     // MARK: Tabs
 
     /// Inserts a tab after the selected one and selects it.
-    public mutating func addTab(_ tab: PanelTab<Route>) {
+    public mutating func addTab(_ tab: PaneTab<Route>) {
         let selected = tabs.firstIndex { $0.id == selectedTabID }
         tabs.insert(tab, at: selected.map { $0 + 1 } ?? tabs.count)
         selectedTabID = tab.id
@@ -71,14 +71,14 @@ public struct Workspace<Route: PanelRoute>: Identifiable, Hashable, Codable, Sen
     }
 
     @discardableResult
-    public mutating func updateTab<T>(_ id: UUID, _ body: (inout PanelTab<Route>) -> T) -> T? {
+    public mutating func updateTab<T>(_ id: UUID, _ body: (inout PaneTab<Route>) -> T) -> T? {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return nil }
         return body(&tabs[index])
     }
 }
 
 /// Everything the store keeps: the workspaces and which one is showing. Encode it to save and restore a window.
-public struct PanelState<Route: PanelRoute>: Hashable, Codable, Sendable {
+public struct PaneState<Route: PaneRoute>: Hashable, Codable, Sendable {
     public var workspaces: [Workspace<Route>]
     public var selectedWorkspaceID: String?
 

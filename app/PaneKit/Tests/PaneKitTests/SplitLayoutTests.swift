@@ -2,21 +2,21 @@ import CoreGraphics
 import Foundation
 import Testing
 
-@testable import PanelKit
+@testable import PaneKit
 
 @Suite struct SplitLayoutTests {
     let a = UUID(), b = UUID(), c = UUID(), d = UUID()
 
     /// `a` on top, with `b` and `c` side by side below it: the three-split mock.
     var threeSplits: SplitLayout {
-        var layout = SplitLayout.panel(a)
+        var layout = SplitLayout.pane(a)
         layout.insert(b, beside: a, direction: .down)
         layout.insert(c, beside: b, direction: .right)
         return layout
     }
 
-    @Test func splittingAPanelCreatesAnEvenSplit() throws {
-        var layout = SplitLayout.panel(a)
+    @Test func splittingAPaneCreatesAnEvenSplit() throws {
+        var layout = SplitLayout.pane(a)
         let result1 = layout.insert(b, beside: a, direction: .right)
         #expect(result1)
 
@@ -25,21 +25,21 @@ import Testing
             return
         }
         #expect(split.axis == .horizontal)
-        #expect(split.children == [.panel(a), .panel(b)])
+        #expect(split.children == [.pane(a), .pane(b)])
         #expect(split.shares == [0.5, 0.5])
     }
 
-    @Test func splittingLeftOrUpPutsTheNewPanelFirst() {
-        var layout = SplitLayout.panel(a)
+    @Test func splittingLeftOrUpPutsTheNewPaneFirst() {
+        var layout = SplitLayout.pane(a)
         layout.insert(b, beside: a, direction: .left)
-        #expect(layout.panelIDs == [b, a])
+        #expect(layout.paneIDs == [b, a])
 
         layout.insert(c, beside: a, direction: .up)
-        #expect(layout.panelIDs == [b, c, a])
+        #expect(layout.paneIDs == [b, c, a])
     }
 
     @Test func splittingAlongTheSameAxisJoinsTheExistingSplit() {
-        var layout = SplitLayout.panel(a)
+        var layout = SplitLayout.pane(a)
         layout.insert(b, beside: a, direction: .right)
         layout.insert(c, beside: a, direction: .right)
 
@@ -47,12 +47,12 @@ import Testing
             Issue.record("Expected a split")
             return
         }
-        #expect(split.children == [.panel(a), .panel(c), .panel(b)])
+        #expect(split.children == [.pane(a), .pane(c), .pane(b)])
         #expect(split.shares == [0.25, 0.25, 0.5])
     }
 
     @Test func splittingAcrossTheAxisNests() {
-        #expect(threeSplits.panelIDs == [a, b, c])
+        #expect(threeSplits.paneIDs == [a, b, c])
         guard case .split(let outer) = threeSplits, case .split(let inner) = outer.children[1] else {
             Issue.record("Expected a nested split")
             return
@@ -61,26 +61,26 @@ import Testing
         #expect(inner.axis == .horizontal)
     }
 
-    @Test func insertingBesideAMissingPanelFails() {
-        var layout = SplitLayout.panel(a)
+    @Test func insertingBesideAMissingPaneFails() {
+        var layout = SplitLayout.pane(a)
         let result2 = layout.insert(b, beside: c, direction: .right)
         #expect(!result2)
-        #expect(layout == .panel(a))
+        #expect(layout == .pane(a))
     }
 
     @Test func removingCollapsesASplitWithOneChild() {
-        #expect(threeSplits.removing(c)?.panelIDs == [a, b])
+        #expect(threeSplits.removing(c)?.paneIDs == [a, b])
         guard case .split(let split) = threeSplits.removing(c) else {
             Issue.record("Expected a split")
             return
         }
-        #expect(split.children == [.panel(a), .panel(b)])
-        #expect(SplitLayout.panel(a).removing(a) == nil)
+        #expect(split.children == [.pane(a), .pane(b)])
+        #expect(SplitLayout.pane(a).removing(a) == nil)
     }
 
     @Test func removingMergesASplitIntoAParentOnTheSameAxis() {
         // a | (b over (c | d)), then b goes: the inner row joins the outer row.
-        var layout = SplitLayout.panel(a)
+        var layout = SplitLayout.pane(a)
         layout.insert(b, beside: a, direction: .right)
         layout.insert(c, beside: b, direction: .down)
         layout.insert(d, beside: c, direction: .right)
@@ -90,7 +90,7 @@ import Testing
             return
         }
         #expect(split.axis == .horizontal)
-        #expect(split.children == [.panel(a), .panel(c), .panel(d)])
+        #expect(split.children == [.pane(a), .pane(c), .pane(d)])
         #expect(split.shares == [0.5, 0.25, 0.25])
     }
 
@@ -108,7 +108,7 @@ import Testing
     }
 
     @Test func resizingMovesOnlyTheTwoNeighborsAndRespectsTheMinimum() {
-        var layout = SplitLayout.panel(a)
+        var layout = SplitLayout.pane(a)
         layout.insert(b, beside: a, direction: .right)
         layout.insert(c, beside: b, direction: .right)
         guard case .split(let split) = layout else { return }
@@ -159,9 +159,9 @@ import Testing
     }
 
     @Test func unusableFractionsFallBackToEqualShares() {
-        let split = SplitLayout.Split(axis: .horizontal, children: [.panel(a), .panel(b)], fractions: [0, 0])
+        let split = SplitLayout.Split(axis: .horizontal, children: [.pane(a), .pane(b)], fractions: [0, 0])
         #expect(split.shares == [0.5, 0.5])
-        let mismatched = SplitLayout.Split(axis: .horizontal, children: [.panel(a), .panel(b)], fractions: [1])
+        let mismatched = SplitLayout.Split(axis: .horizontal, children: [.pane(a), .pane(b)], fractions: [1])
         #expect(mismatched.shares == [0.5, 0.5])
     }
 

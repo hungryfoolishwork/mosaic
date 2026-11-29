@@ -4,10 +4,10 @@ import SwiftUI
 ///
 /// A command with a `prompt` asks for something more before it does anything, such as a new name. The palette
 /// marks it with a chevron and shows the prompt when the command is chosen.
-public struct PanelCommand: Identifiable {
+public struct PaneCommand: Identifiable {
     public var id: String
     public var title: String
-    public var icon: PanelIcon?
+    public var icon: PaneIcon?
     public var shortcut: KeyboardShortcut?
     /// Extra words the palette matches against, besides the title.
     public var keywords: [String]
@@ -17,13 +17,13 @@ public struct PanelCommand: Identifiable {
     public var isSuggested: Bool
     public var action: @MainActor () -> Void
     /// The further input the command needs. Read when the command is chosen. Run a command with
-    /// `PanelStore.run` so its prompt is shown; `action` is not called for a command that has one.
-    public var prompt: (@MainActor () -> PanelCommandPrompt)?
+    /// `PaneStore.run` so its prompt is shown; `action` is not called for a command that has one.
+    public var prompt: (@MainActor () -> PaneCommandPrompt)?
 
     public init(
         id: String,
         title: String,
-        icon: PanelIcon? = nil,
+        icon: PaneIcon? = nil,
         shortcut: KeyboardShortcut? = nil,
         keywords: [String] = [],
         isEnabled: Bool = true,
@@ -44,12 +44,12 @@ public struct PanelCommand: Identifiable {
     public init(
         id: String,
         title: String,
-        icon: PanelIcon? = nil,
+        icon: PaneIcon? = nil,
         shortcut: KeyboardShortcut? = nil,
         keywords: [String] = [],
         isEnabled: Bool = true,
         isSuggested: Bool = false,
-        prompt: @escaping @MainActor () -> PanelCommandPrompt
+        prompt: @escaping @MainActor () -> PaneCommandPrompt
     ) {
         self.init(
             id: id, title: title, icon: icon, shortcut: shortcut, keywords: keywords,
@@ -64,19 +64,19 @@ public struct PanelCommand: Identifiable {
 /// While a prompt is showing, the palette's field holds the command's title as a token followed by what the user
 /// types. Return runs the selected command from `sections`, or calls `submit` with the text when none is
 /// selected.
-public struct PanelCommandPrompt {
+public struct PaneCommandPrompt {
     public var placeholder: String
     /// What the field starts with.
     public var text: String
     /// Commands to choose from, narrowed by what is typed.
-    public var sections: [PanelCommandSection]
+    public var sections: [PaneCommandSection]
     /// Called with the typed text. Leave nil for a prompt that only offers `sections`.
     public var submit: (@MainActor (String) -> Void)?
 
     public init(
         placeholder: String = "",
         text: String = "",
-        sections: [PanelCommandSection] = [],
+        sections: [PaneCommandSection] = [],
         submit: (@MainActor (String) -> Void)? = nil
     ) {
         self.placeholder = placeholder
@@ -87,34 +87,34 @@ public struct PanelCommandPrompt {
 }
 
 /// A group of commands in the palette. A section with an empty title is listed without a heading.
-public struct PanelCommandSection: Identifiable {
+public struct PaneCommandSection: Identifiable {
     public var title: String
-    public var commands: [PanelCommand]
+    public var commands: [PaneCommand]
 
     public var id: String { title }
 
-    public init(_ title: String = "", commands: [PanelCommand]) {
+    public init(_ title: String = "", commands: [PaneCommand]) {
         self.title = title
         self.commands = commands
     }
 }
 
 /// Narrows the palette's commands to what the user typed.
-enum PanelCommandFilter {
+enum PaneCommandFilter {
 
     /// What the palette lists before anything is typed.
     enum Listing {
         /// Every command that can run now.
         case available
-        /// The suggested commands, for an empty tab. Falls back to `available` when nothing is suggested.
+        /// The suggested commands, for an empty tab or pane. Falls back to `available` when nothing is suggested.
         case suggested
     }
 
     /// With no query, the commands `listing` asks for, in their sections. With a query, one untitled section
     /// holding every match, best first. Matches that can't run now are kept so the user can see they exist.
     static func results(
-        in sections: [PanelCommandSection], matching query: String, listing: Listing = .available
-    ) -> [PanelCommandSection] {
+        in sections: [PaneCommandSection], matching query: String, listing: Listing = .available
+    ) -> [PaneCommandSection] {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else {
             let available = filter(sections) { $0.isEnabled }
@@ -128,7 +128,7 @@ enum PanelCommandFilter {
             .flatMap(\.commands)
             .filter { seen.insert($0.id).inserted }
             .enumerated()
-            .compactMap { offset, command -> (command: PanelCommand, score: Int, offset: Int)? in
+            .compactMap { offset, command -> (command: PaneCommand, score: Int, offset: Int)? in
                 let scores = ([command.title] + command.keywords).compactMap { score(query, in: $0) }
                 guard let best = scores.max() else { return nil }
                 return (command, best, offset)
@@ -136,14 +136,14 @@ enum PanelCommandFilter {
             .sorted { ($0.score, -$0.offset) > ($1.score, -$1.offset) }
             .map(\.command)
 
-        return ranked.isEmpty ? [] : [PanelCommandSection(commands: ranked)]
+        return ranked.isEmpty ? [] : [PaneCommandSection(commands: ranked)]
     }
 
     private static func filter(
-        _ sections: [PanelCommandSection], _ isIncluded: (PanelCommand) -> Bool
-    ) -> [PanelCommandSection] {
+        _ sections: [PaneCommandSection], _ isIncluded: (PaneCommand) -> Bool
+    ) -> [PaneCommandSection] {
         sections
-            .map { PanelCommandSection($0.title, commands: $0.commands.filter(isIncluded)) }
+            .map { PaneCommandSection($0.title, commands: $0.commands.filter(isIncluded)) }
             .filter { !$0.commands.isEmpty }
     }
 
@@ -177,7 +177,7 @@ enum PanelCommandFilter {
 }
 
 /// Turns a keyboard shortcut into the glyphs shown beside a command, such as ⇧ ⌘ P.
-enum PanelShortcutGlyphs {
+enum PaneShortcutGlyphs {
 
     static func glyphs(for shortcut: KeyboardShortcut) -> [String] {
         var glyphs: [String] = []

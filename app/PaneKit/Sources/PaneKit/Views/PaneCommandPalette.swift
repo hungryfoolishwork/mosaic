@@ -2,16 +2,28 @@ import SwiftUI
 
 /// The command palette: a field that filters commands, with the results listed below it.
 ///
-/// Over the panels it lists every command that can run. In an empty tab it lists the suggested ones, as a
-/// starting point. Up and down move the selection, return runs it and escape dismisses the palette.
+/// Over the panes it lists every command that can run. In an empty tab or pane it lists the suggested ones, as
+/// a starting point. Up and down move the selection, return runs it and escape dismisses the palette.
 ///
 /// A command that needs further input turns the field into its prompt: the command's title becomes a token and
 /// what is typed next goes to the command. Deleting past the start of the text leaves the prompt.
-struct PanelCommandPalette: View {
-    let sections: [PanelCommandSection]
+struct PaneCommandPalette: View {
+    /// Where a palette is showing.
+    enum Placement {
+        /// Over the panes, until it is dismissed.
+        case floating
+        /// Where an empty tab's panes would be.
+        case tab
+        /// Where an empty pane's content would be.
+        case pane
+    }
+
+    let sections: [PaneCommandSection]
     let placeholder: String
-    /// True for the palette shown in an empty tab, which lists suggestions and stays put.
-    let isInline: Bool
+    let placement: Placement
+    /// Whether this palette takes the keyboard. Of the palettes in a tab's empty panes, only the focused pane's
+    /// does.
+    var isActive = true
     /// The command whose prompt is showing.
     @Binding var promptID: String?
     let onDismiss: () -> Void
@@ -26,7 +38,10 @@ struct PanelCommandPalette: View {
     /// a hardware keyboard sends instead.
     private static let backspace = KeyEquivalent("\u{7F}")
 
-    private var promptCommand: PanelCommand? {
+    /// A palette standing in for content lists suggestions and stays put.
+    private var isInline: Bool { placement != .floating }
+
+    private var promptCommand: PaneCommand? {
         guard let promptID else { return nil }
         return sections.lazy.flatMap(\.commands).first { $0.id == promptID && $0.isEnabled && $0.prompt != nil }
     }
@@ -35,7 +50,7 @@ struct PanelCommandPalette: View {
         let command = promptCommand
         let prompt = command?.prompt?()
         let results = results(for: prompt)
-        let shape = RoundedRectangle(cornerRadius: PanelMetrics.paletteRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: PaneMetrics.paletteRadius, style: .continuous)
 
         VStack(spacing: 8) {
             field(command: command, prompt: prompt, results: results)
@@ -53,20 +68,27 @@ struct PanelCommandPalette: View {
                 }
             }
         }
-        .font(.panel)
+        .font(.pane)
         .padding(8)
         .background {
-            // Over the panels the palette floats, so it casts a shadow. In an empty tab it sits on the window.
-            shape
-                .fill(Color.panelSurface)
-                .shadow(color: .black.opacity(isInline ? 0 : 0.2), radius: 16, y: 16)
+            // Over the panes the palette floats, so it casts a shadow. In an empty tab it sits on the window.
+            // In an empty pane the pane is its surface.
+            if placement != .pane {
+                shape
+                    .fill(Color.paneSurface)
+                    .shadow(color: .black.opacity(isInline ? 0 : 0.2), radius: 16, y: 16)
+                Color.clear
+                    .paneSurface(shape, outline: .raised)
+            }
         }
-        .panelSurface(shape, outline: .raised)
-        .frame(maxWidth: PanelMetrics.paletteWidth)
-        .frame(maxHeight: PanelMetrics.paletteMaxHeight, alignment: .top)
+        .frame(maxWidth: PaneMetrics.paletteWidth)
+        .frame(maxHeight: PaneMetrics.paletteMaxHeight, alignment: .top)
         .onAppear {
             query = prompt?.text ?? ""
-            isFieldFocused = true
+            isFieldFocused = isActive
+        }
+        .onChange(of: isActive) {
+            isFieldFocused = isActive
         }
         .onChange(of: promptID) {
             query = promptCommand?.prompt?().text ?? ""
@@ -81,17 +103,17 @@ struct PanelCommandPalette: View {
         }
     }
 
-    private func results(for prompt: PanelCommandPrompt?) -> [PanelCommandSection] {
+    private func results(for prompt: PaneCommandPrompt?) -> [PaneCommandSection] {
         if let prompt {
-            return PanelCommandFilter.results(in: prompt.sections, matching: query)
+            return PaneCommandFilter.results(in: prompt.sections, matching: query)
         }
-        return PanelCommandFilter.results(in: sections, matching: query, listing: isInline ? .suggested : .available)
+        return PaneCommandFilter.results(in: sections, matching: query, listing: isInline ? .suggested : .available)
     }
 
     // MARK: Field
 
     private func field(
-        command: PanelCommand?, prompt: PanelCommandPrompt?, results: [PanelCommandSection]
+        command: PaneCommand?, prompt: PaneCommandPrompt?, results: [PaneCommandSection]
     ) -> some View {
         let placeholder = prompt?.placeholder ?? placeholder
 
@@ -107,13 +129,13 @@ struct PanelCommandPalette: View {
                     .padding(.trailing, 8)
             } else {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(Color.panelSecondaryLabel)
+                    .foregroundStyle(Color.paneSecondaryLabel)
                     .frame(width: 24, height: 24)
                     .accessibilityHidden(true)
             }
-            TextField(placeholder, text: $query, prompt: Text(placeholder).foregroundStyle(Color.panelTertiaryLabel))
+            TextField(placeholder, text: $query, prompt: Text(placeholder).foregroundStyle(Color.paneTertiaryLabel))
                 .textFieldStyle(.plain)
-                .foregroundStyle(Color.panelLabel)
+                .foregroundStyle(Color.paneLabel)
                 .focused($isFieldFocused)
                 .frame(height: 24)
                 .onSubmit { submit(prompt: prompt, results: results) }
@@ -142,23 +164,23 @@ struct PanelCommandPalette: View {
                 }
         }
         .padding(4)
-        .background(Color.panelWell, in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.paneWell, in: RoundedRectangle(cornerRadius: 8))
         // Typing always goes to the palette while it is up. Something else can borrow focus, such as renaming
         // a tab in the tab bar, and the field takes it back when that ends.
-        .holdsKeyboardFocus()
+        .holdsKeyboardFocus(isEnabled: isActive)
     }
 
     // MARK: Results
 
     /// Rows are 16 points tall and 8 apart. The gap is drawn as padding inside each row, so a row's frame covers
     /// its highlight and scrolling a row into view shows all of it.
-    private func list(_ results: [PanelCommandSection]) -> some View {
+    private func list(_ results: [PaneCommandSection]) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(results.enumerated()), id: \.offset) { _, section in
                 VStack(alignment: .leading, spacing: 0) {
                     if !section.title.isEmpty {
                         Text(section.title)
-                            .foregroundStyle(Color.panelTertiaryLabel)
+                            .foregroundStyle(Color.paneTertiaryLabel)
                             .padding(.vertical, 4)
                     }
                     ForEach(section.commands) { command in
@@ -172,31 +194,31 @@ struct PanelCommandPalette: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(_ command: PanelCommand) -> some View {
+    private func row(_ command: PaneCommand) -> some View {
         Button {
             run(command)
         } label: {
             HStack(spacing: 8) {
                 if let icon = command.icon {
-                    PanelIconView(icon)
+                    PaneIconView(icon)
                 }
                 Text(command.title)
-                    .foregroundStyle(Color.panelLabel)
+                    .foregroundStyle(Color.paneLabel)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let shortcut = command.shortcut {
                     HStack(spacing: 0) {
-                        ForEach(Array(PanelShortcutGlyphs.glyphs(for: shortcut).enumerated()), id: \.offset) { _, glyph in
+                        ForEach(Array(PaneShortcutGlyphs.glyphs(for: shortcut).enumerated()), id: \.offset) { _, glyph in
                             Text(glyph).frame(width: 16)
                         }
                     }
-                    .foregroundStyle(Color.panelTertiaryLabel)
+                    .foregroundStyle(Color.paneTertiaryLabel)
                 }
                 // The chevron marks a command that asks for more. Every row keeps its place, so the shortcuts
                 // line up whether or not a row has one.
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color.panelSecondaryLabel)
+                    .foregroundStyle(Color.paneSecondaryLabel)
                     .frame(width: 16)
                     .opacity(command.prompt == nil ? 0 : 1)
                     .accessibilityHidden(true)
@@ -223,7 +245,7 @@ struct PanelCommandPalette: View {
 
     // MARK: Actions
 
-    private func run(_ command: PanelCommand) {
+    private func run(_ command: PaneCommand) {
         guard command.isEnabled else { return }
         // Choosing a command that needs input shows its prompt. Inside a prompt, a choice is the input.
         if command.prompt != nil, promptCommand == nil {
@@ -234,7 +256,7 @@ struct PanelCommandPalette: View {
         command.action()
     }
 
-    private func submit(prompt: PanelCommandPrompt?, results: [PanelCommandSection]) {
+    private func submit(prompt: PaneCommandPrompt?, results: [PaneCommandSection]) {
         if let command = results.flatMap(\.commands).first(where: { $0.id == selectedID }) {
             run(command)
         } else if let submit = prompt?.submit {
@@ -250,7 +272,7 @@ struct PanelCommandPalette: View {
         onDismiss()
     }
 
-    private func moveSelection(by offset: Int, in results: [PanelCommandSection]) {
+    private func moveSelection(by offset: Int, in results: [PaneCommandSection]) {
         let commands = results.flatMap(\.commands).filter(\.isEnabled)
         guard !commands.isEmpty else { return }
         if let current = commands.firstIndex(where: { $0.id == selectedID }) {

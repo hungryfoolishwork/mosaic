@@ -1,18 +1,18 @@
 import Foundation
 import Observation
 
-/// The live state behind a `PanelsView`, and every action that changes it.
+/// The live state behind a `PanesView`, and every action that changes it.
 ///
 /// Actions that take an optional ID act on the current selection when it is nil: the selected tab or the
-/// focused panel.
+/// focused pane.
 @MainActor
 @Observable
-public final class PanelStore<Route: PanelRoute> {
+public final class PaneStore<Route: PaneRoute> {
 
-    /// The workspaces, tabs and panels. Save this to restore the window later.
-    public var state: PanelState<Route>
-    public var configuration: PanelConfiguration
-    /// Whether the palette is showing over the panels. An empty tab shows the palette in place regardless.
+    /// The workspaces, tabs and panes. Save this to restore the window later.
+    public var state: PaneState<Route>
+    public var configuration: PaneConfiguration
+    /// Whether the palette is showing over the panes. An empty tab or pane shows the palette in place regardless.
     public var isPalettePresented = false
 
     /// The ID of the command whose prompt the palette is showing, when it is asking for a command's input.
@@ -21,7 +21,7 @@ public final class PanelStore<Route: PanelRoute> {
     /// The tab whose title is being edited in the tab bar.
     public internal(set) var renamingTabID: UUID?
 
-    public init(state: PanelState<Route> = PanelState(), configuration: PanelConfiguration = PanelConfiguration()) {
+    public init(state: PaneState<Route> = PaneState(), configuration: PaneConfiguration = PaneConfiguration()) {
         self.state = state
         self.configuration = configuration
     }
@@ -34,9 +34,9 @@ public final class PanelStore<Route: PanelRoute> {
         state.workspaces.first { $0.id == state.selectedWorkspaceID }
     }
 
-    public var tab: PanelTab<Route>? { workspace?.selectedTab }
+    public var tab: PaneTab<Route>? { workspace?.selectedTab }
 
-    public var focusedPanel: Panel<Route>? { tab?.focusedPanel }
+    public var focusedPane: Pane<Route>? { tab?.focusedPane }
 
     // MARK: Workspaces
 
@@ -66,7 +66,7 @@ public final class PanelStore<Route: PanelRoute> {
     // MARK: Commands
 
     /// Runs a command. One that needs further input opens the palette on its prompt instead.
-    public func run(_ command: PanelCommand) {
+    public func run(_ command: PaneCommand) {
         guard command.isEnabled else { return }
         guard command.prompt != nil, configuration.showsCommandPalette else {
             command.action()
@@ -76,7 +76,8 @@ public final class PanelStore<Route: PanelRoute> {
         isPalettePresented = !showsPaletteInPlace
     }
 
-    /// Shows the palette over the panels, or hides it. Does nothing in an empty tab, where it is always showing.
+    /// Shows the palette over the panes, or hides it. Does nothing in an empty tab or pane, where it is always
+    /// showing.
     public func togglePalette() {
         guard configuration.showsCommandPalette, !showsPaletteInPlace else { return }
         if isPalettePresented {
@@ -93,9 +94,11 @@ public final class PanelStore<Route: PanelRoute> {
         palettePromptID = nil
     }
 
-    /// An empty tab, or a workspace without tabs, shows the palette where the panels would be.
+    /// An empty tab, or a workspace without tabs, shows the palette where the panes would be. An empty pane
+    /// shows it where its content would be, and the focused one is the palette commands go to.
     var showsPaletteInPlace: Bool {
-        tab?.isEmpty ?? true
+        guard let tab else { return true }
+        return tab.isEmpty || tab.focusedPane?.isEmpty == true
     }
 
     // MARK: Tabs
@@ -107,7 +110,7 @@ public final class PanelStore<Route: PanelRoute> {
             return
         }
         ensureWorkspace()
-        updateWorkspace { $0.addTab(PanelTab(route: route)) }
+        updateWorkspace { $0.addTab(PaneTab(route: route)) }
     }
 
     public func closeTab(_ id: UUID? = nil) {
@@ -139,7 +142,7 @@ public final class PanelStore<Route: PanelRoute> {
         updateWorkspace { $0.moveTab(id, to: index) }
     }
 
-    /// Names a tab. An empty or nil title goes back to following the focused panel.
+    /// Names a tab. An empty or nil title goes back to following the focused pane.
     public func renameTab(_ id: UUID, to title: String?) {
         let trimmed = title?.trimmingCharacters(in: .whitespacesAndNewlines)
         updateWorkspace { workspace in
@@ -154,28 +157,28 @@ public final class PanelStore<Route: PanelRoute> {
         renamingTabID = id
     }
 
-    // MARK: Panels
+    // MARK: Panes
 
-    /// Opens a route. `panelID` names the panel the request came from; without it the focused panel is used.
-    public func open(_ route: Route, in target: PanelOpenTarget = .focusedPanel, from panelID: UUID? = nil) {
+    /// Opens a route. `paneID` names the pane the request came from; without it the focused pane is used.
+    public func open(_ route: Route, in target: PaneOpenTarget = .focusedPane, from paneID: UUID? = nil) {
         var target = target
-        if target == .newTab, !configuration.showsTabs { target = .focusedPanel }
-        if case .split = target, !configuration.allowsSplits { target = .focusedPanel }
+        if target == .newTab, !configuration.showsTabs { target = .focusedPane }
+        if case .split = target, !configuration.allowsSplits { target = .focusedPane }
 
         ensureWorkspace()
         updateWorkspace { workspace in
-            let tabID = panelID.flatMap { workspace.tab(containing: $0)?.id } ?? workspace.selectedTabID
+            let tabID = paneID.flatMap { workspace.tab(containing: $0)?.id } ?? workspace.selectedTabID
             guard target != .newTab, let tabID, workspace.tab(tabID) != nil else {
-                workspace.addTab(PanelTab(route: route))
+                workspace.addTab(PaneTab(route: route))
                 return
             }
             workspace.updateTab(tabID) { tab in
-                guard let anchor = panelID ?? tab.focusedPanelID, tab.panel(anchor) != nil else {
-                    tab.addPanel(route)
+                guard let anchor = paneID ?? tab.focusedPaneID, tab.pane(anchor) != nil else {
+                    tab.addPane(route)
                     return
                 }
                 if case .split(let direction) = target {
-                    tab.addPanel(route, beside: anchor, direction: direction)
+                    tab.addPane(route, beside: anchor, direction: direction)
                 } else {
                     tab.updateHistory(of: anchor) { $0.push(route) }
                     tab.focus(anchor)
@@ -184,23 +187,28 @@ public final class PanelStore<Route: PanelRoute> {
         }
     }
 
-    /// Splits a panel, opening a second panel on the same route beside it.
-    public func split(_ direction: SplitDirection, panel id: UUID? = nil) {
+    /// Splits a pane, opening a second pane beside it. The new pane starts empty and shows the command palette.
+    /// With the palette off there would be nothing to fill it from, so it repeats the first pane's route.
+    public func split(_ direction: SplitDirection, pane id: UUID? = nil) {
         guard configuration.allowsSplits else { return }
-        updatePanel(id) { tab, panelID in
-            guard let route = tab.panel(panelID)?.route else { return }
-            tab.addPanel(route, beside: panelID, direction: direction)
+        let startsEmpty = configuration.showsCommandPalette
+        updatePane(id) { tab, paneID in
+            guard let pane = tab.pane(paneID) else { return }
+            tab.addPane(startsEmpty ? nil : pane.route, beside: paneID, direction: direction)
+        }
+        if startsEmpty {
+            dismissPalette()
         }
     }
 
-    /// Closes a panel. With tabs on, closing a tab's last panel closes the tab.
-    public func closePanel(_ id: UUID? = nil) {
+    /// Closes a pane. With tabs on, closing a tab's last pane closes the tab.
+    public func closePane(_ id: UUID? = nil) {
         let closesEmptyTabs = configuration.showsTabs
         updateWorkspace { workspace in
-            guard let panelID = id ?? workspace.selectedTab?.focusedPanelID,
-                  let tabID = workspace.tab(containing: panelID)?.id
+            guard let paneID = id ?? workspace.selectedTab?.focusedPaneID,
+                  let tabID = workspace.tab(containing: paneID)?.id
             else { return }
-            workspace.updateTab(tabID) { $0.closePanel(panelID) }
+            workspace.updateTab(tabID) { $0.closePane(paneID) }
             if closesEmptyTabs, workspace.tab(tabID)?.isEmpty == true {
                 workspace.closeTab(tabID)
             }
@@ -208,37 +216,37 @@ public final class PanelStore<Route: PanelRoute> {
     }
 
     public func focus(_ id: UUID) {
-        guard workspace?.tab(containing: id)?.focusedPanelID != id else { return }
-        updatePanel(id) { tab, panelID in tab.focus(panelID) }
+        guard workspace?.tab(containing: id)?.focusedPaneID != id else { return }
+        updatePane(id) { tab, paneID in tab.focus(paneID) }
     }
 
     public func focusNeighbor(_ direction: SplitDirection) {
-        updatePanel(nil) { tab, _ in tab.focusNeighbor(direction) }
+        updatePane(nil) { tab, _ in tab.focusNeighbor(direction) }
     }
 
-    /// Moves a panel one step in a direction within its tab. Without an ID, moves the focused panel.
-    public func movePanel(_ id: UUID? = nil, toward direction: SplitDirection) {
+    /// Moves a pane one step in a direction within its tab. Without an ID, moves the focused pane.
+    public func movePane(_ id: UUID? = nil, toward direction: SplitDirection) {
         guard configuration.allowsSplits else { return }
-        updatePanel(id) { tab, panelID in tab.movePanel(panelID, toward: direction) }
+        updatePane(id) { tab, paneID in tab.movePane(paneID, toward: direction) }
     }
 
-    /// Moves a panel next to another panel in the same tab, as dropping it on that side of the panel does.
-    public func movePanel(_ id: UUID, beside target: UUID, direction: SplitDirection) {
+    /// Moves a pane next to another pane in the same tab, as dropping it on that side of the pane does.
+    public func movePane(_ id: UUID, beside target: UUID, direction: SplitDirection) {
         guard configuration.allowsSplits else { return }
-        updatePanel(id) { tab, panelID in tab.movePanel(panelID, beside: target, direction: direction) }
+        updatePane(id) { tab, paneID in tab.movePane(paneID, beside: target, direction: direction) }
     }
 
     public func toggleExpanded(_ id: UUID? = nil) {
         guard configuration.allowsSplits else { return }
-        updatePanel(id) { tab, panelID in tab.toggleExpanded(panelID) }
+        updatePane(id) { tab, paneID in tab.toggleExpanded(paneID) }
     }
 
     public func goBack(_ id: UUID? = nil) {
-        updatePanel(id) { tab, panelID in tab.updateHistory(of: panelID) { $0.goBack() } }
+        updatePane(id) { tab, paneID in tab.updateHistory(of: paneID) { $0.goBack() } }
     }
 
     public func goForward(_ id: UUID? = nil) {
-        updatePanel(id) { tab, panelID in tab.updateHistory(of: panelID) { $0.goForward() } }
+        updatePane(id) { tab, paneID in tab.updateHistory(of: paneID) { $0.goForward() } }
     }
 
     func resize(tab id: UUID, split: UUID, divider: Int, to share: Double, minimum: Double) {
@@ -259,13 +267,13 @@ public final class PanelStore<Route: PanelRoute> {
         body(&state.workspaces[index])
     }
 
-    /// Runs `body` on the tab that holds a panel. A nil ID means the focused panel of the selected tab.
-    private func updatePanel(_ id: UUID?, _ body: (inout PanelTab<Route>, UUID) -> Void) {
+    /// Runs `body` on the tab that holds a pane. A nil ID means the focused pane of the selected tab.
+    private func updatePane(_ id: UUID?, _ body: (inout PaneTab<Route>, UUID) -> Void) {
         updateWorkspace { workspace in
-            guard let panelID = id ?? workspace.selectedTab?.focusedPanelID,
-                  let tabID = workspace.tab(containing: panelID)?.id
+            guard let paneID = id ?? workspace.selectedTab?.focusedPaneID,
+                  let tabID = workspace.tab(containing: paneID)?.id
             else { return }
-            workspace.updateTab(tabID) { body(&$0, panelID) }
+            workspace.updateTab(tabID) { body(&$0, paneID) }
         }
     }
 }

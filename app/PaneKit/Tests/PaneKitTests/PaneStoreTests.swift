@@ -1,12 +1,12 @@
 import Foundation
 import Testing
 
-@testable import PanelKit
+@testable import PaneKit
 
-@Suite struct PanelHistoryTests {
+@Suite struct PaneHistoryTests {
 
     @Test func pushingDropsForwardEntries() {
-        var history = PanelHistory("a")
+        var history = PaneHistory("a")
         history.push("b")
         history.push("c")
         let result1 = history.goBack()
@@ -22,7 +22,7 @@ import Testing
     }
 
     @Test func backAndForwardStopAtTheEnds() {
-        var history = PanelHistory("a")
+        var history = PaneHistory("a")
         let result3 = history.goBack()
         #expect(!result3)
         let result4 = history.goForward()
@@ -37,36 +37,54 @@ import Testing
     }
 
     @Test func pushingTheCurrentRouteDoesNothing() {
-        var history = PanelHistory("a")
+        var history = PaneHistory("a")
         history.push("a")
         #expect(history.entries == ["a"])
     }
 
     @Test func oldEntriesAreDroppedPastTheLimit() {
-        var history = PanelHistory(0)
-        for value in 1...(PanelHistory<Int>.limit + 10) {
+        var history = PaneHistory(0)
+        for value in 1...(PaneHistory<Int>.limit + 10) {
             history.push(value)
         }
-        #expect(history.entries.count == PanelHistory<Int>.limit)
-        #expect(history.current == PanelHistory<Int>.limit + 10)
+        #expect(history.entries.count == PaneHistory<Int>.limit)
+        #expect(history.current == PaneHistory<Int>.limit + 10)
         #expect(history.entries.first == 11)
     }
 
-    @Test func decodingRejectsAnEmptyHistoryAndClampsTheIndex() throws {
-        let empty = Data(#"{"entries":[],"index":0}"#.utf8)
-        #expect(throws: DecodingError.self) {
-            try JSONDecoder().decode(PanelHistory<String>.self, from: empty)
-        }
+    @Test func anEmptyHistoryTakesItsFirstRoute() {
+        var history = PaneHistory<String>()
+        #expect(history.current == nil)
+        #expect(!history.canGoBack)
+        #expect(!history.canGoForward)
+        let moved = history.goBack()
+        #expect(!moved)
+
+        history.push("a")
+        #expect(history.entries == ["a"])
+        #expect(history.current == "a")
+        #expect(!history.canGoBack, "There is nothing before the first route")
+
+        var replaced = PaneHistory<String>()
+        replaced.replaceCurrent(with: "b")
+        #expect(replaced.entries == ["b"])
+    }
+
+    @Test func decodingKeepsAnEmptyHistoryAndClampsTheIndex() throws {
+        let empty = Data(#"{"entries":[],"index":3}"#.utf8)
+        let decoded = try JSONDecoder().decode(PaneHistory<String>.self, from: empty)
+        #expect(decoded.current == nil)
+        #expect(decoded.index == 0)
         let outOfRange = Data(#"{"entries":["a","b"],"index":9}"#.utf8)
-        #expect(try JSONDecoder().decode(PanelHistory<String>.self, from: outOfRange).current == "b")
+        #expect(try JSONDecoder().decode(PaneHistory<String>.self, from: outOfRange).current == "b")
     }
 }
 
 @MainActor
-@Suite struct PanelStoreTests {
+@Suite struct PaneStoreTests {
 
-    func makeStore(_ configuration: PanelConfiguration = PanelConfiguration()) -> PanelStore<String> {
-        let store = PanelStore<String>(configuration: configuration)
+    func makeStore(_ configuration: PaneConfiguration = PaneConfiguration()) -> PaneStore<String> {
+        let store = PaneStore<String>(configuration: configuration)
         store.addWorkspace("one")
         return store
     }
@@ -77,27 +95,27 @@ import Testing
         let store = makeStore()
         store.open("a")
         #expect(store.workspace?.tabs.count == 1)
-        #expect(store.focusedPanel?.route == "a")
+        #expect(store.focusedPane?.route == "a")
     }
 
     @Test func openingWithNoWorkspaceCreatesTheDefault() {
-        let store = PanelStore<String>()
+        let store = PaneStore<String>()
         store.open("a")
         #expect(store.workspace?.id == "default")
-        #expect(store.focusedPanel?.route == "a")
+        #expect(store.focusedPane?.route == "a")
     }
 
-    @Test func openingNavigatesTheFocusedPanel() {
+    @Test func openingNavigatesTheFocusedPane() {
         let store = makeStore()
         store.open("a")
         store.open("b")
-        #expect(store.tab?.panels.count == 1)
-        #expect(store.focusedPanel?.history.entries == ["a", "b"])
+        #expect(store.tab?.panes.count == 1)
+        #expect(store.focusedPane?.history.entries == ["a", "b"])
 
         store.goBack()
-        #expect(store.focusedPanel?.route == "a")
+        #expect(store.focusedPane?.route == "a")
         store.goForward()
-        #expect(store.focusedPanel?.route == "b")
+        #expect(store.focusedPane?.route == "b")
     }
 
     @Test func openingFillsAnEmptyTab() {
@@ -107,7 +125,7 @@ import Testing
 
         store.open("a")
         #expect(store.workspace?.tabs.count == 1)
-        #expect(store.focusedPanel?.route == "a")
+        #expect(store.focusedPane?.route == "a")
     }
 
     @Test func openingInANewTabOrASplit() {
@@ -115,103 +133,197 @@ import Testing
         store.open("a")
         store.open("b", in: .newTab)
         #expect(store.workspace?.tabs.count == 2)
-        #expect(store.focusedPanel?.route == "b")
+        #expect(store.focusedPane?.route == "b")
 
         store.open("c", in: .split(.down))
-        #expect(store.tab?.panels.map(\.route) == ["b", "c"])
-        #expect(store.focusedPanel?.route == "c")
+        #expect(store.tab?.panes.map(\.route) == ["b", "c"])
+        #expect(store.focusedPane?.route == "c")
     }
 
-    @Test func openingFromAPanelTargetsThatPanel() throws {
+    @Test func openingFromAPaneTargetsThatPane() throws {
         let store = makeStore()
         store.open("a")
-        let first = try #require(store.focusedPanel?.id)
+        let first = try #require(store.focusedPane?.id)
         store.split(.right)
-        #expect(store.focusedPanel?.id != first)
+        #expect(store.focusedPane?.id != first)
 
         store.open("b", from: first)
-        #expect(store.tab?.panel(first)?.route == "b")
-        #expect(store.focusedPanel?.id == first)
+        #expect(store.tab?.pane(first)?.route == "b")
+        #expect(store.focusedPane?.id == first)
     }
 
-    // MARK: Panels
+    // MARK: Panes
 
-    @Test func splittingRepeatsTheRouteAndFocusesTheNewPanel() throws {
+    @Test func splittingOpensAnEmptyPaneAndFocusesIt() throws {
         let store = makeStore()
         store.open("a")
-        let first = try #require(store.focusedPanel?.id)
+        let first = try #require(store.focusedPane?.id)
         store.split(.right)
 
-        #expect(store.tab?.panels.map(\.route) == ["a", "a"])
-        #expect(store.focusedPanel?.id != first)
-        #expect(store.tab?.layout?.panelIDs.first == first)
+        #expect(store.tab?.panes.map(\.route) == ["a", nil])
+        #expect(store.focusedPane?.id != first)
+        #expect(store.focusedPane?.isEmpty == true)
+        #expect(store.tab?.layout?.paneIDs.first == first)
+        #expect(store.tab?.isEmpty == false, "A tab holding an empty pane is not an empty tab")
+    }
+
+    @Test func aTabKeepsItsTitlePaneWhileANewPaneIsEmpty() throws {
+        let store = makeStore()
+        store.open("a")
+        store.open("b", in: .split(.right))
+        store.open("c", in: .split(.right))
+        store.focusNeighbor(.left)
+        #expect(store.tab?.titlePane?.route == "b")
+
+        store.split(.right)
+        #expect(store.focusedPane?.isEmpty == true)
+        #expect(store.tab?.titlePane?.route == "b", "The pane that was split still titles the tab")
+
+        store.open("d")
+        #expect(store.tab?.titlePane?.route == "d")
+
+        let alone = makeStore()
+        alone.open("a")
+        alone.split(.left)
+        #expect(alone.tab?.titlePane?.route == "a", "With nothing before the empty pane, the one after it is used")
+        alone.closePane(try #require(alone.tab?.layout?.paneIDs.last))
+        #expect(alone.tab?.titlePane == nil)
+    }
+
+    @Test func splittingRepeatsTheRouteWithoutAPalette() {
+        var configuration = PaneConfiguration()
+        configuration.showsCommandPalette = false
+        let store = makeStore(configuration)
+        store.open("a")
+        store.split(.right)
+
+        #expect(store.tab?.panes.map(\.route) == ["a", "a"], "Nothing could fill an empty pane")
+    }
+
+    @Test func openingFillsAnEmptyPane() throws {
+        let store = makeStore()
+        store.open("a")
+        store.split(.right)
+        let second = try #require(store.focusedPane?.id)
+
+        store.open("b")
+        #expect(store.tab?.panes.count == 2)
+        #expect(store.focusedPane?.id == second)
+        #expect(store.focusedPane?.history.entries == ["b"])
+        #expect(store.command(.back)?.isEnabled == false)
+
+        store.open("c")
+        store.goBack()
+        #expect(store.focusedPane?.route == "b")
+    }
+
+    @Test func anEmptyPaneShowsThePaletteWhileItHasFocus() throws {
+        let store = makeStore()
+        store.open("a")
+        let first = try #require(store.focusedPane?.id)
+        #expect(!store.showsPaletteInPlace)
+
+        store.togglePalette()
+        store.split(.right)
+        #expect(store.showsPaletteInPlace)
+        #expect(!store.isPalettePresented, "The palette over the panes gives way to the one in the new pane")
+
+        store.togglePalette()
+        #expect(!store.isPalettePresented, "The palette is already showing in the pane")
+
+        store.focus(first)
+        #expect(!store.showsPaletteInPlace)
+        store.togglePalette()
+        #expect(store.isPalettePresented)
+    }
+
+    @Test func aPromptInAnEmptyPaneStaysInThePane() throws {
+        let store = makeStore()
+        store.open("a")
+        store.split(.right)
+        let rename = try #require(store.command(.renameTab))
+
+        store.run(rename)
+        #expect(store.palettePromptID == rename.id)
+        #expect(!store.isPalettePresented)
+    }
+
+    @Test func anEmptyPaneRoundTripsThroughCoding() throws {
+        let store = makeStore()
+        store.open("a")
+        store.split(.down)
+
+        let data = try JSONEncoder().encode(store.state)
+        let restored = try JSONDecoder().decode(PaneState<String>.self, from: data)
+        #expect(restored == store.state)
+        #expect(restored.workspaces.first?.selectedTab?.focusedPane?.isEmpty == true)
     }
 
     @Test func focusMovesBetweenNeighbors() throws {
         let store = makeStore()
         store.open("a")
-        let first = try #require(store.focusedPanel?.id)
+        let first = try #require(store.focusedPane?.id)
         store.split(.right)
-        let second = try #require(store.focusedPanel?.id)
+        let second = try #require(store.focusedPane?.id)
 
         store.focusNeighbor(.left)
-        #expect(store.focusedPanel?.id == first)
+        #expect(store.focusedPane?.id == first)
         store.focusNeighbor(.left)
-        #expect(store.focusedPanel?.id == first)
+        #expect(store.focusedPane?.id == first)
         store.focusNeighbor(.right)
-        #expect(store.focusedPanel?.id == second)
+        #expect(store.focusedPane?.id == second)
     }
 
-    @Test func closingAPanelFocusesTheOneBeforeIt() throws {
+    @Test func closingAPaneFocusesTheOneBeforeIt() throws {
         let store = makeStore()
         store.open("a")
         store.split(.right)
-        let second = try #require(store.focusedPanel?.id)
+        let second = try #require(store.focusedPane?.id)
         store.split(.right)
-        #expect(store.tab?.panels.count == 3)
+        #expect(store.tab?.panes.count == 3)
 
-        store.closePanel()
-        #expect(store.tab?.panels.count == 2)
-        #expect(store.focusedPanel?.id == second)
+        store.closePane()
+        #expect(store.tab?.panes.count == 2)
+        #expect(store.focusedPane?.id == second)
 
-        let first = try #require(store.tab?.layout?.panelIDs.first)
-        store.closePanel(first)
-        #expect(store.focusedPanel?.id == second, "Closing an unfocused panel leaves focus alone")
+        let first = try #require(store.tab?.layout?.paneIDs.first)
+        store.closePane(first)
+        #expect(store.focusedPane?.id == second, "Closing an unfocused pane leaves focus alone")
     }
 
-    @Test func closingTheLastPanelClosesTheTab() {
+    @Test func closingTheLastPaneClosesTheTab() {
         let store = makeStore()
         store.open("a")
         store.open("b", in: .newTab)
-        store.closePanel()
+        store.closePane()
         #expect(store.workspace?.tabs.count == 1)
-        #expect(store.focusedPanel?.route == "a")
+        #expect(store.focusedPane?.route == "a")
 
-        store.closePanel()
+        store.closePane()
         #expect(store.workspace?.tabs.isEmpty == true)
         #expect(store.tab == nil)
     }
 
-    @Test func expandingHidesTheOtherPanelsUntilFocusMoves() throws {
+    @Test func expandingHidesTheOtherPanesUntilFocusMoves() throws {
         let store = makeStore()
         store.open("a")
-        let first = try #require(store.focusedPanel?.id)
+        let first = try #require(store.focusedPane?.id)
 
         store.toggleExpanded()
-        #expect(store.tab?.expandedPanelID == nil, "A lone panel has nothing to expand over")
+        #expect(store.tab?.expandedPaneID == nil, "A lone pane has nothing to expand over")
 
         store.split(.right)
-        let second = try #require(store.focusedPanel?.id)
+        let second = try #require(store.focusedPane?.id)
         store.toggleExpanded()
-        #expect(store.tab?.expandedPanelID == second)
+        #expect(store.tab?.expandedPaneID == second)
         #expect(store.tab?.arrangement(in: .init(x: 0, y: 0, width: 100, height: 100), spacing: 8).frames.count == 1)
 
         store.focus(first)
-        #expect(store.tab?.expandedPanelID == nil)
+        #expect(store.tab?.expandedPaneID == nil)
 
         store.toggleExpanded(second)
-        store.closePanel(first)
-        #expect(store.tab?.expandedPanelID == nil)
+        store.closePane(first)
+        #expect(store.tab?.expandedPaneID == nil)
     }
 
     // MARK: Tabs
@@ -224,7 +336,7 @@ import Testing
 
         store.selectTab(first)
         store.newTab("c")
-        #expect(store.workspace?.tabs.map { $0.focusedPanel?.route } == ["a", "c", "b"])
+        #expect(store.workspace?.tabs.map { $0.focusedPane?.route } == ["a", "c", "b"])
     }
 
     @Test func closingATabSelectsItsNeighbor() {
@@ -234,10 +346,10 @@ import Testing
         store.open("c", in: .newTab)
 
         store.closeTab()
-        #expect(store.focusedPanel?.route == "b")
+        #expect(store.focusedPane?.route == "b")
         store.selectPreviousTab()
         store.closeTab()
-        #expect(store.focusedPanel?.route == "b")
+        #expect(store.focusedPane?.route == "b")
     }
 
     @Test func tabSelectionWrapsAround() {
@@ -245,9 +357,9 @@ import Testing
         store.open("a")
         store.open("b", in: .newTab)
         store.selectNextTab()
-        #expect(store.focusedPanel?.route == "a")
+        #expect(store.focusedPane?.route == "a")
         store.selectPreviousTab()
-        #expect(store.focusedPanel?.route == "b")
+        #expect(store.focusedPane?.route == "b")
     }
 
     @Test func renamingATabAndClearingTheName() throws {
@@ -271,9 +383,9 @@ import Testing
 
         store.open("b")
         store.selectWorkspace("one")
-        #expect(store.focusedPanel?.route == "a")
+        #expect(store.focusedPane?.route == "a")
         store.selectWorkspace("two")
-        #expect(store.focusedPanel?.route == "b")
+        #expect(store.focusedPane?.route == "b")
 
         store.removeWorkspace("two")
         #expect(store.workspace?.id == "one")
@@ -282,7 +394,7 @@ import Testing
     // MARK: Configuration
 
     @Test func withoutTabsEverythingStaysInOneTab() {
-        var configuration = PanelConfiguration()
+        var configuration = PaneConfiguration()
         configuration.showsTabs = false
         let store = makeStore(configuration)
 
@@ -290,26 +402,26 @@ import Testing
         store.open("b", in: .newTab)
         store.newTab("c")
         #expect(store.workspace?.tabs.count == 1)
-        #expect(store.focusedPanel?.history.entries == ["a", "b", "c"])
+        #expect(store.focusedPane?.history.entries == ["a", "b", "c"])
 
-        store.closePanel()
+        store.closePane()
         #expect(store.workspace?.tabs.count == 1, "The implicit tab stays, empty")
         #expect(store.tab?.isEmpty == true)
         #expect(store.command(.newTab) == nil)
     }
 
     @Test func withoutSplitsASplitRequestNavigatesInstead() {
-        var configuration = PanelConfiguration()
+        var configuration = PaneConfiguration()
         configuration.allowsSplits = false
         let store = makeStore(configuration)
 
         store.open("a")
         store.split(.right)
         store.open("b", in: .split(.right))
-        #expect(store.tab?.panels.count == 1)
-        #expect(store.focusedPanel?.route == "b")
+        #expect(store.tab?.panes.count == 1)
+        #expect(store.focusedPane?.route == "b")
         #expect(store.command(.splitRight) == nil)
-        #expect(store.command(.closePanel) != nil)
+        #expect(store.command(.closePane) != nil)
     }
 
     // MARK: Commands
@@ -326,27 +438,27 @@ import Testing
         #expect(store.command(.focusRight)?.isEnabled == false)
 
         store.command(.splitRight)?.action()
-        #expect(store.tab?.panels.count == 2)
+        #expect(store.tab?.panes.count == 2)
         #expect(store.command(.focusLeft)?.isEnabled == true)
-        #expect(store.command(.expandPanel)?.title == "Expand Panel")
+        #expect(store.command(.expandPane)?.title == "Expand Pane")
 
-        store.command(.expandPanel)?.action()
-        #expect(store.command(.expandPanel)?.title == "Restore Panels")
+        store.command(.expandPane)?.action()
+        #expect(store.command(.expandPane)?.title == "Restore Panes")
     }
 
-    @Test func panelsSplitInEveryDirection() {
+    @Test func panesSplitInEveryDirection() {
         let store = makeStore()
         store.open("a")
-        let first = store.focusedPanel?.id
+        let first = store.focusedPane?.id
 
         store.command(.splitLeft)?.action()
-        #expect(store.tab?.panels.count == 2)
-        #expect(store.focusedPanel?.id != first, "The new panel takes focus")
+        #expect(store.tab?.panes.count == 2)
+        #expect(store.focusedPane?.id != first, "The new pane takes focus")
         #expect(store.command(.focusRight)?.isEnabled == true)
         #expect(store.command(.focusLeft)?.isEnabled == false)
 
         store.command(.splitUp)?.action()
-        #expect(store.tab?.panels.count == 3)
+        #expect(store.tab?.panes.count == 3)
         #expect(store.command(.focusDown)?.isEnabled == true)
         #expect(store.command(.focusUp)?.isEnabled == false)
     }
@@ -355,7 +467,7 @@ import Testing
         let store = makeStore()
         store.open("a")
         let rename = try #require(store.command(.renameTab))
-        #expect(rename.id == PanelBuiltInCommand.renameTab.commandID)
+        #expect(rename.id == PaneBuiltInCommand.renameTab.commandID)
 
         store.run(rename)
         #expect(store.isPalettePresented)
@@ -366,7 +478,7 @@ import Testing
         prompt.submit?("  Session ")
         #expect(store.tab?.customTitle == "Session")
         prompt.submit?("")
-        #expect(store.tab?.customTitle == nil, "An empty name goes back to following the panel")
+        #expect(store.tab?.customTitle == nil, "An empty name goes back to following the pane")
 
         store.dismissPalette()
         #expect(!store.isPalettePresented)
@@ -379,12 +491,12 @@ import Testing
         #expect(!store.isPalettePresented, "An empty tab already shows the palette")
 
         var ran = false
-        let choose = PanelCommand(id: "choose", title: "Choose", prompt: { PanelCommandPrompt() })
+        let choose = PaneCommand(id: "choose", title: "Choose", prompt: { PaneCommandPrompt() })
         store.run(choose)
         #expect(store.palettePromptID == "choose")
         #expect(!store.isPalettePresented)
 
-        store.run(PanelCommand(id: "off", title: "Off", isEnabled: false) { ran = true })
+        store.run(PaneCommand(id: "off", title: "Off", isEnabled: false) { ran = true })
         #expect(!ran, "A command that can't run is ignored")
 
         // Filling the tab some other way leaves the prompt behind. It doesn't come back with the palette.
@@ -397,7 +509,7 @@ import Testing
     }
 
     @Test func withoutThePaletteRenamingHappensInTheTabBar() throws {
-        var configuration = PanelConfiguration()
+        var configuration = PaneConfiguration()
         configuration.showsCommandPalette = false
         let store = makeStore(configuration)
         store.open("a")
@@ -413,7 +525,7 @@ import Testing
     }
 
     @Test func theKeymapCanBeChanged() {
-        var configuration = PanelConfiguration()
+        var configuration = PaneConfiguration()
         configuration.keymap[.splitRight] = nil
         let store = makeStore(configuration)
         #expect(store.command(.splitRight)?.shortcut == nil)
@@ -427,90 +539,91 @@ import Testing
         store.open("b", in: .newTab)
 
         let data = try JSONEncoder().encode(store.state)
-        let restored = try JSONDecoder().decode(PanelState<String>.self, from: data)
+        let restored = try JSONDecoder().decode(PaneState<String>.self, from: data)
         #expect(restored == store.state)
     }
 }
 
 @MainActor
-@Suite struct PanelCommandFilterTests {
+@Suite struct PaneCommandFilterTests {
 
     func section(
         _ title: String, _ titles: [String], suggested: Bool = false, enabled: Bool = true
-    ) -> PanelCommandSection {
-        PanelCommandSection(title, commands: titles.map { title in
-            PanelCommand(id: title, title: title, isEnabled: enabled, isSuggested: suggested) {}
+    ) -> PaneCommandSection {
+        PaneCommandSection(title, commands: titles.map { title in
+            PaneCommand(id: title, title: title, isEnabled: enabled, isSuggested: suggested) {}
         })
     }
 
     @Test func anEmptyQueryListsEverythingThatCanRun() {
         let sections = [
-            section("", ["Split Panel Right"]),
+            section("", ["Split Pane Right"]),
             section("History", ["Back"], enabled: false),
             section("Tabs", ["Go to Notes"]),
         ]
-        let results = PanelCommandFilter.results(in: sections, matching: " ")
+        let results = PaneCommandFilter.results(in: sections, matching: " ")
         #expect(results.map(\.title) == ["", "Tabs"])
-        #expect(results.flatMap(\.commands).map(\.title) == ["Split Panel Right", "Go to Notes"])
+        #expect(results.flatMap(\.commands).map(\.title) == ["Split Pane Right", "Go to Notes"])
     }
 
     @Test func anEmptyTabListsTheSuggestions() {
         let sections = [
-            section("", ["Split Panel Right"]),
+            section("", ["Split Pane Right"]),
             section("", ["New File"], suggested: true),
             section("Recents", ["Books"], suggested: true),
             section("Later", ["Archive"], suggested: true, enabled: false),
         ]
-        let results = PanelCommandFilter.results(in: sections, matching: "", listing: .suggested)
+        let results = PaneCommandFilter.results(in: sections, matching: "", listing: .suggested)
         #expect(results.map(\.title) == ["", "Recents"])
         #expect(results.flatMap(\.commands).map(\.title) == ["New File", "Books"])
 
         // With nothing suggested, the palette lists what it would anywhere else.
-        let plain = [section("", ["Split Panel Right"])]
-        let fallback = PanelCommandFilter.results(in: plain, matching: "", listing: .suggested)
-        #expect(fallback.flatMap(\.commands).map(\.title) == ["Split Panel Right"])
+        let plain = [section("", ["Split Pane Right"])]
+        let fallback = PaneCommandFilter.results(in: plain, matching: "", listing: .suggested)
+        #expect(fallback.flatMap(\.commands).map(\.title) == ["Split Pane Right"])
     }
 
     @Test func aQueryKeepsMatchesThatCannotRun() {
         let sections = [section("", ["Back"], enabled: false), section("", ["Books"])]
-        let results = PanelCommandFilter.results(in: sections, matching: "b", listing: .suggested)
+        let results = PaneCommandFilter.results(in: sections, matching: "b", listing: .suggested)
         #expect(results.first?.commands.map(\.title) == ["Back", "Books"])
     }
 
     @Test func aQuerySearchesEveryCommandAndRanksTheResults() {
         let sections = [
-            section("Shortcuts", ["Split Panel Right", "Split Panel Down", "Close Panel"]),
+            // The two splits score the same, so they keep the order they were listed in.
+            section("Shortcuts", ["Split Pane Left", "Split Pane Down", "Close Pane"]),
             section("Tabs", ["Go to Spring Notes"]),
         ]
-        let results = PanelCommandFilter.results(in: sections, matching: "sp")
+        let results = PaneCommandFilter.results(in: sections, matching: "sp")
         #expect(results.count == 1)
         #expect(results.first?.title == "")
-        #expect(results.first?.commands.map(\.title) == ["Split Panel Right", "Split Panel Down", "Go to Spring Notes", "Close Panel"])
+        #expect(results.first?.commands.map(\.title) == ["Split Pane Left", "Split Pane Down", "Go to Spring Notes", "Close Pane"])
 
-        #expect(PanelCommandFilter.results(in: sections, matching: "zzz").isEmpty)
+        #expect(PaneCommandFilter.results(in: sections, matching: "zzz").isEmpty)
     }
 
     @Test func scoringFavorsPrefixesAndWordStarts() throws {
-        let prefix = try #require(PanelCommandFilter.score("clo", in: "Close Panel"))
-        let scattered = try #require(PanelCommandFilter.score("clo", in: "Command Palette Options"))
+        let prefix = try #require(PaneCommandFilter.score("clo", in: "Close Pane"))
+        let scattered = try #require(PaneCommandFilter.score("clo", in: "Command Palette Options"))
         #expect(prefix > scattered)
 
-        #expect(PanelCommandFilter.score("spd", in: "Split Panel Down") != nil)
-        #expect(PanelCommandFilter.score("xyz", in: "Split Panel Down") == nil)
-        #expect(PanelCommandFilter.score("down split", in: "Split Panel Down") == nil)
+        #expect(PaneCommandFilter.score("spd", in: "Split Pane Down") != nil)
+        #expect(PaneCommandFilter.score("xyz", in: "Split Pane Down") == nil)
+        #expect(PaneCommandFilter.score("down split", in: "Split Pane Down") == nil)
     }
 
     @Test func keywordsMatchToo() {
-        let command = PanelCommand(id: "a", title: "Books", keywords: ["library"]) {}
-        let results = PanelCommandFilter.results(in: [PanelCommandSection("Recents", commands: [command])], matching: "lib")
+        let command = PaneCommand(id: "a", title: "Books", keywords: ["library"]) {}
+        let results = PaneCommandFilter.results(in: [PaneCommandSection("Recents", commands: [command])], matching: "lib")
         #expect(results.first?.commands.map(\.id) == ["a"])
     }
 }
 
-@Suite struct PanelTabReorderTests {
+@Suite struct PaneTabReorderTests {
 
-    func reorder(start: Int, current: Int? = nil, translation: CGFloat) -> PanelTabReorder {
-        PanelTabReorder(start: start, current: current ?? start, count: 4, pitch: 100, translation: translation)
+    func reorder(start: Int, current: Int? = nil, translation: CGFloat) -> PaneTabReorder {
+        PaneTabReorder(start: start, current: current ?? start, count: 4, pitch: 100, translation: translation)
     }
 
     @Test func aTabLandsInTheSlotItIsMostlyOver() {
@@ -545,7 +658,7 @@ import Testing
     }
 
     @Test func withoutAWidthNothingMoves() {
-        let unmeasured = PanelTabReorder(start: 1, current: 1, count: 3, pitch: 0, translation: 50)
+        let unmeasured = PaneTabReorder(start: 1, current: 1, count: 3, pitch: 0, translation: 50)
         #expect(unmeasured.target == 1)
         #expect((0..<3).map(unmeasured.offset) == [0, 0, 0])
     }

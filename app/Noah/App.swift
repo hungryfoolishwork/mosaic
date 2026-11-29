@@ -9,7 +9,7 @@ struct MainApp: App {
     @State var state = ProcessInfo.processInfo.arguments.contains("-preview") ? AppState.preview : AppState()
 
     var body: some Scene {
-        // One window for now: the panel state lives in AppState, so a second window would mirror the first.
+        // One window for now: the pane state lives in AppState, so a second window would mirror the first.
         Window("Noah", id: "main") {
             AppRoot()
                 .frame(minWidth: 480, minHeight: 360)
