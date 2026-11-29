@@ -30,10 +30,100 @@ extension View {
         self
         #endif
     }
+
+    /// Keeps keyboard focus on the text field this is attached to for as long as the field is in the window.
+    ///
+    /// The field takes focus when it appears, and takes it back whenever focus moves to anything but another
+    /// field being edited. `@FocusState` alone asks once and can't tell when focus has since gone elsewhere.
+    @ViewBuilder
+    func holdsKeyboardFocus() -> some View {
+        #if os(macOS)
+        background {
+            PanelFocusHolder()
+        }
+        #else
+        self
+        #endif
+    }
 }
 
 #if os(macOS)
 import AppKit
+
+/// Sits behind a text field and makes that field the window's first responder: once when it appears, and again
+/// whenever the first responder changes to something that isn't a field being edited.
+private struct PanelFocusHolder: NSViewRepresentable {
+
+    func makeNSView(context: Context) -> HolderView {
+        HolderView()
+    }
+
+    func updateNSView(_ view: HolderView, context: Context) {}
+
+    final class HolderView: NSView {
+        private var observation: NSKeyValueObservation?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observation = window?.observe(\.firstResponder) { [weak self] _, _ in
+                // Focus passes through the window on its way from one view to another, so look once it settles.
+                RunLoop.main.perform {
+                    MainActor.assumeIsolated { self?.claim(force: false) }
+                }
+            }
+            if window != nil {
+                claimOnAppear(attempts: 5)
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        /// The field may not be laid out on the first pass, so this tries again until it is found.
+        private func claimOnAppear(attempts: Int) {
+            RunLoop.main.perform { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.window != nil, attempts > 0 else { return }
+                    if self.field == nil {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                            self?.claimOnAppear(attempts: attempts - 1)
+                        }
+                    } else {
+                        self.claim(force: true)
+                    }
+                }
+            }
+        }
+
+        /// Focuses the field. Unless forced, a field being edited elsewhere keeps the focus it has, so renaming
+        /// a tab works while the field is on screen.
+        private func claim(force: Bool) {
+            guard let window, let field, field.currentEditor() == nil else { return }
+            if !force, let text = window.firstResponder as? NSTextView, text.isEditable { return }
+            guard window.makeFirstResponder(field) else { return }
+            // Taking focus selects the text. Put the insertion point at the end so typing adds to it.
+            field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+        }
+
+        /// The text field drawn over this view.
+        private var field: NSTextField? {
+            guard let window, let root = window.contentView else { return nil }
+            let frame = convert(bounds, to: nil)
+            guard !frame.isEmpty else { return nil }
+
+            func find(in view: NSView) -> NSTextField? {
+                if let field = view as? NSTextField, field.isEditable {
+                    let center = field.convert(field.bounds, to: nil)
+                    return frame.contains(NSPoint(x: center.midX, y: center.midY)) ? field : nil
+                }
+                for subview in view.subviews {
+                    if let found = find(in: subview) { return found }
+                }
+                return nil
+            }
+            return find(in: root)
+        }
+    }
+}
 
 /// Watches for mouse downs inside its bounds. A gesture would miss clicks that AppKit content such as a text
 /// view or web view handles itself, so this listens at the event level instead.

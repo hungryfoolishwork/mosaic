@@ -56,6 +56,9 @@ struct PanelCommandPalette: View {
             .overlay {
                 RoundedRectangle(cornerRadius: 8).strokeBorder(Color.panelSeparator, lineWidth: 1)
             }
+            // Typing always goes to the palette while it is up. Something else can borrow focus, such as
+            // renaming a tab, and the field takes it back when that ends.
+            .holdsKeyboardFocus()
             .onSubmit { runSelection(in: results) }
             .onKeyPress(.downArrow) {
                 moveSelection(by: 1, in: results)

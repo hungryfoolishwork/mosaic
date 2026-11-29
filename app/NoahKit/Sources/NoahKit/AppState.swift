@@ -17,7 +17,7 @@ public final class AppState {
 
     private init(panels state: PanelState<Route>, persists: Bool) {
         var configuration = PanelConfiguration()
-        configuration.palettePlaceholder = "Ask anything"
+        configuration.palettePlaceholder = "Search"
         self.panels = PanelStore(state: state, configuration: configuration)
         self.persists = persists
     }

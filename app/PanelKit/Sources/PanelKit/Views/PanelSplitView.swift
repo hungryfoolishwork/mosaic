@@ -369,7 +369,7 @@ private struct PanelTitleBar<Route: PanelRoute>: View {
                     store.toggleExpanded(panel.id)
                 }
             }
-            PanelGlyphButton(symbol: "xmark", help: "Close Panel", width: 12) {
+            PanelGlyphButton(symbol: "xmark", help: "Close Panel") {
                 store.closePanel(panel.id)
             }
         }

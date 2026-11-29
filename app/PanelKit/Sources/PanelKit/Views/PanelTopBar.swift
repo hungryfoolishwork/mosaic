@@ -32,9 +32,15 @@ struct PanelTopBar<Route: PanelRoute>: View {
             Spacer(minLength: 0)
 
             if configuration.showsTabs {
-                PanelGlyphButton(symbol: "plus", help: "New Tab", width: 12) {
-                    store.newTab()
+                HStack(spacing: 16) {
+                    PanelGlyphButton(symbol: "command", help: "Show Commands") {
+                        print("not implemented: show command palette")
+                    }
+                    PanelGlyphButton(symbol: "plus", help: "New Tab") {
+                        store.newTab()
+                    }
                 }
+                .padding(.trailing, 12)
             }
         }
         .font(.panel)
