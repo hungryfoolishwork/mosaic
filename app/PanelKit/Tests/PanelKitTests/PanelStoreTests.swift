@@ -334,6 +334,84 @@ import Testing
         #expect(store.command(.expandPanel)?.title == "Restore Panels")
     }
 
+    @Test func panelsSplitInEveryDirection() {
+        let store = makeStore()
+        store.open("a")
+        let first = store.focusedPanel?.id
+
+        store.command(.splitLeft)?.action()
+        #expect(store.tab?.panels.count == 2)
+        #expect(store.focusedPanel?.id != first, "The new panel takes focus")
+        #expect(store.command(.focusRight)?.isEnabled == true)
+        #expect(store.command(.focusLeft)?.isEnabled == false)
+
+        store.command(.splitUp)?.action()
+        #expect(store.tab?.panels.count == 3)
+        #expect(store.command(.focusDown)?.isEnabled == true)
+        #expect(store.command(.focusUp)?.isEnabled == false)
+    }
+
+    @Test func aCommandThatNeedsInputOpensItsPrompt() throws {
+        let store = makeStore()
+        store.open("a")
+        let rename = try #require(store.command(.renameTab))
+        #expect(rename.id == PanelBuiltInCommand.renameTab.commandID)
+
+        store.run(rename)
+        #expect(store.isPalettePresented)
+        #expect(store.palettePromptID == rename.id)
+        #expect(store.renamingTabID == nil)
+
+        let prompt = try #require(rename.prompt?())
+        prompt.submit?("  Session ")
+        #expect(store.tab?.customTitle == "Session")
+        prompt.submit?("")
+        #expect(store.tab?.customTitle == nil, "An empty name goes back to following the panel")
+
+        store.dismissPalette()
+        #expect(!store.isPalettePresented)
+        #expect(store.palettePromptID == nil)
+    }
+
+    @Test func anEmptyTabShowsAPromptInPlace() {
+        let store = makeStore()
+        store.togglePalette()
+        #expect(!store.isPalettePresented, "An empty tab already shows the palette")
+
+        var ran = false
+        let choose = PanelCommand(id: "choose", title: "Choose", prompt: { PanelCommandPrompt() })
+        store.run(choose)
+        #expect(store.palettePromptID == "choose")
+        #expect(!store.isPalettePresented)
+
+        store.run(PanelCommand(id: "off", title: "Off", isEnabled: false) { ran = true })
+        #expect(!ran, "A command that can't run is ignored")
+
+        // Filling the tab some other way leaves the prompt behind. It doesn't come back with the palette.
+        store.open("a")
+        store.togglePalette()
+        #expect(store.isPalettePresented)
+        #expect(store.palettePromptID == nil)
+        store.togglePalette()
+        #expect(!store.isPalettePresented)
+    }
+
+    @Test func withoutThePaletteRenamingHappensInTheTabBar() throws {
+        var configuration = PanelConfiguration()
+        configuration.showsCommandPalette = false
+        let store = makeStore(configuration)
+        store.open("a")
+
+        let rename = try #require(store.command(.renameTab))
+        #expect(rename.prompt == nil)
+        store.run(rename)
+        #expect(store.renamingTabID == store.tab?.id)
+        #expect(!store.isPalettePresented)
+
+        store.togglePalette()
+        #expect(!store.isPalettePresented)
+    }
+
     @Test func theKeymapCanBeChanged() {
         var configuration = PanelConfiguration()
         configuration.keymap[.splitRight] = nil
@@ -357,25 +435,52 @@ import Testing
 @MainActor
 @Suite struct PanelCommandFilterTests {
 
-    func section(_ title: String, _ titles: [String], suggested: Bool = true) -> PanelCommandSection {
+    func section(
+        _ title: String, _ titles: [String], suggested: Bool = false, enabled: Bool = true
+    ) -> PanelCommandSection {
         PanelCommandSection(title, commands: titles.map { title in
-            PanelCommand(id: title, title: title, isSuggested: suggested) {}
+            PanelCommand(id: title, title: title, isEnabled: enabled, isSuggested: suggested) {}
         })
     }
 
-    @Test func anEmptyQueryListsSuggestionsInTheirSections() {
+    @Test func anEmptyQueryListsEverythingThatCanRun() {
         let sections = [
-            section("Shortcuts", ["Split Panel Right"]),
-            section("Tabs", ["Go to Notes"], suggested: false),
+            section("", ["Split Panel Right"]),
+            section("History", ["Back"], enabled: false),
+            section("Tabs", ["Go to Notes"]),
         ]
         let results = PanelCommandFilter.results(in: sections, matching: " ")
-        #expect(results.map(\.title) == ["Shortcuts"])
+        #expect(results.map(\.title) == ["", "Tabs"])
+        #expect(results.flatMap(\.commands).map(\.title) == ["Split Panel Right", "Go to Notes"])
+    }
+
+    @Test func anEmptyTabListsTheSuggestions() {
+        let sections = [
+            section("", ["Split Panel Right"]),
+            section("", ["New File"], suggested: true),
+            section("Recents", ["Books"], suggested: true),
+            section("Later", ["Archive"], suggested: true, enabled: false),
+        ]
+        let results = PanelCommandFilter.results(in: sections, matching: "", listing: .suggested)
+        #expect(results.map(\.title) == ["", "Recents"])
+        #expect(results.flatMap(\.commands).map(\.title) == ["New File", "Books"])
+
+        // With nothing suggested, the palette lists what it would anywhere else.
+        let plain = [section("", ["Split Panel Right"])]
+        let fallback = PanelCommandFilter.results(in: plain, matching: "", listing: .suggested)
+        #expect(fallback.flatMap(\.commands).map(\.title) == ["Split Panel Right"])
+    }
+
+    @Test func aQueryKeepsMatchesThatCannotRun() {
+        let sections = [section("", ["Back"], enabled: false), section("", ["Books"])]
+        let results = PanelCommandFilter.results(in: sections, matching: "b", listing: .suggested)
+        #expect(results.first?.commands.map(\.title) == ["Back", "Books"])
     }
 
     @Test func aQuerySearchesEveryCommandAndRanksTheResults() {
         let sections = [
             section("Shortcuts", ["Split Panel Right", "Split Panel Down", "Close Panel"]),
-            section("Tabs", ["Go to Spring Notes"], suggested: false),
+            section("Tabs", ["Go to Spring Notes"]),
         ]
         let results = PanelCommandFilter.results(in: sections, matching: "sp")
         #expect(results.count == 1)

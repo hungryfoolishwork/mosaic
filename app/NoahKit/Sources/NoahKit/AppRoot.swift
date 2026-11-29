@@ -52,17 +52,45 @@ public struct AppRoot: View {
         }
     }
 
-    /// Noah's own sections in the command palette, after the built-in shortcuts.
+    /// Noah's own sections in the command palette, after the built-in commands. All of them are suggested, so
+    /// a new tab starts with ways to make something or get back to something.
     private func commands() -> [PanelCommandSection] {
+        let create = [
+            PanelCommand(
+                id: "file.new", title: "New File", icon: .image(Image("File/File New", bundle: .module)),
+                shortcut: KeyboardShortcut("n", modifiers: .command), isSuggested: true
+            ) {
+                state.panels.open(SampleLibrary.create(.file).route)
+            },
+            PanelCommand(
+                id: "folder.new", title: "New Folder", icon: .image(Image("Folder/Folder New", bundle: .module)),
+                shortcut: KeyboardShortcut("n", modifiers: [.command, .shift]), isSuggested: true
+            ) {
+                state.panels.open(SampleLibrary.create(.folder).route)
+            },
+            PanelCommand(
+                id: "folder.open", title: "Open Folder", icon: .image(Image("Folder/Folder", bundle: .module)),
+                shortcut: KeyboardShortcut("o", modifiers: .command), isSuggested: true
+            ) {
+                // The folder is chosen in the palette, by typing part of its name.
+                let folders = SampleLibrary.folders.map { folder in
+                    PanelCommand(id: "folder.open.\(folder.path)", title: folder.name, icon: folder.icon) {
+                        state.panels.open(folder.route)
+                    }
+                }
+                return PanelCommandPrompt(placeholder: "Folder name", sections: [PanelCommandSection(commands: folders)])
+            },
+        ]
         let recents = SampleLibrary.recents.enumerated().map { index, item in
             PanelCommand(
                 id: "recent.\(item.path)", title: item.name, icon: item.icon,
-                shortcut: KeyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+                shortcut: KeyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command),
+                isSuggested: true
             ) {
                 state.panels.open(item.route)
             }
         }
-        return [PanelCommandSection("Recents", commands: recents)]
+        return [PanelCommandSection(commands: create), PanelCommandSection("Recents", commands: recents)]
     }
 }
 

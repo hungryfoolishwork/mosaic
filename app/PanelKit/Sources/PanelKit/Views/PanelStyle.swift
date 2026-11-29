@@ -10,9 +10,12 @@ enum PanelMetrics {
     static let titleBarHeight: CGFloat = 36
     static let fontSize: CGFloat = 11
     static let iconSize: CGFloat = 16
-    static let tabWidth: CGFloat = 120
+    static let tabWidth: CGFloat = 140
     static let tabHeight: CGFloat = 25
-    static let paletteWidth: CGFloat = 500
+    static let paletteWidth: CGFloat = 320
+    /// The palette grows with its list up to this height, then the list scrolls.
+    /// Cuts a long list partway through a row, which shows there is more to scroll to.
+    static let paletteMaxHeight: CGFloat = 408
     static let paletteRadius: CGFloat = 16
     /// How far the palette sits below the top of the panel area.
     static let paletteOffset: CGFloat = 48
@@ -33,12 +36,18 @@ extension Color {
     static let panelSurface = dynamic(light: .white, dark: Color(white: 0.16))
 
     /// Label text in the chrome. Slightly softer than primary text.
-    static let panelLabel = Color.primary.opacity(0.82)
+    static let panelLabel = Color.primary.opacity(0.85)
+
+    /// Glyphs that act, such as the search icon and a command's chevron.
+    static let panelSecondaryLabel = Color.primary.opacity(0.5)
+
+    /// Text that stays in the background: placeholders, section headings and shortcut glyphs.
+    static let panelTertiaryLabel = Color.primary.opacity(0.25)
 
     static let panelSeparator = Color.primary.opacity(0.1)
 
-    /// A light edge for raised surfaces in dark mode, where the hairline shadow can't be seen.
-    static let panelEdge = dynamic(light: .clear, dark: Color(white: 1, opacity: 0.16))
+    /// The fill behind the tab bar and the palette's field.
+    static let panelWell = Color.primary.opacity(0.05)
 
     static func dynamic(light: Color, dark: Color) -> Color {
         #if os(macOS)
@@ -55,20 +64,44 @@ extension Color {
 
 extension View {
 
-    /// Fills `shape` with the surface color behind the view. A raised surface also gets the hairline outline
-    /// that marks the focused panel and the selected tab.
-    func panelSurface(_ shape: some InsettableShape, isRaised: Bool) -> some View {
+    /// Fills `shape` with the surface color behind the view and draws a hairline outline around it.
+    func panelSurface(_ shape: some InsettableShape, outline: PanelOutline) -> some View {
         background {
             shape
                 .fill(Color.panelSurface)
-                .shadow(color: .black.opacity(isRaised ? 0.8 : 0), radius: 0.5)
+                .shadow(color: .black.opacity(outline.shadowOpacity), radius: 0.5)
         }
         .overlay {
-            if isRaised {
-                shape
-                    .strokeBorder(Color.panelEdge, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
+            // The hairline shadow can't be seen in dark mode, so a light edge stands in for it there.
+            shape
+                .strokeBorder(Color.dynamic(light: .clear, dark: Color(white: 1, opacity: outline.edgeOpacity)), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// How strongly a surface is outlined.
+enum PanelOutline {
+    /// A panel that doesn't have focus.
+    case faint
+    /// The selected tab and the palette.
+    case raised
+    /// The focused panel.
+    case focused
+
+    var shadowOpacity: Double {
+        switch self {
+        case .faint: 0.3
+        case .raised: 0.8
+        case .focused: 1
+        }
+    }
+
+    var edgeOpacity: Double {
+        switch self {
+        case .faint: 0.06
+        case .raised: 0.16
+        case .focused: 0.2
         }
     }
 }

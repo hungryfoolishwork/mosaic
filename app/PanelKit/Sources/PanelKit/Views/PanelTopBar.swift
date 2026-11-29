@@ -33,8 +33,10 @@ struct PanelTopBar<Route: PanelRoute>: View {
 
             if configuration.showsTabs {
                 HStack(spacing: 16) {
-                    PanelGlyphButton(symbol: "command", help: "Show Commands") {
-                        print("not implemented: show command palette")
+                    if configuration.showsCommandPalette {
+                        PanelGlyphButton(symbol: "command", help: "Show Commands") {
+                            store.togglePalette()
+                        }
                     }
                     PanelGlyphButton(symbol: "plus", help: "New Tab") {
                         store.newTab()
@@ -130,7 +132,7 @@ private struct PanelTabBar<Route: PanelRoute>: View {
             }
         }
         .padding(1)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color.panelWell, in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
@@ -147,10 +149,25 @@ private struct PanelTabItem: View {
     let onCloseOthers: () -> Void
 
     @State private var draft = ""
+    @State private var isHovering = false
+    @State private var isHoveringClose = false
     @FocusState private var isEditing: Bool
 
+    /// The room kept on each side of the title: the close button's box and the gap outside it. Keeping it on
+    /// both sides centers the title in the tab.
+    private let sideInset: CGFloat = 20
+
+    /// The close button appears while the pointer is over the tab. Without a pointer, the selected tab shows it.
+    private var showsClose: Bool {
+        #if os(macOS)
+        isHovering
+        #else
+        isSelected
+        #endif
+    }
+
     var body: some View {
-        Group {
+        ZStack(alignment: .trailing) {
             if isRenaming {
                 editor
             } else {
@@ -158,22 +175,27 @@ private struct PanelTabItem: View {
                     Text(title)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, sideInset)
                         .frame(maxWidth: .infinity)
                         .frame(height: PanelMetrics.tabHeight)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .simultaneousGesture(TapGesture(count: 2).onEnded(onBeginRename))
+
+                if showsClose {
+                    closeButton
+                }
             }
         }
-        .foregroundStyle(.primary)
-        .frame(minWidth: 40, idealWidth: PanelMetrics.tabWidth, maxWidth: PanelMetrics.tabWidth)
+        .foregroundStyle(Color.panelLabel)
+        .frame(minWidth: 56, idealWidth: PanelMetrics.tabWidth, maxWidth: PanelMetrics.tabWidth)
         .background {
             if isSelected {
-                Color.clear.panelSurface(RoundedRectangle(cornerRadius: 5), isRaised: true)
+                Color.clear.panelSurface(RoundedRectangle(cornerRadius: 5), outline: .raised)
             }
         }
+        .onHover { isHovering = $0 }
         .contextMenu {
             Button("Rename…", action: onBeginRename)
             Divider()
@@ -184,11 +206,31 @@ private struct PanelTabItem: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
+    private var closeButton: some View {
+        Button(action: onClose) {
+            Image(systemName: "xmark")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(isHoveringClose ? Color.panelSecondaryLabel : Color.panelTertiaryLabel)
+                .frame(width: 16, height: 16)
+                .background {
+                    if isHoveringClose {
+                        RoundedRectangle(cornerRadius: 4).fill(Color.panelWell)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 4)
+        .onHover { isHoveringClose = $0 }
+        .help("Close Tab")
+        .accessibilityLabel("Close Tab")
+    }
+
     private var editor: some View {
         TextField("Tab Name", text: $draft)
             .textFieldStyle(.plain)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, sideInset)
             .frame(height: PanelMetrics.tabHeight)
             .focused($isEditing)
             .onAppear {

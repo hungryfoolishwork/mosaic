@@ -12,7 +12,11 @@ public final class PanelStore<Route: PanelRoute> {
     /// The workspaces, tabs and panels. Save this to restore the window later.
     public var state: PanelState<Route>
     public var configuration: PanelConfiguration
+    /// Whether the palette is showing over the panels. An empty tab shows the palette in place regardless.
     public var isPalettePresented = false
+
+    /// The ID of the command whose prompt the palette is showing, when it is asking for a command's input.
+    public var palettePromptID: String?
 
     /// The tab whose title is being edited in the tab bar.
     public internal(set) var renamingTabID: UUID?
@@ -55,8 +59,43 @@ public final class PanelStore<Route: PanelRoute> {
     public func selectWorkspace(_ id: String) {
         guard state.selectedWorkspaceID != id, state.workspaces.contains(where: { $0.id == id }) else { return }
         state.selectedWorkspaceID = id
-        isPalettePresented = false
+        dismissPalette()
         renamingTabID = nil
+    }
+
+    // MARK: Commands
+
+    /// Runs a command. One that needs further input opens the palette on its prompt instead.
+    public func run(_ command: PanelCommand) {
+        guard command.isEnabled else { return }
+        guard command.prompt != nil, configuration.showsCommandPalette else {
+            command.action()
+            return
+        }
+        palettePromptID = command.id
+        isPalettePresented = !showsPaletteInPlace
+    }
+
+    /// Shows the palette over the panels, or hides it. Does nothing in an empty tab, where it is always showing.
+    public func togglePalette() {
+        guard configuration.showsCommandPalette, !showsPaletteInPlace else { return }
+        if isPalettePresented {
+            dismissPalette()
+        } else {
+            // A prompt left showing in a tab that has since been filled doesn't come back.
+            palettePromptID = nil
+            isPalettePresented = true
+        }
+    }
+
+    public func dismissPalette() {
+        isPalettePresented = false
+        palettePromptID = nil
+    }
+
+    /// An empty tab, or a workspace without tabs, shows the palette where the panels would be.
+    var showsPaletteInPlace: Bool {
+        tab?.isEmpty ?? true
     }
 
     // MARK: Tabs
@@ -85,7 +124,7 @@ public final class PanelStore<Route: PanelRoute> {
     public func selectTab(_ id: UUID) {
         guard workspace?.selectedTabID != id else { return }
         updateWorkspace { $0.selectTab(id) }
-        isPalettePresented = false
+        dismissPalette()
     }
 
     public func selectNextTab() {

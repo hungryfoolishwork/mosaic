@@ -3,7 +3,9 @@ import SwiftUI
 /// The commands PanelKit provides itself. Use these to look up or change their shortcuts in `PanelKeymap`.
 public enum PanelBuiltInCommand: String, CaseIterable, Sendable {
     case commandPalette
+    case splitLeft
     case splitRight
+    case splitUp
     case splitDown
     case expandPanel
     case closePanel
@@ -24,6 +26,11 @@ public enum PanelBuiltInCommand: String, CaseIterable, Sendable {
     case renameTab
 }
 
+extension PanelBuiltInCommand {
+    /// The `PanelCommand.id` of the built-in command.
+    public var commandID: String { "panelkit.\(rawValue)" }
+}
+
 /// The keyboard shortcuts for the built-in commands. Assign nil to leave a command without one.
 public struct PanelKeymap: Sendable {
     private var shortcuts: [PanelBuiltInCommand: KeyboardShortcut]
@@ -31,7 +38,9 @@ public struct PanelKeymap: Sendable {
     public init() {
         shortcuts = [
             .commandPalette: KeyboardShortcut("p", modifiers: [.command, .shift]),
+            .splitLeft: KeyboardShortcut(.leftArrow, modifiers: [.command, .shift]),
             .splitRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .shift]),
+            .splitUp: KeyboardShortcut(.upArrow, modifiers: [.command, .shift]),
             .splitDown: KeyboardShortcut(.downArrow, modifiers: [.command, .shift]),
             .expandPanel: KeyboardShortcut(.return, modifiers: [.command, .shift]),
             .closePanel: KeyboardShortcut("w", modifiers: .command),
@@ -49,6 +58,7 @@ public struct PanelKeymap: Sendable {
             .closeTab: KeyboardShortcut("w", modifiers: [.command, .shift]),
             .nextTab: KeyboardShortcut("]", modifiers: [.command, .shift]),
             .previousTab: KeyboardShortcut("[", modifiers: [.command, .shift]),
+            .renameTab: KeyboardShortcut("r", modifiers: [.command, .shift]),
         ]
     }
 
@@ -64,7 +74,7 @@ extension PanelStore {
     public var builtInCommandGroups: [[PanelCommand]] {
         let groups: [[PanelBuiltInCommand]] = [
             [.commandPalette],
-            [.splitRight, .splitDown, .expandPanel, .closePanel],
+            [.splitLeft, .splitRight, .splitUp, .splitDown, .expandPanel, .closePanel],
             [.focusLeft, .focusRight, .focusUp, .focusDown],
             [.movePanelLeft, .movePanelRight, .movePanelUp, .movePanelDown],
             [.back, .forward],
@@ -86,30 +96,30 @@ extension PanelStore {
         let panelCount = tab?.panels.count ?? 0
         let tabCount = workspace?.tabs.count ?? 0
 
-        func make(
-            _ title: String, enabled: Bool = true, suggested: Bool = false,
-            _ action: @escaping @MainActor () -> Void
-        ) -> PanelCommand {
+        func make(_ title: String, enabled: Bool = true, _ action: @escaping @MainActor () -> Void) -> PanelCommand {
             PanelCommand(
-                id: "panelkit.\(kind.rawValue)", title: title,
-                shortcut: configuration.keymap[kind], isEnabled: enabled, isSuggested: suggested, action: action
+                id: kind.commandID, title: title,
+                shortcut: configuration.keymap[kind], isEnabled: enabled, action: action
             )
         }
 
         switch kind {
         case .commandPalette:
             guard configuration.showsCommandPalette else { return nil }
-            return make("Command Palette", suggested: true) { self.isPalettePresented.toggle() }
+            return make("Command Palette") { self.togglePalette() }
 
-        case .splitRight:
+        case .splitLeft, .splitRight, .splitUp, .splitDown:
             guard configuration.allowsSplits else { return nil }
-            return make("Split Panel Right", enabled: panel != nil, suggested: true) {
-                self.split(.right)
+            let direction: SplitDirection
+            let title: String
+            switch kind {
+            case .splitLeft: (direction, title) = (.left, "Split Panel Left")
+            case .splitRight: (direction, title) = (.right, "Split Panel Right")
+            case .splitUp: (direction, title) = (.up, "Split Panel Up")
+            default: (direction, title) = (.down, "Split Panel Down")
             }
-        case .splitDown:
-            guard configuration.allowsSplits else { return nil }
-            return make("Split Panel Down", enabled: panel != nil, suggested: true) {
-                self.split(.down)
+            return make(title, enabled: panel != nil) {
+                self.split(direction)
             }
         case .expandPanel:
             guard configuration.allowsSplits else { return nil }
@@ -170,7 +180,18 @@ extension PanelStore {
             return make("Previous Tab", enabled: tabCount > 1) { self.selectPreviousTab() }
         case .renameTab:
             guard configuration.showsTabs else { return nil }
-            return make("Rename Tab", enabled: tab != nil) { self.beginRenamingTab() }
+            guard let tab else {
+                return make("Rename Tab", enabled: false) {}
+            }
+            guard configuration.showsCommandPalette else {
+                return make("Rename Tab") { self.beginRenamingTab() }
+            }
+            // The new name is typed into the palette. An empty name goes back to following the focused panel.
+            return PanelCommand(
+                id: kind.commandID, title: "Rename Tab", shortcut: configuration.keymap[kind]
+            ) {
+                PanelCommandPrompt(placeholder: "Tab name") { self.renameTab(tab.id, to: $0) }
+            }
         }
     }
 }
@@ -195,7 +216,7 @@ public struct PanelCommands<Route: PanelRoute>: Commands {
                 ForEach(groups.indices, id: \.self) { index in
                     if index > 0 { Divider() }
                     ForEach(groups[index]) { command in
-                        Button(command.title, action: command.action)
+                        Button(command.title) { store.run(command) }
                             .keyboardShortcut(command.shortcut)
                             .disabled(!command.isEnabled)
                     }

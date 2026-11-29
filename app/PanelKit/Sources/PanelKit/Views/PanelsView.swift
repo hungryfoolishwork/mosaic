@@ -59,7 +59,7 @@ public struct PanelsView<Route: PanelRoute, Content: View>: View {
         }
         .padding(PanelMetrics.gutter)
         .background(Color.panelGutter)
-        .background { PanelShortcuts(commands: sections.flatMap(\.commands)) }
+        .background { PanelShortcuts(commands: shortcutCommands(in: sections), run: store.run) }
         .ignoresSafeArea(.container, edges: configuration.extendsIntoTitleBar && configuration.showsTopBar ? .top : [])
         .focusedSceneValue(store)
     }
@@ -100,19 +100,20 @@ public struct PanelsView<Route: PanelRoute, Content: View>: View {
     /// click outside it dismisses it.
     @ViewBuilder
     private func palette(_ sections: [PanelCommandSection]) -> some View {
-        let isInline = store.tab?.isEmpty ?? true
+        let isInline = store.showsPaletteInPlace
         if store.configuration.showsCommandPalette, isInline || store.isPalettePresented {
             ZStack(alignment: .top) {
                 if !isInline {
                     Color.clear
                         .contentShape(Rectangle())
-                        .onTapGesture { store.isPalettePresented = false }
+                        .onTapGesture { store.dismissPalette() }
                 }
                 PanelCommandPalette(
                     sections: sections,
                     placeholder: store.configuration.palettePlaceholder,
-                    isDismissible: !isInline,
-                    onDismiss: { store.isPalettePresented = false }
+                    isInline: isInline,
+                    promptID: Binding { store.palettePromptID } set: { store.palettePromptID = $0 },
+                    onDismiss: { store.dismissPalette() }
                 )
                 .padding(.top, PanelMetrics.paletteOffset)
                 .padding(.horizontal, PanelMetrics.gutter)
@@ -129,17 +130,18 @@ public struct PanelsView<Route: PanelRoute, Content: View>: View {
 
     // MARK: Commands
 
-    /// Everything the palette can run: the built-in shortcuts, the app's sections, then ways to jump to another
-    /// tab or workspace. The last two only show up in search results.
+    /// Everything the palette can run: the built-in commands, the app's sections, then ways to jump to another
+    /// tab or workspace. The command that shows the palette is left out, since the palette is already showing.
     private var sections: [PanelCommandSection] {
-        var sections = [PanelCommandSection("Shortcuts", commands: store.builtInCommands)]
+        let builtIn = store.builtInCommands.filter { $0.id != PanelBuiltInCommand.commandPalette.commandID }
+        var sections = [PanelCommandSection(commands: builtIn)]
         sections += commands()
 
         if store.configuration.showsTabs, let workspace = store.workspace, workspace.tabs.count > 1 {
             let commands = workspace.tabs.map { tab in
                 PanelCommand(
                     id: "panelkit.tab.\(tab.id)", title: "Go to \(title(for: tab))", icon: .symbol("rectangle.on.rectangle"),
-                    keywords: ["tab"], isEnabled: tab.id != workspace.selectedTabID, isSuggested: false
+                    keywords: ["tab"], isEnabled: tab.id != workspace.selectedTabID
                 ) { store.selectTab(tab.id) }
             }
             sections.append(PanelCommandSection("Tabs", commands: commands))
@@ -149,23 +151,29 @@ public struct PanelsView<Route: PanelRoute, Content: View>: View {
                 let label = workspaceLabel(workspace.id)
                 return PanelCommand(
                     id: "panelkit.workspace.\(workspace.id)", title: "Switch to \(label.title)", icon: label.icon,
-                    keywords: ["workspace"], isEnabled: workspace.id != store.state.selectedWorkspaceID, isSuggested: false
+                    keywords: ["workspace"], isEnabled: workspace.id != store.state.selectedWorkspaceID
                 ) { store.selectWorkspace(workspace.id) }
             }
             sections.append(PanelCommandSection("Workspaces", commands: commands))
         }
         return sections
     }
+
+    /// Every command that has a keyboard shortcut, including the one that shows the palette.
+    private func shortcutCommands(in sections: [PanelCommandSection]) -> [PanelCommand] {
+        sections.flatMap(\.commands) + [store.command(.commandPalette)].compactMap { $0 }
+    }
 }
 
 /// Invisible buttons that give every command with a keyboard shortcut a way to fire while the window is active.
 private struct PanelShortcuts: View {
     let commands: [PanelCommand]
+    let run: (PanelCommand) -> Void
 
     var body: some View {
         ZStack {
             ForEach(commands.filter { $0.shortcut != nil }) { command in
-                Button(command.title, action: command.action)
+                Button(command.title) { run(command) }
                     .keyboardShortcut(command.shortcut)
                     .disabled(!command.isEnabled)
             }

@@ -3,6 +3,7 @@ import PanelKit
 
 /// Stand-in content so the panel interface has something to show until Noah reads from a real server.
 /// Everything here is made up and meant to be replaced.
+@MainActor
 enum SampleLibrary {
 
     static let servers = ["nathan.run", "studio.local"]
@@ -31,7 +32,12 @@ enum SampleLibrary {
         }
     }
 
-    static let items: [Item] = [
+    static var items: [Item] { builtIn + created }
+
+    /// What New File and New Folder have made. Nothing is saved, so these are gone when the app quits.
+    private static var created: [Item] = []
+
+    private static let builtIn: [Item] = [
         Item(path: "Books", kind: .notebook),
         Item(path: "Books/World Brain", kind: .folder),
         Item(path: "Books/World Brain/Forward.md", kind: .file),
@@ -46,10 +52,29 @@ enum SampleLibrary {
         Item(path: "Meetings/Planning.md", kind: .file),
     ]
 
-    static let recents = ["Books", "Books/World Brain", "Books/World Brain/Chapter 1.md", "Meetings"].compactMap(item)
+    static let recents = ["Books", "Books/World Brain", "Books/World Brain/Chapter 1.md", "Meetings"].compactMap { item($0) }
 
     static func item(_ path: String) -> Item? {
         items.first { $0.path == path }
+    }
+
+    static var folders: [Item] {
+        items.filter { $0.kind != .file }
+    }
+
+    /// Adds an untitled file or folder at the top level and returns it.
+    static func create(_ kind: Kind) -> Item {
+        let base = kind == .file ? "Untitled" : "Untitled Folder"
+        let suffix = kind == .file ? ".md" : ""
+        var name = base + suffix
+        var count = 2
+        while item(name) != nil {
+            name = "\(base) \(count)\(suffix)"
+            count += 1
+        }
+        let item = Item(path: name, kind: kind)
+        created.append(item)
+        return item
     }
 
     static func children(of path: String) -> [Item] {

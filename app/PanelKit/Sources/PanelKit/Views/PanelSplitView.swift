@@ -216,9 +216,6 @@ private struct PanelCard<Route: PanelRoute, Content: View>: View {
                 store: store, tab: tab, panel: panel, description: describe(panel.route),
                 move: move, onDrop: onDrop
             )
-            Rectangle()
-                .fill(Color.panelSeparator)
-                .frame(height: 1)
             content(context)
                 // Navigating gives the content a fresh identity, as pushing onto a navigation stack would.
                 .id(panel.route)
@@ -226,7 +223,7 @@ private struct PanelCard<Route: PanelRoute, Content: View>: View {
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         }
         .clipShape(shape)
-        .panelSurface(shape, isRaised: isFocused)
+        .panelSurface(shape, outline: isFocused ? .focused : .faint)
         .onPanelClick(isEnabled: isActive) { store.focus(panel.id) }
     }
 }

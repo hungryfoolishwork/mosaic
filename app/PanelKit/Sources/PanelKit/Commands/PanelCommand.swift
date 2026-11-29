@@ -1,6 +1,9 @@
 import SwiftUI
 
 /// An action the user can run from the command palette, a keyboard shortcut or a menu.
+///
+/// A command with a `prompt` asks for something more before it does anything, such as a new name. The palette
+/// marks it with a chevron and shows the prompt when the command is chosen.
 public struct PanelCommand: Identifiable {
     public var id: String
     public var title: String
@@ -9,9 +12,13 @@ public struct PanelCommand: Identifiable {
     /// Extra words the palette matches against, besides the title.
     public var keywords: [String]
     public var isEnabled: Bool
-    /// Whether the command is listed before the user types anything. Others only appear in search results.
+    /// Whether the palette in an empty tab lists the command before anything is typed. That palette is the
+    /// starting point for a tab, so suggest what creates or opens something.
     public var isSuggested: Bool
     public var action: @MainActor () -> Void
+    /// The further input the command needs. Read when the command is chosen. Run a command with
+    /// `PanelStore.run` so its prompt is shown; `action` is not called for a command that has one.
+    public var prompt: (@MainActor () -> PanelCommandPrompt)?
 
     public init(
         id: String,
@@ -20,7 +27,7 @@ public struct PanelCommand: Identifiable {
         shortcut: KeyboardShortcut? = nil,
         keywords: [String] = [],
         isEnabled: Bool = true,
-        isSuggested: Bool = true,
+        isSuggested: Bool = false,
         action: @escaping @MainActor () -> Void
     ) {
         self.id = id
@@ -32,16 +39,61 @@ public struct PanelCommand: Identifiable {
         self.isSuggested = isSuggested
         self.action = action
     }
+
+    /// A command that asks for further input before it acts.
+    public init(
+        id: String,
+        title: String,
+        icon: PanelIcon? = nil,
+        shortcut: KeyboardShortcut? = nil,
+        keywords: [String] = [],
+        isEnabled: Bool = true,
+        isSuggested: Bool = false,
+        prompt: @escaping @MainActor () -> PanelCommandPrompt
+    ) {
+        self.init(
+            id: id, title: title, icon: icon, shortcut: shortcut, keywords: keywords,
+            isEnabled: isEnabled, isSuggested: isSuggested, action: {}
+        )
+        self.prompt = prompt
+    }
 }
 
-/// A titled group of commands in the palette.
+/// The second step of a command: text to type, a list to choose from, or both.
+///
+/// While a prompt is showing, the palette's field holds the command's title as a token followed by what the user
+/// types. Return runs the selected command from `sections`, or calls `submit` with the text when none is
+/// selected.
+public struct PanelCommandPrompt {
+    public var placeholder: String
+    /// What the field starts with.
+    public var text: String
+    /// Commands to choose from, narrowed by what is typed.
+    public var sections: [PanelCommandSection]
+    /// Called with the typed text. Leave nil for a prompt that only offers `sections`.
+    public var submit: (@MainActor (String) -> Void)?
+
+    public init(
+        placeholder: String = "",
+        text: String = "",
+        sections: [PanelCommandSection] = [],
+        submit: (@MainActor (String) -> Void)? = nil
+    ) {
+        self.placeholder = placeholder
+        self.text = text
+        self.sections = sections
+        self.submit = submit
+    }
+}
+
+/// A group of commands in the palette. A section with an empty title is listed without a heading.
 public struct PanelCommandSection: Identifiable {
     public var title: String
     public var commands: [PanelCommand]
 
     public var id: String { title }
 
-    public init(_ title: String, commands: [PanelCommand]) {
+    public init(_ title: String = "", commands: [PanelCommand]) {
         self.title = title
         self.commands = commands
     }
@@ -50,16 +102,25 @@ public struct PanelCommandSection: Identifiable {
 /// Narrows the palette's commands to what the user typed.
 enum PanelCommandFilter {
 
-    static let resultLimit = 12
+    /// What the palette lists before anything is typed.
+    enum Listing {
+        /// Every command that can run now.
+        case available
+        /// The suggested commands, for an empty tab. Falls back to `available` when nothing is suggested.
+        case suggested
+    }
 
-    /// With no query, the suggested commands in their sections. With a query, one untitled section holding the
-    /// best matches first.
-    static func results(in sections: [PanelCommandSection], matching query: String) -> [PanelCommandSection] {
+    /// With no query, the commands `listing` asks for, in their sections. With a query, one untitled section
+    /// holding every match, best first. Matches that can't run now are kept so the user can see they exist.
+    static func results(
+        in sections: [PanelCommandSection], matching query: String, listing: Listing = .available
+    ) -> [PanelCommandSection] {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else {
-            return sections
-                .map { PanelCommandSection($0.title, commands: $0.commands.filter(\.isSuggested)) }
-                .filter { !$0.commands.isEmpty }
+            let available = filter(sections) { $0.isEnabled }
+            guard listing == .suggested else { return available }
+            let suggested = filter(available) { $0.isSuggested }
+            return suggested.isEmpty ? available : suggested
         }
 
         var seen = Set<String>()
@@ -73,10 +134,17 @@ enum PanelCommandFilter {
                 return (command, best, offset)
             }
             .sorted { ($0.score, -$0.offset) > ($1.score, -$1.offset) }
-            .prefix(resultLimit)
             .map(\.command)
 
-        return ranked.isEmpty ? [] : [PanelCommandSection("", commands: ranked)]
+        return ranked.isEmpty ? [] : [PanelCommandSection(commands: ranked)]
+    }
+
+    private static func filter(
+        _ sections: [PanelCommandSection], _ isIncluded: (PanelCommand) -> Bool
+    ) -> [PanelCommandSection] {
+        sections
+            .map { PanelCommandSection($0.title, commands: $0.commands.filter(isIncluded)) }
+            .filter { !$0.commands.isEmpty }
     }
 
     /// Scores how well `query` matches `text`, or nil when its letters do not appear in order. Matches at the
