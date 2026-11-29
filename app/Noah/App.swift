@@ -5,18 +5,17 @@ import NoahKit
 struct MainApp: App {
     @Environment(\.openWindow) var openWindow
 
-    #if targetEnvironment(simulator)
-    @State var state = AppState.preview
-    #else
-    @State var state = AppState()
-    #endif
+    // Launch with `-preview` to start from the sample layout in the design mocks instead of the saved one.
+    @State var state = ProcessInfo.processInfo.arguments.contains("-preview") ? AppState.preview : AppState()
 
     var body: some Scene {
-        WindowGroup {
-            NavigationStack {
-                AppRoot()
-            }
+        // One window for now: the panel state lives in AppState, so a second window would mirror the first.
+        Window("Noah", id: "main") {
+            AppRoot()
+                .frame(minWidth: 480, minHeight: 360)
         }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 766, height: 960)
         .environment(state)
         .commands {
             CommandGroup(replacing: .appSettings) {
@@ -25,6 +24,7 @@ struct MainApp: App {
                 }
                 .keyboardShortcut(",", modifiers: [.command])
             }
+            AppCommands()
         }
 
         Window("Settings", id: "settings") {

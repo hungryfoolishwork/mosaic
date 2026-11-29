@@ -1,0 +1,43 @@
+import SwiftUI
+
+/// Which parts of the interface are on, and the defaults they use.
+public struct PanelConfiguration: Sendable {
+
+    /// Shows the workspace switcher at the leading edge of the top bar.
+    public var showsSwitcher = true
+
+    /// Shows the tab bar and the new tab button. When off, each workspace has a single implicit tab.
+    public var showsTabs = true
+
+    /// Lets panels be split, resized and expanded.
+    public var allowsSplits = true
+
+    /// Enables the command palette, including the one shown in an empty tab.
+    public var showsCommandPalette = true
+
+    /// Draws the top bar in the title bar area, beside the window buttons. This expects a window whose content
+    /// extends under the title bar, such as one using `.windowStyle(.hiddenTitleBar)`.
+    public var extendsIntoTitleBar = true
+
+    public var palettePlaceholder = "Search commands"
+    public var newTabTitle = "New Tab"
+
+    /// The workspace created on demand when something is opened before any workspace exists.
+    public var defaultWorkspaceID = "default"
+
+    public var keymap = PanelKeymap()
+
+    public init() {}
+
+    /// The top bar only exists to hold the switcher and the tabs.
+    var showsTopBar: Bool { showsSwitcher || showsTabs }
+}
+
+/// Where `PanelStore.open` puts a route.
+public enum PanelOpenTarget: Hashable, Sendable {
+    /// Navigates the focused panel, adding to its history.
+    case focusedPanel
+    case newTab
+    /// Opens a new panel beside the focused one.
+    case split(SplitDirection)
+}

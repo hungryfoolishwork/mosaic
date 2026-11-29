@@ -1,4 +1,5 @@
 import SwiftUI
+import PanelKit
 
 public struct AppRoot: View {
     @Environment(AppState.self) private var state
@@ -6,12 +7,66 @@ public struct AppRoot: View {
     public init() {}
 
     public var body: some View {
-        VStack {
-            Image(systemName: "globe")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-            Text("Hello, world!")
+        PanelsView(state.panels, workspaceLabel: serverLabel, commands: commands, describe: describe) { context in
+            switch context.route {
+            case .settings:
+                SettingsMain()
+            case .folder(let path), .file(let path):
+                if let item = SampleLibrary.item(path) {
+                    if item.kind == .file {
+                        SampleFileView(item: item)
+                    } else {
+                        SampleFolderView(item: item, context: context)
+                    }
+                } else {
+                    ContentUnavailableView("Not Found", systemImage: "questionmark.folder", description: Text(path))
+                }
+            }
         }
-        .padding()
+        .onChange(of: state.panels.state) {
+            state.savePanels()
+        }
+    }
+
+    private func serverLabel(_ id: String) -> PanelLabel {
+        PanelLabel(id, icon: .image(Image("Device/Server", bundle: .module)))
+    }
+
+    private func describe(_ route: Route) -> PanelDescription<Route> {
+        switch route {
+        case .settings:
+            return PanelDescription("Settings", icon: .symbol("gear"))
+        case .folder(let path), .file(let path):
+            guard let item = SampleLibrary.item(path) else {
+                return PanelDescription(path, icon: .symbol("questionmark.folder"))
+            }
+            let ancestors = SampleLibrary.ancestors(of: path).map {
+                PanelCrumb($0.name, icon: $0.icon, route: $0.route)
+            }
+            return PanelDescription(item.name, icon: item.icon, ancestors: ancestors)
+        }
+    }
+
+    /// Noah's own sections in the command palette, after the built-in shortcuts.
+    private func commands() -> [PanelCommandSection] {
+        let recents = SampleLibrary.recents.enumerated().map { index, item in
+            PanelCommand(
+                id: "recent.\(item.path)", title: item.name, icon: item.icon,
+                shortcut: KeyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
+            ) {
+                state.panels.open(item.route)
+            }
+        }
+        return [PanelCommandSection("Recents", commands: recents)]
+    }
+}
+
+/// Noah's menu bar commands for the main window.
+public struct AppCommands: Commands {
+
+    public init() {}
+
+    public var body: some Commands {
+        PanelCommands<Route>()
     }
 }

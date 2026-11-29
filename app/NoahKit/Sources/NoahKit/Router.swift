@@ -1,12 +1,16 @@
 import SwiftUI
 import NoahProtocol
 
-public enum Route: Identifiable, Hashable, Codable {
+public enum Route: Identifiable, Hashable, Codable, Sendable {
     case settings
+    case folder(String)
+    case file(String)
 
     public var path: String {
         switch self {
         case .settings: "settings"
+        case .folder(let path): "folder/\(path)"
+        case .file(let path): "file/\(path)"
         }
     }
 

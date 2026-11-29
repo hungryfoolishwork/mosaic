@@ -26,6 +26,13 @@
         "identifier" : "NoahCoreTests",
         "name" : "NoahCoreTests"
       }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:PanelKit",
+        "identifier" : "PanelKitTests",
+        "name" : "PanelKitTests"
+      }
     }
   ],
   "version" : 1

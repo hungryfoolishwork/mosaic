@@ -15,6 +15,7 @@
 		D8B4468B3021037D00654A6A /* Noah.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Noah.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D8B446A5302103DF00654A6A /* NoahKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = NoahKit; sourceTree = "<group>"; };
 		D8B446AC302104DD00654A6A /* NoahCore */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = NoahCore; sourceTree = "<group>"; };
+		D8B446AD302104DD00654A6A /* PanelKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = PanelKit; sourceTree = "<group>"; };
 		D8EDE1BB302109A5003ACE32 /* Noah.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Noah.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -101,6 +102,7 @@
 				D85590E530211401001CBEF7 /* Config */,
 				D8B446A5302103DF00654A6A /* NoahKit */,
 				D8B446AC302104DD00654A6A /* NoahCore */,
+				D8B446AD302104DD00654A6A /* PanelKit */,
 				D8B4468C3021037D00654A6A /* Products */,
 			);
 			sourceTree = "<group>";
