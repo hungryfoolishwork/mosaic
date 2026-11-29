@@ -506,3 +506,47 @@ import Testing
         #expect(results.first?.commands.map(\.id) == ["a"])
     }
 }
+
+@Suite struct PanelTabReorderTests {
+
+    func reorder(start: Int, current: Int? = nil, translation: CGFloat) -> PanelTabReorder {
+        PanelTabReorder(start: start, current: current ?? start, count: 4, pitch: 100, translation: translation)
+    }
+
+    @Test func aTabLandsInTheSlotItIsMostlyOver() {
+        #expect(reorder(start: 1, translation: 40).target == 1)
+        #expect(reorder(start: 1, translation: 60).target == 2)
+        #expect(reorder(start: 1, translation: -60).target == 0)
+        #expect(reorder(start: 3, translation: -260).target == 0)
+    }
+
+    @Test func aTabStaysWithinTheBar() {
+        let pastTheEnd = reorder(start: 1, translation: 900)
+        #expect(pastTheEnd.target == 3)
+        #expect(pastTheEnd.offset(at: 1) == 200)
+
+        let beforeTheStart = reorder(start: 1, translation: -900)
+        #expect(beforeTheStart.target == 0)
+        #expect(beforeTheStart.offset(at: 1) == -100)
+    }
+
+    @Test func theTabsBetweenMakeRoom() {
+        let right = reorder(start: 0, translation: 210)
+        #expect((0..<4).map(right.offset) == [210, -100, -100, 0])
+
+        let left = reorder(start: 3, translation: -110)
+        #expect((0..<4).map(left.offset) == [0, 0, 100, -110])
+    }
+
+    @Test func onceTheTabHasMovedOnlyTheDistanceLeftRemains() {
+        // Dropped 10 points short of the third slot, after the stored order has caught up.
+        let settled = reorder(start: 0, current: 2, translation: 190)
+        #expect((0..<4).map(settled.offset) == [0, 0, -10, 0])
+    }
+
+    @Test func withoutAWidthNothingMoves() {
+        let unmeasured = PanelTabReorder(start: 1, current: 1, count: 3, pitch: 0, translation: 50)
+        #expect(unmeasured.target == 1)
+        #expect((0..<3).map(unmeasured.offset) == [0, 0, 0])
+    }
+}

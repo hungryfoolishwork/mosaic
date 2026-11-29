@@ -31,6 +31,19 @@ extension View {
         #endif
     }
 
+    /// Stops a drag that starts on this view from moving the window, so content in the title bar can be dragged
+    /// itself.
+    @ViewBuilder
+    func blocksWindowDrag() -> some View {
+        #if os(macOS)
+        background {
+            PanelWindowDragBlocker()
+        }
+        #else
+        self
+        #endif
+    }
+
     /// Keeps keyboard focus on the text field this is attached to for as long as the field is in the window.
     ///
     /// The field takes focus when it appears, and takes it back whenever focus moves to anything but another
@@ -49,6 +62,79 @@ extension View {
 
 #if os(macOS)
 import AppKit
+
+/// Makes the window immovable for as long as the pointer is over this view.
+///
+/// The system moves a window by its title bar on its own, before the app is told about the mouse down, so a
+/// gesture there never gets the chance to claim a drag. The window has to be told ahead of the press, which is
+/// why this follows the pointer rather than the click.
+private struct PanelWindowDragBlocker: NSViewRepresentable {
+
+    func makeNSView(context: Context) -> BlockerView {
+        BlockerView()
+    }
+
+    func updateNSView(_ view: BlockerView, context: Context) {}
+
+    static func dismantleNSView(_ view: BlockerView, coordinator: ()) {
+        view.release()
+    }
+
+    final class BlockerView: NSView {
+        private var tracking: NSTrackingArea?
+        /// The window this view is holding still.
+        private weak var held: NSWindow?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil, tracking == nil else { return }
+            // Always active, so a window in the background is held still before the click that brings it forward.
+            // The area follows the view's visible bounds by itself.
+            let area = NSTrackingArea(
+                rect: .zero, options: [.mouseEnteredAndExited, .enabledDuringMouseDrag, .activeAlways, .inVisibleRect],
+                owner: self
+            )
+            addTrackingArea(area)
+            tracking = area
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            // No event arrives when the view appears or grows under a pointer that is already there.
+            if let window, bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
+                hold()
+            } else {
+                release()
+            }
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            hold()
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            release()
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            release()
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        private func hold() {
+            guard held == nil, let window, window.isMovable else { return }
+            window.isMovable = false
+            held = window
+        }
+
+        func release() {
+            held?.isMovable = true
+            held = nil
+        }
+    }
+}
 
 /// Sits behind a text field and makes that field the window's first responder: once when it appears, and again
 /// whenever the first responder changes to something that isn't a field being edited.

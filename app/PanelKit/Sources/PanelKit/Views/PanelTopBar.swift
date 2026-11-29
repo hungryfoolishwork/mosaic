@@ -93,46 +93,182 @@ private struct PanelSwitcher<Route: PanelRoute>: View {
     }
 }
 
-/// The segmented row of tabs.
+/// The segmented row of tabs. Dragging a tab sideways moves it among the others.
 private struct PanelTabBar<Route: PanelRoute>: View {
     let store: PanelStore<Route>
     let tabs: [PanelTab<Route>]
     let title: (PanelTab<Route>) -> String
 
+    /// The drag in progress. It clears when the drag ends or is cancelled, and the tabs settle into place.
+    @GestureState(resetTransaction: Transaction(animation: PanelTabDrag.settle)) private var drag: PanelTabDrag?
+    /// The width of the row of tabs, which gives the distance from one tab to the next.
+    @State private var rowWidth: CGFloat = 0
+
+    /// A tab, or the gap before it. Gaps are identified by their place in the row, so they stay put while the
+    /// tabs around them change places.
+    private enum Slot: Identifiable {
+        case separator(Int)
+        case tab(Int, PanelTab<Route>)
+
+        var id: SlotID {
+            switch self {
+            case .separator(let index): .separator(index)
+            case .tab(_, let tab): .tab(tab.id)
+            }
+        }
+    }
+
+    private enum SlotID: Hashable {
+        case separator(Int)
+        case tab(UUID)
+    }
+
+    private var reorder: PanelTabReorder? {
+        guard let drag, tabs.count > 1, rowWidth > 0,
+              let current = tabs.firstIndex(where: { $0.id == drag.tabID })
+        else { return nil }
+        return PanelTabReorder(
+            start: drag.startIndex, current: current, count: tabs.count,
+            pitch: (rowWidth + 1) / CGFloat(tabs.count), translation: drag.translation
+        )
+    }
+
     var body: some View {
         let selectedID = store.workspace?.selectedTabID
+        let reorder = reorder
+        // The tabs in the order they appear, which differs from the stored order during a drag.
+        let shown = reorder.map { reorder in
+            var shown = tabs
+            shown.insert(shown.remove(at: reorder.current), at: reorder.target)
+            return shown
+        } ?? tabs
+        let slots = tabs.enumerated().flatMap { index, tab -> [Slot] in
+            index > 0 ? [.separator(index), .tab(index, tab)] : [.tab(index, tab)]
+        }
 
         HStack(spacing: 0) {
-            ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
-                if index > 0 {
+            ForEach(slots) { slot in
+                switch slot {
+                case .separator(let index):
                     // A separator only shows between two unselected tabs. The space is always kept so tabs
                     // don't shift when the selection changes.
-                    let isVisible = tab.id != selectedID && tabs[index - 1].id != selectedID
+                    let isVisible = shown[index].id != selectedID && shown[index - 1].id != selectedID
                     Rectangle()
                         .fill(isVisible ? Color.panelSeparator : .clear)
                         .frame(width: 1, height: 17)
+                case .tab(let index, let tab):
+                    let isDragged = drag?.tabID == tab.id
+                    PanelTabItem(
+                        title: title(tab),
+                        isSelected: tab.id == selectedID,
+                        isRenaming: store.renamingTabID == tab.id,
+                        canCloseOthers: tabs.count > 1,
+                        onSelect: { store.selectTab(tab.id) },
+                        onBeginRename: { store.beginRenamingTab(tab.id) },
+                        onRename: { newTitle in
+                            // Leaving the title as it was keeps the tab following its focused panel.
+                            if let newTitle, newTitle != title(tab) {
+                                store.renameTab(tab.id, to: newTitle)
+                            }
+                            store.renamingTabID = nil
+                        },
+                        onClose: { store.closeTab(tab.id) },
+                        onCloseOthers: { store.closeOtherTabs(keeping: tab.id) }
+                    )
+                    .offset(x: reorder?.offset(at: index) ?? 0)
+                    .zIndex(isDragged ? 1 : 0)
+                    // The dragged tab stays under the pointer. The others slide aside to show where it would land.
+                    .animation(isDragged ? nil : PanelTabDrag.settle, value: reorder?.target)
+                    .simultaneousGesture(
+                        dragGesture(for: tab, at: index),
+                        isEnabled: tabs.count > 1 && store.renamingTabID != tab.id
+                    )
                 }
-                PanelTabItem(
-                    title: title(tab),
-                    isSelected: tab.id == selectedID,
-                    isRenaming: store.renamingTabID == tab.id,
-                    canCloseOthers: tabs.count > 1,
-                    onSelect: { store.selectTab(tab.id) },
-                    onBeginRename: { store.beginRenamingTab(tab.id) },
-                    onRename: { newTitle in
-                        // Leaving the title as it was keeps the tab following its focused panel.
-                        if let newTitle, newTitle != title(tab) {
-                            store.renameTab(tab.id, to: newTitle)
-                        }
-                        store.renamingTabID = nil
-                    },
-                    onClose: { store.closeTab(tab.id) },
-                    onCloseOthers: { store.closeOtherTabs(keeping: tab.id) }
-                )
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
         .padding(1)
         .background(Color.panelWell, in: RoundedRectangle(cornerRadius: 6))
+        // The tabs sit in the title bar, where a drag would otherwise move the window.
+        .blocksWindowDrag()
+        .coordinateSpace(.named(PanelTabDrag.space))
+    }
+
+    /// Measured against the tab bar, which stays still, rather than the tab, which follows the pointer.
+    private func dragGesture(for tab: PanelTab<Route>, at index: Int) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(PanelTabDrag.space))
+            .onChanged { _ in
+                // The tab being dragged is the one in front.
+                if store.workspace?.selectedTabID != tab.id { store.selectTab(tab.id) }
+            }
+            .updating($drag) { value, state, _ in
+                state = PanelTabDrag(
+                    tabID: tab.id, startIndex: state?.startIndex ?? index, translation: value.translation.width
+                )
+            }
+            .onEnded { value in
+                guard rowWidth > 0, tabs.count > 1 else { return }
+                let reorder = PanelTabReorder(
+                    start: index, current: index, count: tabs.count,
+                    pitch: (rowWidth + 1) / CGFloat(tabs.count), translation: value.translation.width
+                )
+                guard reorder.target != index else { return }
+                withAnimation(PanelTabDrag.settle) {
+                    store.moveTab(tab.id, to: reorder.target)
+                }
+            }
+    }
+}
+
+/// Draws a tab's label as it is. The plain style dims a pressed label, and a tab stays pressed for as long as it
+/// is being dragged.
+private struct PanelTabButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
+/// A tab being dragged along the tab bar.
+private struct PanelTabDrag: Equatable {
+    static let space = "PanelTabBar"
+    static let settle = Animation.snappy(duration: 0.2)
+
+    var tabID: UUID
+    /// The tab's index when the drag began.
+    var startIndex: Int
+    var translation: CGFloat
+}
+
+/// Where the tabs sit while one of them is dragged along the tab bar.
+///
+/// The dragged tab is placed from where it started, so nothing jumps if the stored order changes under it: once
+/// the tab has been moved to its target, every offset here comes out as the distance left to settle.
+struct PanelTabReorder: Equatable {
+    /// The dragged tab's index when the drag began.
+    var start: Int
+    /// The dragged tab's index now.
+    var current: Int
+    var count: Int
+    /// The distance from one tab's leading edge to the next.
+    var pitch: CGFloat
+    var translation: CGFloat
+
+    /// The dragged tab's leading edge, measured from the first tab's and kept within the bar.
+    var position: CGFloat {
+        min(max(CGFloat(start) * pitch + translation, 0), CGFloat(count - 1) * pitch)
+    }
+
+    /// The index the tab would land at if dropped now.
+    var target: Int {
+        pitch > 0 ? Int((position / pitch).rounded()) : current
+    }
+
+    /// How far the tab at `index` is drawn from where the row lays it out.
+    func offset(at index: Int) -> CGFloat {
+        if index == current { return position - CGFloat(current) * pitch }
+        if current < index, index <= target { return -pitch }
+        if target <= index, index < current { return pitch }
+        return 0
     }
 }
 
@@ -180,7 +316,7 @@ private struct PanelTabItem: View {
                         .frame(height: PanelMetrics.tabHeight)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PanelTabButtonStyle())
                 .simultaneousGesture(TapGesture(count: 2).onEnded(onBeginRename))
 
                 if showsClose {
