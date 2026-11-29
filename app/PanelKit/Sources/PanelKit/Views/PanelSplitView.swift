@@ -176,41 +176,19 @@ private struct PanelTitleBar<Route: PanelRoute>: View {
     private func breadcrumb(isCompact: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(description.ancestors.enumerated()), id: \.offset) { _, crumb in
-                Button {
-                    if let route = crumb.route {
-                        store.open(route, from: panel.id)
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        if let icon = crumb.icon {
-                            PanelIconView(icon)
-                        }
-                        if !isCompact || crumb.icon == nil {
-                            Text(crumb.title)
-                                .foregroundStyle(Color.panelLabel)
-                                .lineLimit(1)
-                        }
-                        Image(systemName: "chevron.compact.right")
-                            .foregroundStyle(.tertiary)
-                            .frame(width: 12)
-                    }
-                    .padding(4)
-                    .contentShape(Rectangle())
+                PanelCrumbButton(
+                    title: crumb.title, icon: crumb.icon, route: crumb.route, menu: crumb.menu,
+                    isCurrent: false, showsTitle: !isCompact || crumb.icon == nil
+                ) { route in
+                    store.open(route, from: panel.id)
                 }
-                .buttonStyle(.plain)
-                .disabled(crumb.route == nil)
-                .help(crumb.title)
             }
-            HStack(spacing: 4) {
-                if let icon = description.icon {
-                    PanelIconView(icon)
-                }
-                Text(description.title)
-                    .foregroundStyle(Color.panelLabel)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            PanelCrumbButton(
+                title: description.title, icon: description.icon, route: panel.route, menu: description.menu,
+                isCurrent: true, showsTitle: true
+            ) { route in
+                store.open(route, from: panel.id)
             }
-            .padding(4)
         }
         .padding(.horizontal, 4)
     }

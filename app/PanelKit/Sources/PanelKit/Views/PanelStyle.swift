@@ -117,24 +117,66 @@ public struct PanelDescription<Route: PanelRoute> {
     public var icon: PanelIcon?
     /// The breadcrumbs before this route, outermost first.
     public var ancestors: [PanelCrumb<Route>]
+    /// The menu for the last breadcrumb, the route itself. See `PanelCrumb.menu`.
+    public var menu: (@MainActor () -> [PanelMenuItem<Route>])?
 
-    public init(_ title: String, icon: PanelIcon? = nil, ancestors: [PanelCrumb<Route>] = []) {
+    public init(
+        _ title: String,
+        icon: PanelIcon? = nil,
+        ancestors: [PanelCrumb<Route>] = [],
+        menu: (@MainActor () -> [PanelMenuItem<Route>])? = nil
+    ) {
         self.title = title
         self.icon = icon
         self.ancestors = ancestors
+        self.menu = menu
     }
 }
 
-/// One step in a panel's breadcrumb. Clicking it navigates the panel to `route`, when it has one.
+/// One step in a panel's breadcrumb.
+///
+/// A crumb with a menu shows it when clicked. Without one, clicking navigates the panel to `route`.
 public struct PanelCrumb<Route: PanelRoute> {
     public var title: String
     public var icon: PanelIcon?
     public var route: Route?
+    /// What else is at this level, usually the crumb's siblings with the crumb among them. The item whose route
+    /// matches the crumb's opens under the pointer. Called each time the menu is about to show.
+    public var menu: (@MainActor () -> [PanelMenuItem<Route>])?
 
-    public init(_ title: String, icon: PanelIcon? = nil, route: Route? = nil) {
+    public init(
+        _ title: String,
+        icon: PanelIcon? = nil,
+        route: Route? = nil,
+        menu: (@MainActor () -> [PanelMenuItem<Route>])? = nil
+    ) {
         self.title = title
         self.icon = icon
         self.route = route
+        self.menu = menu
+    }
+}
+
+/// An entry in a breadcrumb's menu.
+public struct PanelMenuItem<Route: PanelRoute> {
+    public var title: String
+    public var icon: PanelIcon?
+    /// Where choosing the item takes the panel. An item with neither a route nor children is shown disabled.
+    public var route: Route?
+    /// The items of a submenu. Called when the submenu is about to open, so a deep tree is only read as far
+    /// as the user goes.
+    public var children: (@MainActor () -> [PanelMenuItem<Route>])?
+
+    public init(
+        _ title: String,
+        icon: PanelIcon? = nil,
+        route: Route? = nil,
+        children: (@MainActor () -> [PanelMenuItem<Route>])? = nil
+    ) {
+        self.title = title
+        self.icon = icon
+        self.route = route
+        self.children = children
     }
 }
 

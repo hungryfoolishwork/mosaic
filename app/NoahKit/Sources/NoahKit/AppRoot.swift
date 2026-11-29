@@ -40,10 +40,15 @@ public struct AppRoot: View {
             guard let item = SampleLibrary.item(path) else {
                 return PanelDescription(path, icon: .symbol("questionmark.folder"))
             }
-            let ancestors = SampleLibrary.ancestors(of: path).map {
-                PanelCrumb($0.name, icon: $0.icon, route: $0.route)
+            // Each breadcrumb's menu lists what sits beside it, so any level can jump sideways.
+            let ancestors = SampleLibrary.ancestors(of: path).map { ancestor in
+                PanelCrumb(ancestor.name, icon: ancestor.icon, route: ancestor.route) {
+                    SampleLibrary.siblings(of: ancestor).map(SampleLibrary.menuItem)
+                }
             }
-            return PanelDescription(item.name, icon: item.icon, ancestors: ancestors)
+            return PanelDescription(item.name, icon: item.icon, ancestors: ancestors) {
+                SampleLibrary.siblings(of: item).map(SampleLibrary.menuItem)
+            }
         }
     }
 

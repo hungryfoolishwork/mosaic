@@ -6,7 +6,8 @@ struct PanelTopBar<Route: PanelRoute>: View {
     let workspaceLabel: (String) -> PanelLabel
     let tabTitle: (PanelTab<Route>) -> String
 
-    /// The window's close, minimize and zoom buttons, when the bar shares the title bar with them.
+    /// The window's close, minimize and zoom buttons in the bar's coordinates, when the bar shares the title bar
+    /// with them.
     @State private var windowControls: CGRect?
 
     var body: some View {
@@ -16,7 +17,7 @@ struct PanelTopBar<Route: PanelRoute>: View {
         HStack(spacing: 8) {
             if let windowControls {
                 // Keeps the bar's content clear of the window buttons.
-                Color.clear.frame(width: max(0, windowControls.maxX - leadingEdge))
+                Color.clear.frame(width: max(0, windowControls.maxX))
             }
             HStack(spacing: 4) {
                 if configuration.showsSwitcher {
@@ -37,21 +38,10 @@ struct PanelTopBar<Route: PanelRoute>: View {
             }
         }
         .font(.panel)
-        .padding(.horizontal, PanelMetrics.topBarPadding)
         .frame(height: PanelMetrics.topBarHeight)
-        .onWindowControlsChange { windowControls = $0 }
-        .padding(.top, verticalOffset)
-    }
-
-    /// Where the bar's content starts, measured from the window's leading edge.
-    private var leadingEdge: CGFloat { PanelMetrics.gutter + PanelMetrics.topBarPadding }
-
-    /// Moves the bar so its content lines up with the middle of the window buttons. The panels below follow,
-    /// which keeps the gap under the bar the same.
-    private var verticalOffset: CGFloat {
-        guard let windowControls else { return 0 }
-        let center = PanelMetrics.gutter + PanelMetrics.topBarHeight / 2
-        return min(max(windowControls.midY - center, -PanelMetrics.gutter), PanelMetrics.gutter)
+        .onWindowControlsChange(leadingInset: configuration.extendsIntoTitleBar && configuration.alignsWindowControls ? PanelMetrics.topBarPadding : nil) {
+            windowControls = $0
+        }
     }
 }
 

@@ -19,6 +19,10 @@ public struct PanelConfiguration: Sendable {
     /// extends under the title bar, such as one using `.windowStyle(.hiddenTitleBar)`.
     public var extendsIntoTitleBar = true
 
+    /// Moves the window's close, minimize and zoom buttons down onto the top bar's center line and in from its
+    /// leading edge, so they line up with the tabs. When off, the buttons stay where the system puts them.
+    public var alignsWindowControls = true
+
     public var palettePlaceholder = "Search commands"
     public var newTabTitle = "New Tab"
 

@@ -57,6 +57,21 @@ enum SampleLibrary {
         return items.filter { $0.path.hasPrefix(path + "/") && $0.path.split(separator: "/").count == depth }
     }
 
+    /// Everything in the same folder as `item`, including the item itself.
+    static func siblings(of item: Item) -> [Item] {
+        let parent = item.path.split(separator: "/").dropLast().joined(separator: "/")
+        return parent.isEmpty ? items.filter { !$0.path.contains("/") } : children(of: parent)
+    }
+
+    /// A breadcrumb menu entry. Folders get a submenu of their contents.
+    static func menuItem(_ item: Item) -> PanelMenuItem<Route> {
+        var result = PanelMenuItem<Route>(item.name, icon: item.icon, route: item.route)
+        if item.kind != .file {
+            result.children = { children(of: item.path).map { menuItem($0) } }
+        }
+        return result
+    }
+
     /// The folders leading to `path`, outermost first.
     static func ancestors(of path: String) -> [Item] {
         let parts = path.split(separator: "/")
@@ -66,7 +81,7 @@ enum SampleLibrary {
     static func paragraphs(for item: Item) -> [String] {
         [
             "This is sample text standing in for \(item.name). Noah does not load real files yet, so every document shows the same few paragraphs.",
-            "Use it to try the window: split this panel to the right or down, open the folder from the breadcrumb above, then step back and forward through where you have been.",
+            "Use it to try the window: split this panel to the right or down, jump somewhere else from the breadcrumb above, then step back and forward through where you have been.",
             "Each panel keeps its own history. Each tab keeps its own arrangement of panels, and each server keeps its own tabs.",
         ]
     }

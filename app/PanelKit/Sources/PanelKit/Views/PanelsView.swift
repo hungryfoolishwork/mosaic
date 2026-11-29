@@ -47,7 +47,7 @@ public struct PanelsView<Route: PanelRoute, Content: View>: View {
         let configuration = store.configuration
         let sections = sections
 
-        VStack(spacing: PanelMetrics.gutter) {
+        VStack {
             if configuration.showsTopBar {
                 PanelTopBar(store: store, workspaceLabel: workspaceLabel, tabTitle: title)
             }
