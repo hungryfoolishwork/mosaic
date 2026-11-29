@@ -19,6 +19,8 @@ enum PaneMetrics {
     static let paletteRadius: CGFloat = 16
     /// How far the palette sits below the top of the pane area.
     static let paletteOffset: CGFloat = 48
+    /// The least of a long title a pane's title bar shows. With less room than this the title is hidden.
+    static let minimumTitleWidth: CGFloat = 56
     /// The smallest a pane can be dragged along a split's axis.
     static let minimumPaneLength: CGFloat = 120
 }
@@ -77,6 +79,32 @@ extension View {
                 .strokeBorder(Color.dynamic(light: .clear, dark: Color(white: 1, opacity: outline.edgeOpacity)), lineWidth: 1)
                 .allowsHitTesting(false)
         }
+    }
+}
+
+extension View {
+
+    /// Caps the width the view asks for when it is measured at its ideal size, as `ViewThatFits` does. The view
+    /// still takes whatever room it is given.
+    func idealWidth(atMost limit: CGFloat?) -> some View {
+        PaneIdealWidthCap(limit: limit) { self }
+    }
+}
+
+private struct PaneIdealWidthCap: Layout {
+    var limit: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        var size = subview.sizeThatFits(proposal)
+        if let limit, proposal.width == nil {
+            size.width = min(size.width, limit)
+        }
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 

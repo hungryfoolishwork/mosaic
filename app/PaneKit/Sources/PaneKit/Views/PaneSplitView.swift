@@ -286,8 +286,15 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
         case compact
         /// No earlier breadcrumbs.
         case minimal
+        /// No breadcrumb at all. A title cut down to an ellipsis says nothing, so it goes instead.
+        case untitled
         /// No back and forward buttons either.
         case bare
+        /// Only the menu, which takes on the close button.
+        case menuOnly
+
+        var showsNavigation: Bool { self != .bare && self != .menuOnly }
+        var showsBreadcrumb: Bool { self == .regular || self == .compact || self == .minimal }
     }
 
     var body: some View {
@@ -295,7 +302,9 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
             bar(.regular)
             bar(.compact)
             bar(.minimal)
+            bar(.untitled)
             bar(.bare)
+            bar(.menuOnly)
         }
         .font(.pane)
         // Narrower than the barest bar, the trailing end is cut off rather than spilling out of the pane.
@@ -319,7 +328,7 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
 
     private func bar(_ density: Density) -> some View {
         HStack(spacing: 8) {
-            if density != .bare {
+            if density.showsNavigation {
                 HStack(spacing: 4) {
                     PaneGlyphButton(symbol: "chevron.left", help: "Back", isEnabled: pane.history.canGoBack) {
                         store.goBack(pane.id)
@@ -329,9 +338,11 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
                     }
                 }
             }
-            breadcrumb(density)
+            if density.showsBreadcrumb {
+                breadcrumb(density)
+            }
             Spacer(minLength: 0)
-            controls(isCompact: density != .regular)
+            controls(density)
         }
         .padding(.horizontal, 12)
     }
@@ -353,9 +364,9 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
             PaneCrumbButton(
                 title: description.title, icon: description.icon, route: pane.route, menu: description.menu,
                 isCurrent: true, showsTitle: true,
-                // Past the regular bar the title may be cut short, so a bar counts as fitting with only the
-                // start of it showing.
-                titleIdealWidth: density == .regular ? nil : 16
+                // Past the regular bar the title may be cut short, so a bar counts as fitting with part of it
+                // showing.
+                titleFittingWidth: density == .regular ? nil : PaneMetrics.minimumTitleWidth
             ) { route in
                 store.open(route, from: pane.id)
             }
@@ -366,8 +377,11 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
     // MARK: Controls
 
     @ViewBuilder
-    private func controls(isCompact: Bool) -> some View {
+    private func controls(_ density: Density) -> some View {
         let allowsSplits = store.configuration.allowsSplits
+        let isCompact = density != .regular
+        // Without splits there is no menu for the close button to go into, so it stays.
+        let closesFromMenu = density == .menuOnly && allowsSplits
         let isExpanded = tab.expandedPaneID == pane.id
         let expandTitle = isExpanded ? "Restore Panes" : "Expand Pane"
         let canExpand = tab.panes.count > 1
@@ -379,6 +393,10 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
                     Button("Split Pane Down", systemImage: "rectangle.split.1x2") { store.split(.down, pane: pane.id) }
                     Button(expandTitle, systemImage: expandSymbol(isExpanded)) { store.toggleExpanded(pane.id) }
                         .disabled(!canExpand)
+                    if closesFromMenu {
+                        Divider()
+                        Button("Close Pane", systemImage: "xmark") { store.closePane(pane.id) }
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .foregroundStyle(.secondary)
@@ -401,8 +419,10 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
                     store.toggleExpanded(pane.id)
                 }
             }
-            PaneGlyphButton(symbol: "xmark", help: "Close Pane") {
-                store.closePane(pane.id)
+            if !closesFromMenu {
+                PaneGlyphButton(symbol: "xmark", help: "Close Pane") {
+                    store.closePane(pane.id)
+                }
             }
         }
     }
