@@ -35,10 +35,10 @@ public struct AppRoot: View {
     private func describe(_ route: Route) -> PaneDescription<Route> {
         switch route {
         case .settings:
-            return PaneDescription("Settings", icon: .symbol("gear"))
+            return PaneDescription("Settings", icon: icon(route))
         case .folder(let path), .file(let path):
             guard let item = SampleLibrary.item(path) else {
-                return PaneDescription(path, icon: .symbol("questionmark.folder"))
+                return PaneDescription(path, icon: icon(route))
             }
             // Each breadcrumb's menu lists what sits beside it, so any level can jump sideways.
             let ancestors = SampleLibrary.ancestors(of: path).map { ancestor in
@@ -49,6 +49,17 @@ public struct AppRoot: View {
             return PaneDescription(item.name, icon: item.icon, ancestors: ancestors) {
                 SampleLibrary.siblings(of: item).map(SampleLibrary.menuItem)
             }
+        }
+    }
+
+    private func icon(_ route: Route) -> PaneIcon {
+        switch route {
+        case .settings:
+            .symbol("gear")
+        case .folder:
+            .image(.init("Folder/Missing", bundle: .module))
+        case .file:
+            .image(.init("File/Missing", bundle: .module))
         }
     }
 
