@@ -62,8 +62,42 @@ extension View {
     }
 }
 
+/// The window background that shows in the gutters: a solid color, or a blur of what is behind the window.
+struct PaneBackdrop: View {
+    let isFrosted: Bool
+
+    var body: some View {
+        #if os(macOS)
+        if isFrosted {
+            PaneFrostedBackground()
+        } else {
+            Color.paneGutter
+        }
+        #else
+        Color.paneGutter
+        #endif
+    }
+}
+
 #if os(macOS)
 import AppKit
+
+/// Blurs whatever is behind the window. SwiftUI's materials only blur what is inside it.
+///
+/// The system dims the effect while the window is in the background, and replaces it with a solid color when
+/// Reduce Transparency is on.
+private struct PaneFrostedBackground: NSViewRepresentable {
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
 
 /// Makes the window immovable for as long as the pointer is over this view.
 ///

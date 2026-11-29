@@ -18,6 +18,7 @@ public final class AppState {
     private init(panes state: PaneState<Route>, persists: Bool) {
         var configuration = PaneConfiguration()
         configuration.palettePlaceholder = "Search"
+        configuration.frostsBackground = true
         self.panes = PaneStore(state: state, configuration: configuration)
         self.persists = persists
     }

@@ -58,7 +58,7 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .padding(PaneMetrics.gutter)
-        .background(Color.paneGutter)
+        .background { PaneBackdrop(isFrosted: configuration.frostsBackground) }
         .background { PaneShortcuts(commands: shortcutCommands(in: sections), run: store.run) }
         .ignoresSafeArea(.container, edges: configuration.extendsIntoTitleBar && configuration.showsTopBar ? .top : [])
         .focusedSceneValue(store)

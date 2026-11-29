@@ -23,6 +23,11 @@ public struct PaneConfiguration: Sendable {
     /// leading edge, so they line up with the tabs. When off, the buttons stay where the system puts them.
     public var alignsWindowControls = true
 
+    /// Shows what is behind the window, blurred, in the gutters around the panes, for a frosted look. When off,
+    /// the gutters are a solid color. Only macOS has anything behind a window to show; elsewhere the gutters stay
+    /// solid. This expects the view to fill its window.
+    public var frostsBackground = false
+
     public var palettePlaceholder = "Search commands"
     public var newTabTitle = "New Tab"
     /// The title of a pane that isn't showing anything yet.
