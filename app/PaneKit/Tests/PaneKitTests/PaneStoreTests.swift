@@ -622,8 +622,10 @@ import Testing
 
 @Suite struct PaneTabReorderTests {
 
-    func reorder(start: Int, current: Int? = nil, translation: CGFloat) -> PaneTabReorder {
-        PaneTabReorder(start: start, current: current ?? start, count: 4, pitch: 100, translation: translation)
+    func reorder(start: Int, current: Int? = nil, span: CGFloat = 100, translation: CGFloat) -> PaneTabReorder {
+        PaneTabReorder(
+            start: start, current: current ?? start, count: 4, pitch: 100, span: span, translation: translation
+        )
     }
 
     @Test func aTabLandsInTheSlotItIsMostlyOver() {
@@ -657,9 +659,67 @@ import Testing
         #expect((0..<4).map(settled.offset) == [0, 0, -10, 0])
     }
 
+    @Test func aWiderTabMovesTheOthersByItsOwnWidth() {
+        // The dragged tab is 140 wide among tabs of 100. It passes them 100 at a time, and each steps aside 140.
+        let wide = reorder(start: 0, span: 140, translation: 160)
+        #expect(wide.target == 2)
+        #expect((0..<4).map(wide.offset) == [160, -140, -140, 0])
+    }
+
     @Test func withoutAWidthNothingMoves() {
-        let unmeasured = PaneTabReorder(start: 1, current: 1, count: 3, pitch: 0, translation: 50)
+        let unmeasured = PaneTabReorder(start: 1, current: 1, count: 3, pitch: 0, span: 0, translation: 50)
         #expect(unmeasured.target == 1)
         #expect((0..<3).map(unmeasured.offset) == [0, 0, 0])
+    }
+}
+
+@Suite struct PaneTabLayoutTests {
+
+    @Test func tabsAreFullWidthWhileThereIsRoom() {
+        let layout = PaneTabLayout(count: 3, available: 500)
+        #expect(!layout.isCrowded)
+        #expect(layout.width == 140)
+        #expect(layout.selectedWidth == 140)
+        #expect(!layout.isCompact)
+        #expect(!layout.scrolls)
+        #expect(layout.contentWidth == PaneTabLayout.fullWidth(count: 3))
+    }
+
+    @Test func theSelectedTabStaysWideAndTheOthersShareTheRest() {
+        // 140 for the selected tab and 4 for separators leaves 456 between four tabs.
+        let layout = PaneTabLayout(count: 5, available: 600)
+        #expect(layout.isCrowded)
+        #expect(layout.selectedWidth == 140)
+        #expect(layout.width == 114)
+        #expect(!layout.isCompact, "There is still room for a close button")
+        #expect(layout.contentWidth == 600)
+        #expect(!layout.scrolls)
+    }
+
+    @Test func squeezedTabsGoCompact() {
+        let layout = PaneTabLayout(count: 7, available: 600)
+        let share: CGFloat = (600 - 140 - 6) / 6
+        #expect(layout.width == share)
+        #expect(layout.isCompact)
+        #expect(!layout.scrolls)
+    }
+
+    @Test func theRowScrollsOnceTabsReachTheirMinimum() {
+        let layout = PaneTabLayout(count: 12, available: 600)
+        #expect(layout.width == 72)
+        #expect(layout.selectedWidth == 140)
+        let row: CGFloat = 140 + 11 * 72 + 11
+        #expect(layout.contentWidth == row)
+        #expect(layout.scrolls)
+    }
+
+    @Test func aBarNarrowerThanATabShrinksTheSelectedTab() {
+        let layout = PaneTabLayout(count: 3, available: 100)
+        #expect(layout.selectedWidth == 100)
+        #expect(layout.width == 72)
+        #expect(layout.scrolls)
+
+        #expect(PaneTabLayout(count: 1, available: 30).selectedWidth == 72)
+        #expect(PaneTabLayout(count: 0, available: 300).contentWidth == 0)
     }
 }

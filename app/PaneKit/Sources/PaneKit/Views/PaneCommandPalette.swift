@@ -78,7 +78,7 @@ struct PaneCommandPalette: View {
                     .fill(Color.paneSurface)
                     .shadow(color: .black.opacity(isInline ? 0 : 0.2), radius: 16, y: 16)
                 Color.clear
-                    .paneSurface(shape, outline: .raised)
+                    .paneSurface(shape, outline: .none)
             }
         }
         .frame(maxWidth: PaneMetrics.paletteWidth)

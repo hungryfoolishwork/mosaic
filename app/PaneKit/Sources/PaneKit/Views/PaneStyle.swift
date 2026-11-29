@@ -10,7 +10,12 @@ enum PaneMetrics {
     static let titleBarHeight: CGFloat = 36
     static let fontSize: CGFloat = 11
     static let iconSize: CGFloat = 16
+    /// A tab's width when the tab bar has room, and the selected tab's width when it doesn't.
     static let tabWidth: CGFloat = 140
+    /// Below this width a tab has no room for a close button beside a readable title.
+    static let compactTabWidth: CGFloat = 96
+    /// The narrowest a tab gets. With less room than this for each, the tab bar scrolls.
+    static let minimumTabWidth: CGFloat = 72
     static let tabHeight: CGFloat = 25
     static let paletteWidth: CGFloat = 320
     /// The palette grows with its list up to this height, then the list scrolls.
@@ -112,24 +117,24 @@ private struct PaneIdealWidthCap: Layout {
 enum PaneOutline {
     /// A pane that doesn't have focus.
     case faint
-    /// The selected tab and the palette.
-    case raised
-    /// The focused pane.
+    /// A pane with focus.
     case focused
+    /// A pane or tab with no outline.
+    case none
 
     var shadowOpacity: Double {
         switch self {
         case .faint: 0.3
-        case .raised: 0.8
         case .focused: 1
+        case .none: 0
         }
     }
 
     var edgeOpacity: Double {
         switch self {
         case .faint: 0.06
-        case .raised: 0.16
         case .focused: 0.2
+        case .none: 0
         }
     }
 }
