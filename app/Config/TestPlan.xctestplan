@@ -15,16 +15,16 @@
   "testTargets" : [
     {
       "target" : {
-        "containerPath" : "container:ProjectKit",
-        "identifier" : "ProjectKitTests",
-        "name" : "ProjectKitTests"
+        "containerPath" : "container:NoahKit",
+        "identifier" : "NoahKitTests",
+        "name" : "NoahKitTests"
       }
     },
     {
       "target" : {
-        "containerPath" : "container:ProjectCore",
-        "identifier" : "ProjectCoreTests",
-        "name" : "ProjectCoreTests"
+        "containerPath" : "container:NoahCore",
+        "identifier" : "NoahCoreTests",
+        "name" : "NoahCoreTests"
       }
     }
   ],
