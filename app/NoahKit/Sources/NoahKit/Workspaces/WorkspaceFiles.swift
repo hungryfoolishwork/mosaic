@@ -1,0 +1,130 @@
+import Foundation
+import Observation
+
+/// An open workspace's folder: where it is, what is in it, and what has changed since it was read.
+///
+/// Reading is read-only. Views that show a folder or file read `revision(of:)` so they load again when that
+/// folder changes on disk.
+@MainActor
+@Observable
+public final class WorkspaceFiles: Identifiable {
+    public nonisolated let id: String
+    public private(set) var folder: WorkspaceFolder
+    /// The folder's location, or nil when it can't be found.
+    public private(set) var root: URL?
+    /// What is directly inside the folder, for the command palette to offer.
+    public private(set) var topLevel: [FileEntry] = []
+
+    private var revisions: [String: Int] = [:]
+    private var epoch = 0
+
+    @ObservationIgnored private var isAccessing = false
+    #if os(macOS)
+    @ObservationIgnored private var watcher: FolderWatcher?
+    #endif
+
+    public var name: String { folder.name }
+
+    public init(folder: WorkspaceFolder) {
+        self.id = folder.id
+        self.folder = folder
+        locate()
+    }
+
+    /// Stops watching the folder and gives up access to it. Call when the workspace closes.
+    public func close() {
+        #if os(macOS)
+        watcher = nil
+        #endif
+        if isAccessing, let root {
+            root.stopAccessingSecurityScopedResource()
+            isAccessing = false
+        }
+    }
+
+    // MARK: Reading
+
+    public func url(for path: String) -> URL? {
+        root.flatMap { WorkspacePath.url(for: path, in: $0) }
+    }
+
+    public func exists(_ path: String) -> Bool {
+        guard let url = url(for: path) else { return false }
+        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+    }
+
+    /// What is directly inside a folder, or nil when the folder can't be read. This reads the disk on the
+    /// calling thread, which suits a menu that is about to open. Views use `loadEntries(in:)`.
+    public func entries(in path: String) -> [FileEntry]? {
+        root.flatMap { try? FileEntry.list(in: path, root: $0) }
+    }
+
+    /// `entries(in:)`, read off the main thread.
+    public func loadEntries(in path: String) async -> [FileEntry]? {
+        guard let root else { return nil }
+        return await Self.list(path, root: root)
+    }
+
+    public func loadContents(of path: String) async -> FileContents {
+        guard let url = url(for: path) else { return .missing }
+        return await Self.read(url)
+    }
+
+    @concurrent
+    private static func list(_ path: String, root: URL) async -> [FileEntry]? {
+        try? FileEntry.list(in: path, root: root)
+    }
+
+    @concurrent
+    private static func read(_ url: URL) async -> FileContents {
+        FileContents.read(url)
+    }
+
+    // MARK: Changes
+
+    /// A number that goes up each time something directly inside a folder changes on disk.
+    public func revision(of path: String) -> Int {
+        epoch + revisions[path, default: 0]
+    }
+
+    /// Records changes found on disk. `rescan` means anything may have changed, the folder's location included.
+    func noteChanges(in folders: Set<String>, rescan: Bool) {
+        for path in folders {
+            revisions[path, default: 0] += 1
+        }
+        if rescan {
+            epoch += 1
+            locate()
+        } else if folders.contains(WorkspacePath.root) {
+            loadTopLevel()
+        }
+    }
+
+    /// Finds the folder, opens access to it and starts watching it.
+    private func locate() {
+        let previous = root
+        var folder = folder
+        let found = folder.resolve()
+        if folder != self.folder { self.folder = folder }
+
+        if found != previous {
+            close()
+            root = found
+            isAccessing = found?.startAccessingSecurityScopedResource() ?? false
+            #if os(macOS)
+            if let found {
+                watcher = FolderWatcher(url: found) { [weak self] folders, rescan in
+                    Task { @MainActor in self?.noteChanges(in: folders, rescan: rescan) }
+                }
+            }
+            #endif
+        }
+        loadTopLevel()
+    }
+
+    private func loadTopLevel() {
+        Task {
+            topLevel = await loadEntries(in: WorkspacePath.root) ?? []
+        }
+    }
+}

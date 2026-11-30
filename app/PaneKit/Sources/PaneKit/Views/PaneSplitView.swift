@@ -312,8 +312,8 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
         .frame(height: PaneMetrics.titleBarHeight)
         .clipped()
         .contentShape(Rectangle())
-        // Simultaneous, so a drag can start on the breadcrumb or a button as well as on the bare bar. In a
-        // narrow pane there is little else to grab.
+        // Simultaneous, so a drag can start on a button as well as on the bare bar. In a narrow pane there is
+        // little else to grab. A breadcrumb with a menu takes the press for itself, so a drag can't start there.
         .simultaneousGesture(moveGesture, isEnabled: canMove)
     }
 

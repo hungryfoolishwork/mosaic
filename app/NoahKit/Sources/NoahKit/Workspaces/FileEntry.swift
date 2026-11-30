@@ -1,0 +1,121 @@
+import Foundation
+
+/// Paths inside a workspace. They are relative to the workspace's folder and separated by "/", and the folder
+/// itself is the empty path.
+public enum WorkspacePath {
+
+    public static let root = ""
+
+    public static func name(of path: String) -> String {
+        path.split(separator: "/").last.map(String.init) ?? ""
+    }
+
+    /// The folder holding `path`, or nil for the workspace's own folder.
+    public static func parent(of path: String) -> String? {
+        let parts = path.split(separator: "/")
+        guard !parts.isEmpty else { return nil }
+        return parts.dropLast().joined(separator: "/")
+    }
+
+    /// The folders leading to `path`, outermost first. The workspace's folder and `path` itself are left out.
+    public static func ancestors(of path: String) -> [String] {
+        let parts = path.split(separator: "/")
+        return (1..<max(parts.count, 1)).map { parts.prefix($0).joined(separator: "/") }
+    }
+
+    public static func join(_ folder: String, _ name: String) -> String {
+        folder.isEmpty ? name : "\(folder)/\(name)"
+    }
+
+    /// Where `path` is on disk, or nil for a path that would leave the workspace's folder.
+    public static func url(for path: String, in root: URL) -> URL? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard !path.hasPrefix("/"), !parts.contains(".."), !parts.contains(".") else { return nil }
+        return path.isEmpty ? root : root.appending(path: path)
+    }
+}
+
+/// A file or folder in a workspace.
+public struct FileEntry: Identifiable, Hashable, Sendable {
+
+    public enum Kind: Sendable {
+        case folder
+        case file
+        /// A folder the system presents as one file, such as an app.
+        case package
+    }
+
+    public let path: String
+    public let kind: Kind
+
+    public var id: String { path }
+    public var name: String { WorkspacePath.name(of: path) }
+
+    public var route: Route {
+        kind == .folder ? .folder(path) : .file(path)
+    }
+
+    /// What is directly inside a folder: folders first, then files, each in the order Finder would list them.
+    /// Hidden files are left out. Throws when the folder can't be read.
+    public static func list(in path: String, root: URL) throws -> [FileEntry] {
+        guard let url = WorkspacePath.url(for: path, in: root) else {
+            throw CocoaError(.fileReadInvalidFileName)
+        }
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]
+        let urls = try FileManager.default.contentsOfDirectory(
+            at: url, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]
+        )
+        let entries = urls.map { url in
+            let values = try? url.resourceValues(forKeys: keys)
+            var isFolder = values?.isDirectory == true
+            if values?.isSymbolicLink == true {
+                // A link to a folder is browsed like one.
+                var isDirectory: ObjCBool = false
+                FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
+                isFolder = isDirectory.boolValue
+            }
+            let kind: Kind = values?.isPackage == true ? .package : isFolder ? .folder : .file
+            return FileEntry(path: WorkspacePath.join(path, url.lastPathComponent), kind: kind)
+        }
+        return entries.sorted { a, b in
+            if (a.kind == .folder) != (b.kind == .folder) { return a.kind == .folder }
+            return a.name.localizedStandardCompare(b.name) == .orderedAscending
+        }
+    }
+}
+
+/// What a file holds, as far as it can be shown.
+public enum FileContents: Hashable, Sendable {
+    /// The file's text. When the file is longer than the limit, only the start of it.
+    case text(String, isTruncated: Bool)
+    /// Not text, so there is nothing to show yet.
+    case unsupported
+    case missing
+
+    /// The most of a file that is read, in bytes.
+    public static let limit = 1 << 20
+
+    public static func read(_ url: URL, limit: Int = FileContents.limit) -> FileContents {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory) else {
+            return .missing
+        }
+        guard !isDirectory.boolValue else { return .unsupported }
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return .missing }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: limit + 1) else { return .missing }
+
+        let isTruncated = data.count > limit
+        let bytes = data.prefix(limit)
+        if bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF]) {
+            return String(data: bytes, encoding: .utf16).map { .text($0, isTruncated: isTruncated) } ?? .unsupported
+        }
+        // Text has no zero bytes. Anything that does is some other kind of file.
+        guard !bytes.prefix(8192).contains(0) else { return .unsupported }
+        // Cutting a file short can split a character, so a truncated file is decoded leniently.
+        if !isTruncated, let text = String(data: bytes, encoding: .utf8) {
+            return .text(text, isTruncated: false)
+        }
+        return .text(String(decoding: bytes, as: UTF8.self), isTruncated: isTruncated)
+    }
+}

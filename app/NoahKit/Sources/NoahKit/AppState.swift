@@ -8,51 +8,160 @@ public final class AppState {
 
     public var router = Router()
 
-    /// The window's servers, tabs and panes.
+    /// The window's workspaces, tabs and panes.
     public let panes: PaneStore<Route>
 
+    /// The folders behind the open workspaces, by workspace ID.
+    public private(set) var workspaces: [String: WorkspaceFiles] = [:]
+
+    /// The folders of workspaces that were closed, most recent first.
+    public private(set) var recentWorkspaces: [WorkspaceFolder] = []
+
+    /// Whether the picker for a new workspace's folder is showing.
+    public var isChoosingWorkspace = false
+
+    /// What was open when the app last quit.
     public convenience init() {
-        self.init(panes: Self.restoredPanes() ?? PaneState(workspaces: SampleLibrary.servers.map { Workspace(id: $0) }), persists: true)
+        self.init(restoringFrom: .standard)
     }
 
-    private init(panes state: PaneState<Route>, persists: Bool) {
+    /// What was last saved to `defaults`, which changes are then saved back to.
+    convenience init(restoringFrom defaults: UserDefaults) {
+        func restored<Value: Decodable>(_ type: Value.Type, forKey key: String) -> Value? {
+            defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(type, from: $0) }
+        }
+        self.init(
+            panes: restored(PaneState<Route>.self, forKey: Self.panesKey) ?? PaneState(),
+            folders: restored([WorkspaceFolder].self, forKey: Self.foldersKey) ?? [],
+            recents: restored([WorkspaceFolder].self, forKey: Self.recentsKey) ?? [],
+            defaults: defaults
+        )
+    }
+
+    /// - Parameters:
+    ///   - state: A saved layout. Workspaces in it that have no folder are dropped.
+    ///   - folders: The folders of the workspaces to open.
+    ///   - defaults: Where changes are saved for the next launch. Nil saves nothing.
+    init(
+        panes state: PaneState<Route> = PaneState(), folders: [WorkspaceFolder] = [],
+        recents: [WorkspaceFolder] = [], defaults: UserDefaults?
+    ) {
         var configuration = PaneConfiguration()
         configuration.palettePlaceholder = "Search"
         configuration.frostsBackground = true
+        // Workspaces are folders the user opens, so there is none to fall back on.
+        configuration.defaultWorkspaceID = nil
+
+        var state = state
+        state.workspaces.removeAll { workspace in !folders.contains { $0.id == workspace.id } }
+        for folder in folders where !state.workspaces.contains(where: { $0.id == folder.id }) {
+            state.workspaces.append(Workspace(id: folder.id))
+        }
+        if !state.workspaces.contains(where: { $0.id == state.selectedWorkspaceID }) {
+            state.selectedWorkspaceID = state.workspaces.first?.id
+        }
+
         self.panes = PaneStore(state: state, configuration: configuration)
-        self.persists = persists
+        self.defaults = defaults
+        self.recentWorkspaces = recents
+        for folder in folders {
+            workspaces[folder.id] = WorkspaceFiles(folder: folder)
+        }
+        // Finding a folder again can update where it is recorded.
+        saveWorkspaces()
+    }
+
+    // MARK: Workspaces
+
+    /// The folder behind the workspace that is showing.
+    public var workspace: WorkspaceFiles? {
+        panes.state.selectedWorkspaceID.flatMap { workspaces[$0] }
+    }
+
+    /// Opens a folder as a workspace and shows what is in it. A folder that is already open is switched to.
+    public func openWorkspace(at url: URL) {
+        let url = url.standardizedFileURL
+        if let open = workspaces.values.first(where: { $0.folder.url == url }) {
+            panes.selectWorkspace(open.id)
+            return
+        }
+        // A folder from the picker in a sandboxed build can only be bookmarked while access to it is open.
+        let isAccessing = url.startAccessingSecurityScopedResource()
+        defer { if isAccessing { url.stopAccessingSecurityScopedResource() } }
+        add(WorkspaceFolder(url: url))
+    }
+
+    /// Opens a recently closed workspace again.
+    public func reopenWorkspace(_ folder: WorkspaceFolder) {
+        if let open = workspaces.values.first(where: { $0.folder.url == folder.url }) {
+            recentWorkspaces.removeAll { $0.id == folder.id }
+            panes.selectWorkspace(open.id)
+            saveWorkspaces()
+            return
+        }
+        add(folder)
+    }
+
+    /// Closes a workspace and its tabs. Nothing on disk changes. Without an ID, closes the one that is showing.
+    public func closeWorkspace(_ id: String? = nil) {
+        guard let id = id ?? panes.state.selectedWorkspaceID, let files = workspaces.removeValue(forKey: id) else { return }
+        files.close()
+        panes.removeWorkspace(id)
+        recentWorkspaces.removeAll { $0.url == files.folder.url }
+        recentWorkspaces.insert(files.folder, at: 0)
+        recentWorkspaces = Array(recentWorkspaces.prefix(Self.recentsLimit))
+        saveWorkspaces()
+    }
+
+    private func add(_ folder: WorkspaceFolder) {
+        recentWorkspaces.removeAll { $0.id == folder.id || $0.url == folder.url }
+        workspaces[folder.id] = WorkspaceFiles(folder: folder)
+        panes.addWorkspace(folder.id)
+        panes.open(.folder(WorkspacePath.root))
+        saveWorkspaces()
     }
 
     // MARK: Persistence
 
     /// Saves the pane layout shortly after it stops changing, so the window comes back as it was left.
     public func savePanes() {
-        guard persists else { return }
-        let state = panes.state
-        saveDebouncer.run {
-            guard let data = try? JSONEncoder().encode(state) else { return }
-            UserDefaults.standard.set(data, forKey: Self.panesKey)
+        guard defaults != nil else { return }
+        saveDebouncer.run { [weak self] in
+            self?.savePanesNow()
         }
     }
 
-    private static func restoredPanes() -> PaneState<Route>? {
-        guard let data = UserDefaults.standard.data(forKey: panesKey),
-              let state = try? JSONDecoder().decode(PaneState<Route>.self, from: data),
-              !state.workspaces.isEmpty
-        else { return nil }
-        return state
+    func savePanesNow() {
+        save(panes.state, forKey: Self.panesKey)
+    }
+
+    private func saveWorkspaces() {
+        // Listed in the pane store's order, which is the order they were opened in.
+        let folders = panes.workspaces.compactMap { workspaces[$0.id]?.folder }
+        save(folders, forKey: Self.foldersKey)
+        save(recentWorkspaces, forKey: Self.recentsKey)
+    }
+
+    private func save(_ value: some Encodable, forKey key: String) {
+        guard let defaults, let data = try? JSONEncoder().encode(value) else { return }
+        defaults.set(data, forKey: key)
     }
 
     private static let panesKey = "panes.state"
-    private let persists: Bool
+    private static let foldersKey = "workspaces.open"
+    private static let recentsKey = "workspaces.recent"
+    private static let recentsLimit = 8
+    private let defaults: UserDefaults?
     private let saveDebouncer = Debouncer(delay: .milliseconds(500))
 }
 
 extension AppState {
 
-    /// A window arranged like the design mocks: three tabs, the first split three ways. Nothing is saved.
+    /// A window arranged like the design mocks: three tabs, the first split three ways, over a folder of
+    /// sample files. Nothing is saved.
     public static var preview: AppState {
-        let state = AppState(panes: PaneState(workspaces: SampleLibrary.servers.map { Workspace(id: $0) }), persists: false)
+        let state = AppState(defaults: nil)
+        state.openWorkspace(at: SampleWorkspace.make())
         let folder = "Books/World Brain"
         state.panes.open(.file("\(folder)/Forward.md"))
         state.panes.open(.folder(folder))

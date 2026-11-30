@@ -33,8 +33,10 @@ public struct PaneConfiguration: Sendable {
     /// The title of a pane that isn't showing anything yet.
     public var newPaneTitle = "New Pane"
 
-    /// The workspace created on demand when something is opened before any workspace exists.
-    public var defaultWorkspaceID = "default"
+    /// The workspace created on demand when something is opened before any workspace exists. Set it to nil when
+    /// workspaces only come from your app, such as folders the user chooses. Nothing can be opened then until
+    /// a workspace has been added, and the window shows the command palette in the meantime.
+    public var defaultWorkspaceID: String? = "default"
 
     public var keymap = PaneKeymap()
 

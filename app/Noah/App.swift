@@ -24,7 +24,7 @@ struct MainApp: App {
                 }
                 .keyboardShortcut(",", modifiers: [.command])
             }
-            AppCommands()
+            AppCommands(state)
         }
 
         Window("Settings", id: "settings") {

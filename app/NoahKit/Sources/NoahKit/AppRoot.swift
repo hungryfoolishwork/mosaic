@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import PaneKit
 
 public struct AppRoot: View {
@@ -7,110 +8,194 @@ public struct AppRoot: View {
     public init() {}
 
     public var body: some View {
-        PanesView(state.panes, workspaceLabel: serverLabel, commands: commands, describe: describe) { context in
+        @Bindable var state = state
+
+        PanesView(
+            state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu, commands: commands,
+            describe: describe
+        ) { context in
             switch context.route {
             case .settings:
                 SettingsMain()
-            case .folder(let path), .file(let path):
-                if let item = SampleLibrary.item(path) {
-                    if item.kind == .file {
-                        SampleFileView(item: item)
-                    } else {
-                        SampleFolderView(item: item, context: context)
-                    }
-                } else {
-                    ContentUnavailableView("Not Found", systemImage: "questionmark.folder", description: Text(path))
+            case .folder(let path):
+                if let files = state.workspace {
+                    // A pane that goes somewhere else starts over, at the top.
+                    FolderView(files: files, path: path, context: context)
+                        .id(path)
+                }
+            case .file(let path):
+                if let files = state.workspace {
+                    FileView(files: files, path: path)
+                        .id(path)
                 }
             }
         }
         .onChange(of: state.panes.state) {
             state.savePanes()
         }
+        .fileImporter(isPresented: $state.isChoosingWorkspace, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result {
+                state.openWorkspace(at: url)
+            }
+        }
+        .fileDialogMessage("Choose a folder to open as a workspace.")
+        .fileDialogConfirmationLabel("Open")
     }
 
-    private func serverLabel(_ id: String) -> PaneLabel {
-        PaneLabel(id, icon: .image(Image("Device/Desktop", bundle: .module)))
+    // MARK: Describing routes
+
+    private func workspaceLabel(_ id: String) -> PaneLabel {
+        PaneLabel(state.workspaces[id]?.name ?? id, icon: FileEntry.workspaceIcon)
     }
 
     private func describe(_ route: Route) -> PaneDescription<Route> {
         switch route {
         case .settings:
-            return PaneDescription("Settings", icon: icon(route))
+            return PaneDescription("Settings", icon: .symbol("gear"))
         case .folder(let path), .file(let path):
-            guard let item = SampleLibrary.item(path) else {
-                return PaneDescription(path, icon: icon(route))
+            let isFolder = if case .folder = route { true } else { false }
+            let name = WorkspacePath.name(of: path)
+            let missingIcon = isFolder ? FileEntry.missingFolderIcon : FileEntry.missingFileIcon
+            guard let files = state.workspace else {
+                return PaneDescription(name, icon: missingIcon)
+            }
+
+            let foundIcon = isFolder ? FileEntry.folderIcon : FileEntry.fileIcon(for: name)
+            let icon = files.exists(path) ? foundIcon : missingIcon
+            // The workspace's own folder goes by the workspace's name, and has nothing beside it to list.
+            guard !path.isEmpty else {
+                return PaneDescription(files.name, icon: icon)
             }
             // Each breadcrumb's menu lists what sits beside it, so any level can jump sideways.
-            let ancestors = SampleLibrary.ancestors(of: path).map { ancestor in
-                PaneCrumb(ancestor.name, icon: ancestor.icon, route: ancestor.route) {
-                    SampleLibrary.siblings(of: ancestor).map(SampleLibrary.menuItem)
+            let ancestors = WorkspacePath.ancestors(of: path).map { ancestor in
+                PaneCrumb(WorkspacePath.name(of: ancestor), icon: FileEntry.folderIcon, route: Route.folder(ancestor)) {
+                    menuItems(beside: ancestor, in: files)
                 }
             }
-            return PaneDescription(item.name, icon: item.icon, ancestors: ancestors) {
-                SampleLibrary.siblings(of: item).map(SampleLibrary.menuItem)
+            return PaneDescription(name, icon: icon, ancestors: ancestors) {
+                menuItems(beside: path, in: files)
             }
         }
     }
 
-    private func icon(_ route: Route) -> PaneIcon {
-        switch route {
-        case .settings:
-            .symbol("gear")
-        case .folder:
-            .image(.init("Folder/Missing", bundle: .module))
-        case .file:
-            .image(.init("File/Missing", bundle: .module))
+    /// Everything in the same folder as `path`, itself included. Read from disk as the menu opens.
+    private func menuItems(beside path: String, in files: WorkspaceFiles) -> [PaneMenuItem<Route>] {
+        menuItems(in: WorkspacePath.parent(of: path) ?? WorkspacePath.root, of: files)
+    }
+
+    /// A folder's contents as menu items. Folders get a submenu, read when it opens.
+    private func menuItems(in folder: String, of files: WorkspaceFiles) -> [PaneMenuItem<Route>] {
+        (files.entries(in: folder) ?? []).map { entry in
+            var item = PaneMenuItem<Route>(entry.name, icon: entry.icon, route: entry.route)
+            if entry.kind == .folder {
+                item.children = { menuItems(in: entry.path, of: files) }
+            }
+            return item
         }
     }
 
-    /// Noah's own sections in the command palette, after the built-in commands. All of them are suggested, so
-    /// a new tab starts with ways to make something or get back to something.
+    // MARK: Commands
+
+    /// Noah's own sections in the command palette, after the built-in commands. An empty tab or pane suggests
+    /// what is at the top of the workspace. With no workspace open, it suggests opening one.
     private func commands() -> [PaneCommandSection] {
-        let create = [
-            PaneCommand(
-                id: "file.new", title: "New File", icon: .image(Image("File/File New", bundle: .module)),
-                shortcut: KeyboardShortcut("n", modifiers: .command), isSuggested: true
-            ) {
-                state.panes.open(SampleLibrary.create(.file).route)
-            },
-            PaneCommand(
-                id: "folder.new", title: "New Folder", icon: .image(Image("Folder/Folder New", bundle: .module)),
-                shortcut: KeyboardShortcut("n", modifiers: [.command, .shift]), isSuggested: true
-            ) {
-                state.panes.open(SampleLibrary.create(.folder).route)
-            },
-            PaneCommand(
-                id: "folder.open", title: "Open Folder", icon: .image(Image("Folder/Folder", bundle: .module)),
-                shortcut: KeyboardShortcut("o", modifiers: .command), isSuggested: true
-            ) {
-                // The folder is chosen in the palette, by typing part of its name.
-                let folders = SampleLibrary.folders.map { folder in
-                    PaneCommand(id: "folder.open.\(folder.path)", title: folder.name, icon: folder.icon) {
-                        state.panes.open(folder.route)
-                    }
+        let files = state.workspace
+        var general = [openWorkspaceCommand]
+        if files != nil {
+            let enclosing = state.panes.focusedPane?.route.flatMap(enclosingFolder)
+            general.append(PaneCommand(
+                id: "folder.enclosing", title: "Go to Enclosing Folder", icon: FileEntry.folderIcon,
+                shortcut: KeyboardShortcut(.upArrow, modifiers: .command), isEnabled: enclosing != nil,
+                action: { if let enclosing { state.panes.open(enclosing) } }
+            ))
+            general.append(closeWorkspaceCommand)
+        }
+
+        var sections = [PaneCommandSection(commands: general)]
+        if let files, !files.topLevel.isEmpty {
+            let entries = files.topLevel.prefix(Self.suggestionLimit).map { entry in
+                PaneCommand(id: "open.\(entry.path)", title: entry.name, icon: entry.icon, isSuggested: true) {
+                    state.panes.open(entry.route)
                 }
-                return PaneCommandPrompt(placeholder: "Folder name", sections: [PaneCommandSection(commands: folders)])
-            },
-        ]
-        let recents = SampleLibrary.recents.enumerated().map { index, item in
+            }
+            sections.append(PaneCommandSection(files.name, commands: entries))
+        }
+        if !state.recentWorkspaces.isEmpty {
+            sections.append(PaneCommandSection("Recent Workspaces", commands: recentWorkspaceCommands))
+        }
+        return sections
+    }
+
+    /// The switcher's menu, below the open workspaces.
+    private func workspaceMenu() -> [PaneCommandSection] {
+        let general = [openWorkspaceCommand] + (state.workspace == nil ? [] : [closeWorkspaceCommand])
+        var sections = [PaneCommandSection(commands: general)]
+        if !state.recentWorkspaces.isEmpty {
+            sections.append(PaneCommandSection("Recent", commands: recentWorkspaceCommands))
+        }
+        return sections
+    }
+
+    private var openWorkspaceCommand: PaneCommand {
+        PaneCommand(
+            id: "workspace.open", title: "Open Workspace…", icon: FileEntry.workspaceIcon,
+            shortcut: KeyboardShortcut("o", modifiers: .command), keywords: ["folder"], isSuggested: true
+        ) {
+            state.isChoosingWorkspace = true
+        }
+    }
+
+    private var closeWorkspaceCommand: PaneCommand {
+        PaneCommand(id: "workspace.close", title: "Close Workspace", icon: FileEntry.workspaceIcon) {
+            state.closeWorkspace()
+        }
+    }
+
+    private var recentWorkspaceCommands: [PaneCommand] {
+        state.recentWorkspaces.map { folder in
             PaneCommand(
-                id: "recent.\(item.path)", title: item.name, icon: item.icon,
-                shortcut: KeyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command),
-                isSuggested: true
+                id: "workspace.recent.\(folder.id)", title: folder.name, icon: FileEntry.workspaceIcon,
+                keywords: ["open", "workspace"], isSuggested: state.workspace == nil
             ) {
-                state.panes.open(item.route)
+                state.reopenWorkspace(folder)
             }
         }
-        return [PaneCommandSection(commands: create), PaneCommandSection("Recents", commands: recents)]
     }
+
+    /// The folder holding what a route shows, or nil at the top of the workspace.
+    private func enclosingFolder(of route: Route) -> Route? {
+        switch route {
+        case .settings: nil
+        case .folder(let path), .file(let path): WorkspacePath.parent(of: path).map { .folder($0) }
+        }
+    }
+
+    /// The most top-level items the palette lists. A folder with more is browsed instead.
+    private static let suggestionLimit = 100
 }
 
 /// Noah's menu bar commands for the main window.
 public struct AppCommands: Commands {
+    private let state: AppState
 
-    public init() {}
+    public init(_ state: AppState) {
+        self.state = state
+    }
 
     public var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("Open Workspace…") { state.isChoosingWorkspace = true }
+                .keyboardShortcut("o", modifiers: .command)
+            Button("Close Workspace") { state.closeWorkspace() }
+                .disabled(state.workspace == nil)
+            if !state.recentWorkspaces.isEmpty {
+                Menu("Open Recent") {
+                    ForEach(state.recentWorkspaces) { folder in
+                        Button(folder.name) { state.reopenWorkspace(folder) }
+                    }
+                }
+            }
+        }
         PaneCommands<Route>()
     }
 }

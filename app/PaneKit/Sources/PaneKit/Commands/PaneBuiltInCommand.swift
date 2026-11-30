@@ -168,7 +168,7 @@ extension PaneStore {
 
         case .newTab:
             guard configuration.showsTabs else { return nil }
-            return make("New Tab") { self.newTab() }
+            return make("New Tab", enabled: hasWorkspace) { self.newTab() }
         case .closeTab:
             guard configuration.showsTabs else { return nil }
             return make("Close Tab", enabled: tab != nil) { self.closeTab() }

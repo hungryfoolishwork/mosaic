@@ -18,6 +18,7 @@ import SwiftUI
 public struct PanesView<Route: PaneRoute, Content: View>: View {
     private let store: PaneStore<Route>
     private let workspaceLabel: (String) -> PaneLabel
+    private let workspaceMenu: () -> [PaneCommandSection]
     private let describe: (Route) -> PaneDescription<Route>
     private let commands: () -> [PaneCommandSection]
     private let content: (PaneContext<Route>) -> Content
@@ -25,6 +26,8 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
     /// - Parameters:
     ///   - store: The state to show and act on.
     ///   - workspaceLabel: The title and icon for a workspace ID. Defaults to showing the ID.
+    ///   - workspaceMenu: Commands listed in the switcher's menu below the workspaces, such as ones that open
+    ///     or close a workspace.
     ///   - commands: Your sections for the command palette, listed after the built-in shortcuts. Commands with
     ///     a shortcut respond to it whenever the window is active.
     ///   - describe: The title, icon and breadcrumb for a route.
@@ -32,12 +35,14 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
     public init(
         _ store: PaneStore<Route>,
         workspaceLabel: @escaping (String) -> PaneLabel = { PaneLabel($0) },
+        workspaceMenu: @escaping () -> [PaneCommandSection] = { [] },
         commands: @escaping () -> [PaneCommandSection] = { [] },
         describe: @escaping (Route) -> PaneDescription<Route>,
         @ViewBuilder content: @escaping (PaneContext<Route>) -> Content
     ) {
         self.store = store
         self.workspaceLabel = workspaceLabel
+        self.workspaceMenu = workspaceMenu
         self.describe = describe
         self.commands = commands
         self.content = content
@@ -49,7 +54,7 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
 
         VStack {
             if configuration.showsTopBar {
-                PaneTopBar(store: store, workspaceLabel: workspaceLabel, tabTitle: title)
+                PaneTopBar(store: store, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu, tabTitle: title)
             }
             ZStack(alignment: .top) {
                 tabs(sections)

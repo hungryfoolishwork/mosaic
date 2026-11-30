@@ -4,6 +4,7 @@ import SwiftUI
 struct PaneTopBar<Route: PaneRoute>: View {
     let store: PaneStore<Route>
     let workspaceLabel: (String) -> PaneLabel
+    let workspaceMenu: () -> [PaneCommandSection]
     let tabTitle: (PaneTab<Route>) -> String
 
     /// The window's close, minimize and zoom buttons in the bar's coordinates, when the bar shares the title bar
@@ -21,7 +22,7 @@ struct PaneTopBar<Route: PaneRoute>: View {
             }
             HStack(spacing: 4) {
                 if configuration.showsSwitcher {
-                    PaneSwitcher(store: store, workspaceLabel: workspaceLabel)
+                    PaneSwitcher(store: store, workspaceLabel: workspaceLabel, menu: workspaceMenu)
                 }
                 if configuration.showsTabs, !tabs.isEmpty {
                     PaneTabBar(store: store, tabs: tabs, title: tabTitle)
@@ -38,7 +39,7 @@ struct PaneTopBar<Route: PaneRoute>: View {
                             store.togglePalette()
                         }
                     }
-                    PaneGlyphButton(symbol: "plus", help: "New Tab") {
+                    PaneGlyphButton(symbol: "plus", help: "New Tab", isEnabled: store.hasWorkspace) {
                         store.newTab()
                     }
                 }
@@ -53,10 +54,12 @@ struct PaneTopBar<Route: PaneRoute>: View {
     }
 }
 
-/// The current workspace's name and icon. Clicking it lists the workspaces to switch to.
+/// The current workspace's name and icon. Clicking it lists the workspaces to switch to, then the app's own
+/// workspace commands.
 private struct PaneSwitcher<Route: PaneRoute>: View {
     let store: PaneStore<Route>
     let workspaceLabel: (String) -> PaneLabel
+    let menu: () -> [PaneCommandSection]
 
     var body: some View {
         let current = store.workspace.map { workspaceLabel($0.id) }
@@ -73,6 +76,16 @@ private struct PaneSwitcher<Route: PaneRoute>: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
+
+            // Sections are identified by their place: untitled ones share an ID.
+            ForEach(Array(menu().enumerated()), id: \.offset) { _, section in
+                Section(section.title) {
+                    ForEach(section.commands) { command in
+                        Button(command.title) { store.run(command) }
+                            .disabled(!command.isEnabled)
+                    }
+                }
+            }
         } label: {
             HStack(spacing: 4) {
                 if let icon = current?.icon {

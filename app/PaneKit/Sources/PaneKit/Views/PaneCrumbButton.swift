@@ -2,8 +2,8 @@ import SwiftUI
 
 /// One step of a pane's breadcrumb: an icon and title, followed by a chevron unless it is the last step.
 ///
-/// A crumb with a menu pops it up when clicked, with the crumb's own item under the pointer. Folders in the menu
-/// open submenus, and choosing any item navigates the pane there. A crumb without a menu navigates directly.
+/// A crumb with a menu pops it up when pressed, with the crumb's own item under the pointer. Folders in the menu
+/// open submenus, and choosing any item navigates the pane there. A crumb without a menu navigates when clicked.
 struct PaneCrumbButton<Route: PaneRoute>: View {
     let title: String
     let icon: PaneIcon?
@@ -28,10 +28,22 @@ struct PaneCrumbButton<Route: PaneRoute>: View {
         menu != nil || (route != nil && !isCurrent)
     }
 
+    /// On a Mac a crumb's menu opens as the mouse goes down, the way a pop-up button's does, so one press can
+    /// carry on into the menu and let go on an item.
+    private var opensOnPress: Bool {
+        #if os(macOS)
+        menu != nil
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         if isInteractive {
             control
-                .onHover { isHovering = $0 }
+                // A crumb that opens on press is covered by the view that takes the press, which reports the
+                // pointer itself.
+                .onHover { if !opensOnPress { isHovering = $0 } }
                 .help(title)
         } else {
             label
@@ -41,8 +53,15 @@ struct PaneCrumbButton<Route: PaneRoute>: View {
     @ViewBuilder
     private var control: some View {
         #if os(macOS)
+        // The button stays under the press view so the crumb still reads as a button to assistive
+        // technology, and can be activated from there.
         Button(action: activate) { label }
             .buttonStyle(.plain)
+            .overlay {
+                if opensOnPress {
+                    PanePressView(help: title, onPress: activate) { isHovering = $0 }
+                }
+            }
         #else
         if let menu {
             Menu {
@@ -114,9 +133,26 @@ struct PaneCrumbButton<Route: PaneRoute>: View {
 import AppKit
 
 /// Holds the AppKit view a crumb's menu pops up from.
+///
+/// A crumb's label is rebuilt when the crumb starts or stops responding to clicks, such as when an empty pane
+/// is first given something to show. SwiftUI makes the new label's view and retires the old one in no promised
+/// order, so the anchor keeps every view it is given and answers with the one that is in a window.
 @MainActor
 final class PaneMenuAnchor {
-    weak var view: NSView?
+    private struct Entry {
+        weak var view: NSView?
+    }
+
+    private var entries: [Entry] = []
+
+    var view: NSView? {
+        entries.last { $0.view?.window != nil }?.view
+    }
+
+    func add(_ view: NSView) {
+        entries.removeAll { $0.view == nil || $0.view === view }
+        entries.append(Entry(view: view))
+    }
 }
 
 private struct PaneMenuAnchorView: NSViewRepresentable {
@@ -124,17 +160,71 @@ private struct PaneMenuAnchorView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> AnchorView {
         let view = AnchorView()
-        anchor.view = view
+        anchor.add(view)
         return view
     }
 
     func updateNSView(_ view: AnchorView, context: Context) {
-        anchor.view = view
+        anchor.add(view)
     }
 
     final class AnchorView: NSView {
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+/// Takes a press the moment the mouse goes down, where a button waits for it to come back up.
+private struct PanePressView: NSViewRepresentable {
+    let help: String
+    let onPress: () -> Void
+    let onHover: (Bool) -> Void
+
+    func makeNSView(context: Context) -> PressView {
+        PressView()
+    }
+
+    func updateNSView(_ view: PressView, context: Context) {
+        view.onPress = onPress
+        view.onHover = onHover
+        view.toolTip = help
+    }
+
+    final class PressView: NSView {
+        var onPress: (() -> Void)?
+        var onHover: ((Bool) -> Void)?
+        private var trackingArea: NSTrackingArea?
+
+        override func mouseDown(with event: NSEvent) {
+            // Showing a menu doesn't return until the menu closes, and the pointer may have left by then
+            // without this view hearing of it.
+            onPress?()
+            guard let window else { return }
+            onHover?(bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)))
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let trackingArea { removeTrackingArea(trackingArea) }
+            let area = NSTrackingArea(
+                rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self
+            )
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            onHover?(true)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            onHover?(false)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { onHover?(false) }
+        }
     }
 }
 

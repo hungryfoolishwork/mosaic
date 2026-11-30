@@ -28,7 +28,10 @@ let package = Package(
         ),
         .testTarget(
             name: "NoahKitTests",
-            dependencies: ["NoahKit"]
+            dependencies: [
+                "NoahKit",
+                .product(name: "PaneKit", package: "PaneKit"),
+            ]
         ),
     ]
 )

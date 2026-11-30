@@ -105,6 +105,25 @@ import Testing
         #expect(store.focusedPane?.route == "a")
     }
 
+    @Test func withoutADefaultWorkspaceNothingOpensUntilOneIsAdded() {
+        var configuration = PaneConfiguration()
+        configuration.defaultWorkspaceID = nil
+        let store = PaneStore<String>(configuration: configuration)
+        #expect(!store.hasWorkspace)
+        #expect(store.command(.newTab)?.isEnabled == false)
+
+        store.open("a")
+        store.newTab()
+        #expect(store.workspaces.isEmpty)
+
+        store.addWorkspace("docs")
+        #expect(store.hasWorkspace)
+        #expect(store.command(.newTab)?.isEnabled == true)
+        store.open("a")
+        #expect(store.workspace?.id == "docs")
+        #expect(store.focusedPane?.route == "a")
+    }
+
     @Test func openingNavigatesTheFocusedPane() {
         let store = makeStore()
         store.open("a")

@@ -38,6 +38,11 @@ public final class PaneStore<Route: PaneRoute> {
 
     public var focusedPane: Pane<Route>? { tab?.focusedPane }
 
+    /// Whether there is a workspace to open things in, or one would be made on demand.
+    public var hasWorkspace: Bool {
+        !state.workspaces.isEmpty || configuration.defaultWorkspaceID != nil
+    }
+
     // MARK: Workspaces
 
     public func addWorkspace(_ id: String, select: Bool = true) {
@@ -109,7 +114,7 @@ public final class PaneStore<Route: PaneRoute> {
             if let route { open(route) }
             return
         }
-        ensureWorkspace()
+        guard ensureWorkspace() else { return }
         updateWorkspace { $0.addTab(PaneTab(route: route)) }
     }
 
@@ -165,7 +170,7 @@ public final class PaneStore<Route: PaneRoute> {
         if target == .newTab, !configuration.showsTabs { target = .focusedPane }
         if case .split = target, !configuration.allowsSplits { target = .focusedPane }
 
-        ensureWorkspace()
+        guard ensureWorkspace() else { return }
         updateWorkspace { workspace in
             let tabID = paneID.flatMap { workspace.tab(containing: $0)?.id } ?? workspace.selectedTabID
             guard target != .newTab, let tabID, workspace.tab(tabID) != nil else {
@@ -257,9 +262,13 @@ public final class PaneStore<Route: PaneRoute> {
 
     // MARK: Private
 
-    private func ensureWorkspace() {
-        guard workspace == nil else { return }
-        addWorkspace(state.workspaces.first?.id ?? configuration.defaultWorkspaceID)
+    /// Selects a workspace when none is, creating the default one if there are none. False when there is
+    /// nothing to select and no default to create.
+    private func ensureWorkspace() -> Bool {
+        guard workspace == nil else { return true }
+        guard let id = state.workspaces.first?.id ?? configuration.defaultWorkspaceID else { return false }
+        addWorkspace(id)
+        return true
     }
 
     private func updateWorkspace(_ body: (inout Workspace<Route>) -> Void) {
