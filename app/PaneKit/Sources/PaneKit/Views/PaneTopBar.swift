@@ -129,7 +129,7 @@ private struct PaneTabBar<Route: PaneRoute>: View {
 
     var body: some View {
         let selectedID = store.workspace?.selectedTabID
-        let shape = RoundedRectangle(cornerRadius: 6)
+        let shape = Capsule()
 
         GeometryReader { proxy in
             let layout = PaneTabLayout(count: tabs.count, available: proxy.size.width - inset * 2)
@@ -420,7 +420,7 @@ private struct PaneTabItem: View {
         .frame(width: width)
         .background {
             if isSelected {
-                Color.clear.paneSurface(RoundedRectangle(cornerRadius: 5), outline: .none)
+                Color.clear.paneSurface(Capsule(), outline: .none)
             }
         }
         .onHover { isHovering = $0 }
@@ -442,7 +442,7 @@ private struct PaneTabItem: View {
                 .frame(width: 16, height: 16)
                 .background {
                     if isHoveringClose {
-                        RoundedRectangle(cornerRadius: 4).fill(Color.paneWell)
+                        Circle().fill(Color.paneWell)
                     }
                 }
                 .contentShape(Rectangle())

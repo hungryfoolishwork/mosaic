@@ -29,7 +29,7 @@ public struct AppRoot: View {
     }
 
     private func serverLabel(_ id: String) -> PaneLabel {
-        PaneLabel(id, icon: .image(Image("Device/Server", bundle: .module)))
+        PaneLabel(id, icon: .image(Image("Device/Desktop", bundle: .module)))
     }
 
     private func describe(_ route: Route) -> PaneDescription<Route> {
