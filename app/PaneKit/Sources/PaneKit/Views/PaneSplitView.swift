@@ -103,9 +103,9 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                 }
             }
             .coordinateSpace(.named(PaneMove.space))
-            .animation(dragOrigin == nil ? .snappy(duration: 0.2) : nil, value: tab.layout)
-            .animation(.snappy(duration: 0.2), value: tab.expandedPaneID)
-            .animation(.snappy(duration: 0.15), value: drop)
+            .animation(dragOrigin == nil ? .easeInOut(duration: 0.15) : nil, value: tab.layout)
+            .animation(.easeInOut(duration: 0.15), value: tab.expandedPaneID)
+            .animation(.easeInOut(duration: 0.1), value: drop)
         }
     }
 
