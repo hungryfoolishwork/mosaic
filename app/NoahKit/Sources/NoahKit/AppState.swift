@@ -20,6 +20,16 @@ public final class AppState {
     /// Whether the picker for a new workspace's folder is showing.
     public var isChoosingWorkspace = false
 
+    /// How Markdown files look when they are laid out for reading.
+    public var markdownTheme: MarkdownTheme {
+        didSet { defaults?.set(markdownTheme.id, forKey: Self.themeKey) }
+    }
+
+    /// Shows Markdown files as they are written, not laid out for reading.
+    public var showsMarkdownSource: Bool {
+        didSet { defaults?.set(showsMarkdownSource, forKey: Self.sourceKey) }
+    }
+
     /// What was open when the app last quit.
     public convenience init() {
         self.init(restoringFrom: .standard)
@@ -64,6 +74,8 @@ public final class AppState {
         self.panes = PaneStore(state: state, configuration: configuration)
         self.defaults = defaults
         self.recentWorkspaces = recents
+        self.markdownTheme = .named(defaults?.string(forKey: Self.themeKey))
+        self.showsMarkdownSource = defaults?.bool(forKey: Self.sourceKey) ?? false
         for folder in folders {
             workspaces[folder.id] = WorkspaceFiles(folder: folder)
         }
@@ -150,6 +162,8 @@ public final class AppState {
     private static let panesKey = "panes.state"
     private static let foldersKey = "workspaces.open"
     private static let recentsKey = "workspaces.recent"
+    private static let themeKey = "markdown.theme"
+    private static let sourceKey = "markdown.showsSource"
     private static let recentsLimit = 8
     private let defaults: UserDefaults?
     private let saveDebouncer = Debouncer(delay: .milliseconds(500))

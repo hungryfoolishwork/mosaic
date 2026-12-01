@@ -175,16 +175,31 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
 }
 
 /// Invisible buttons that give every command with a keyboard shortcut a way to fire while the window is active.
+/// A command with alternate shortcuts gets a button for each.
 private struct PaneShortcuts: View {
     let commands: [PaneCommand]
     let run: (PaneCommand) -> Void
 
+    private struct Binding: Identifiable {
+        let id: String
+        let command: PaneCommand
+        let shortcut: KeyboardShortcut
+    }
+
+    private var bindings: [Binding] {
+        commands.flatMap { command in
+            ([command.shortcut].compactMap { $0 } + command.alternateShortcuts).enumerated().map { index, shortcut in
+                Binding(id: "\(command.id)#\(index)", command: command, shortcut: shortcut)
+            }
+        }
+    }
+
     var body: some View {
         ZStack {
-            ForEach(commands.filter { $0.shortcut != nil }) { command in
-                Button(command.title) { run(command) }
-                    .keyboardShortcut(command.shortcut)
-                    .disabled(!command.isEnabled)
+            ForEach(bindings) { binding in
+                Button(binding.command.title) { run(binding.command) }
+                    .keyboardShortcut(binding.shortcut)
+                    .disabled(!binding.command.isEnabled)
             }
         }
         .buttonStyle(.plain)

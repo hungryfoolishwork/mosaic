@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import PaneKit
@@ -541,6 +542,27 @@ import Testing
 
         store.togglePalette()
         #expect(!store.isPalettePresented)
+    }
+
+    @Test func splittingRightAndDownAlsoAnswerToCommandD() {
+        let store = makeStore()
+        #expect(store.command(.splitRight)?.alternateShortcuts == [KeyboardShortcut("d", modifiers: .command)])
+        #expect(store.command(.splitDown)?.alternateShortcuts == [KeyboardShortcut("d", modifiers: [.command, .shift])])
+        #expect(store.command(.splitLeft)?.alternateShortcuts == [])
+        // The arrow shortcuts are still the ones shown.
+        #expect(store.command(.splitRight)?.shortcut == KeyboardShortcut(.rightArrow, modifiers: [.command, .shift]))
+    }
+
+    @Test func alternateShortcutsCanBeChangedOnTheirOwn() {
+        var configuration = PaneConfiguration()
+        configuration.keymap[.splitRight] = nil
+        configuration.keymap[alternates: .splitDown] = []
+        configuration.keymap[alternates: .closeTab] = [KeyboardShortcut("k", modifiers: .command)]
+        let store = makeStore(configuration)
+        #expect(store.command(.splitRight)?.shortcut == nil)
+        #expect(store.command(.splitRight)?.alternateShortcuts.count == 1)
+        #expect(store.command(.splitDown)?.alternateShortcuts == [])
+        #expect(store.command(.closeTab)?.alternateShortcuts == [KeyboardShortcut("k", modifiers: .command)])
     }
 
     @Test func theKeymapCanBeChanged() {

@@ -9,6 +9,9 @@ public struct PaneCommand: Identifiable {
     public var title: String
     public var icon: PaneIcon?
     public var shortcut: KeyboardShortcut?
+    /// Other shortcuts that run the command. They work like `shortcut`, but only `shortcut` is shown beside
+    /// the command.
+    public var alternateShortcuts: [KeyboardShortcut]
     /// Extra words the palette matches against, besides the title.
     public var keywords: [String]
     public var isEnabled: Bool
@@ -25,6 +28,7 @@ public struct PaneCommand: Identifiable {
         title: String,
         icon: PaneIcon? = nil,
         shortcut: KeyboardShortcut? = nil,
+        alternateShortcuts: [KeyboardShortcut] = [],
         keywords: [String] = [],
         isEnabled: Bool = true,
         isSuggested: Bool = false,
@@ -34,6 +38,7 @@ public struct PaneCommand: Identifiable {
         self.title = title
         self.icon = icon
         self.shortcut = shortcut
+        self.alternateShortcuts = alternateShortcuts
         self.keywords = keywords
         self.isEnabled = isEnabled
         self.isSuggested = isSuggested
@@ -46,14 +51,15 @@ public struct PaneCommand: Identifiable {
         title: String,
         icon: PaneIcon? = nil,
         shortcut: KeyboardShortcut? = nil,
+        alternateShortcuts: [KeyboardShortcut] = [],
         keywords: [String] = [],
         isEnabled: Bool = true,
         isSuggested: Bool = false,
         prompt: @escaping @MainActor () -> PaneCommandPrompt
     ) {
         self.init(
-            id: id, title: title, icon: icon, shortcut: shortcut, keywords: keywords,
-            isEnabled: isEnabled, isSuggested: isSuggested, action: {}
+            id: id, title: title, icon: icon, shortcut: shortcut, alternateShortcuts: alternateShortcuts,
+            keywords: keywords, isEnabled: isEnabled, isSuggested: isSuggested, action: {}
         )
         self.prompt = prompt
     }

@@ -32,8 +32,13 @@ extension PaneBuiltInCommand {
 }
 
 /// The keyboard shortcuts for the built-in commands. Assign nil to leave a command without one.
+///
+/// A command can answer to more than one shortcut. The one set here by subscript is shown beside the command,
+/// and those under `alternates` work as well without being shown. Splitting right and down start with ⌘D and
+/// ⇧⌘D as alternates.
 public struct PaneKeymap: Sendable {
     private var shortcuts: [PaneBuiltInCommand: KeyboardShortcut]
+    private var alternates: [PaneBuiltInCommand: [KeyboardShortcut]]
 
     public init() {
         shortcuts = [
@@ -60,11 +65,21 @@ public struct PaneKeymap: Sendable {
             .previousTab: KeyboardShortcut("[", modifiers: [.command, .shift]),
             .renameTab: KeyboardShortcut("r", modifiers: [.command, .shift]),
         ]
+        alternates = [
+            .splitRight: [KeyboardShortcut("d", modifiers: .command)],
+            .splitDown: [KeyboardShortcut("d", modifiers: [.command, .shift])],
+        ]
     }
 
     public subscript(command: PaneBuiltInCommand) -> KeyboardShortcut? {
         get { shortcuts[command] }
         set { shortcuts[command] = newValue }
+    }
+
+    /// The other shortcuts that run a command. Removing a command's main shortcut leaves these in place.
+    public subscript(alternates command: PaneBuiltInCommand) -> [KeyboardShortcut] {
+        get { alternates[command] ?? [] }
+        set { alternates[command] = newValue }
     }
 }
 
@@ -99,7 +114,8 @@ extension PaneStore {
         func make(_ title: String, enabled: Bool = true, _ action: @escaping @MainActor () -> Void) -> PaneCommand {
             PaneCommand(
                 id: kind.commandID, title: title,
-                shortcut: configuration.keymap[kind], isEnabled: enabled, action: action
+                shortcut: configuration.keymap[kind], alternateShortcuts: configuration.keymap[alternates: kind],
+                isEnabled: enabled, action: action
             )
         }
 
@@ -188,7 +204,8 @@ extension PaneStore {
             }
             // The new name is typed into the palette. An empty name goes back to following the focused pane.
             return PaneCommand(
-                id: kind.commandID, title: "Rename Tab", shortcut: configuration.keymap[kind]
+                id: kind.commandID, title: "Rename Tab", shortcut: configuration.keymap[kind],
+                alternateShortcuts: configuration.keymap[alternates: kind]
             ) {
                 PaneCommandPrompt(placeholder: "Tab name") { self.renameTab(tab.id, to: $0) }
             }

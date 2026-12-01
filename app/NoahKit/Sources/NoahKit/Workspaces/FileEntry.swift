@@ -27,6 +27,25 @@ public enum WorkspacePath {
         folder.isEmpty ? name : "\(folder)/\(name)"
     }
 
+    /// The path a reference written in a file leads to, such as a link or a picture's source. A reference is
+    /// relative to the `folder` holding the file, or to the top of the workspace when it starts with "/".
+    /// Nil when it would leave the workspace.
+    public static func resolve(_ reference: String, from folder: String) -> String? {
+        var parts = reference.hasPrefix("/") ? [] : folder.split(separator: "/").map(String.init)
+        for part in reference.split(separator: "/") {
+            switch part {
+            case ".":
+                continue
+            case "..":
+                guard !parts.isEmpty else { return nil }
+                parts.removeLast()
+            default:
+                parts.append(String(part))
+            }
+        }
+        return parts.joined(separator: "/")
+    }
+
     /// Where `path` is on disk, or nil for a path that would leave the workspace's folder.
     public static func url(for path: String, in root: URL) -> URL? {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)

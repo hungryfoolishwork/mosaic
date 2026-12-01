@@ -25,7 +25,7 @@ public struct AppRoot: View {
                 }
             case .file(let path):
                 if let files = state.workspace {
-                    FileView(files: files, path: path)
+                    FileView(files: files, path: path, context: context)
                         .id(path)
                 }
             }
@@ -123,7 +123,34 @@ public struct AppRoot: View {
         if !state.recentWorkspaces.isEmpty {
             sections.append(PaneCommandSection("Recent Workspaces", commands: recentWorkspaceCommands))
         }
+        sections.append(PaneCommandSection("Markdown", commands: markdownCommands))
         return sections
+    }
+
+    /// Choosing "Reading Theme" lists the themes, with a tick beside the one in use.
+    private var markdownCommands: [PaneCommand] {
+        let theme = PaneCommand(
+            id: "markdown.theme", title: "Reading Theme", icon: .symbol("textformat"),
+            keywords: ["markdown", "font", "appearance"]
+        ) {
+            PaneCommandPrompt(placeholder: "Reading theme", sections: [
+                PaneCommandSection(commands: MarkdownTheme.all.map { theme in
+                    PaneCommand(
+                        id: "markdown.theme.\(theme.id)", title: theme.name,
+                        icon: .symbol(theme == state.markdownTheme ? "checkmark" : "textformat")
+                    ) {
+                        state.markdownTheme = theme
+                    }
+                }),
+            ])
+        }
+        let source = PaneCommand(
+            id: "markdown.source", title: state.showsMarkdownSource ? "Hide Markdown Source" : "Show Markdown Source",
+            icon: .symbol("chevron.left.forwardslash.chevron.right"), keywords: ["raw", "plain", "text"]
+        ) {
+            state.showsMarkdownSource.toggle()
+        }
+        return [theme, source]
     }
 
     /// The switcher's menu, below the open workspaces.
@@ -183,6 +210,18 @@ public struct AppCommands: Commands {
     }
 
     public var body: some Commands {
+        @Bindable var state = state
+
+        // In the View menu.
+        CommandGroup(before: .toolbar) {
+            Picker("Reading Theme", selection: $state.markdownTheme) {
+                ForEach(MarkdownTheme.all) { theme in
+                    Text(theme.name).tag(theme)
+                }
+            }
+            Toggle("Show Markdown Source", isOn: $state.showsMarkdownSource)
+            Divider()
+        }
         CommandGroup(replacing: .newItem) {
             Button("Open Workspace…") { state.isChoosingWorkspace = true }
                 .keyboardShortcut("o", modifiers: .command)
