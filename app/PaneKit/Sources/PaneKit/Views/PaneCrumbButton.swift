@@ -195,6 +195,10 @@ private struct PanePressView: NSViewRepresentable {
         var onHover: ((Bool) -> Void)?
         private var trackingArea: NSTrackingArea?
 
+        /// A pane's title bar can stand in for the window's, where a press would otherwise start moving the
+        /// window.
+        override var mouseDownCanMoveWindow: Bool { false }
+
         override func mouseDown(with event: NSEvent) {
             // Showing a menu doesn't return until the menu closes, and the pointer may have left by then
             // without this view hearing of it.

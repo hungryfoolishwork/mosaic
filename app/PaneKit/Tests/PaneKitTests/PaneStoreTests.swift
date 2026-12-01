@@ -565,6 +565,67 @@ import Testing
         #expect(store.command(.closeTab)?.alternateShortcuts == [KeyboardShortcut("k", modifiers: .command)])
     }
 
+    // MARK: Top bar
+
+    @Test func theTopBarHidesWhileOneTabHasPanes() {
+        var configuration = PaneConfiguration()
+        configuration.hidesTopBarForSingleTab = true
+        let store = makeStore(configuration)
+        // Nothing open: the bar stays, with no tabs to list.
+        #expect(store.showsTopBar)
+        #expect(!store.showsTabBar)
+
+        store.open("a")
+        #expect(!store.showsTopBar)
+        store.split(.right)
+        #expect(!store.showsTopBar)
+
+        store.newTab()
+        #expect(store.showsTopBar)
+        #expect(store.showsTabBar)
+
+        // Down to one tab again, and that tab is empty, so there is no pane to take the bar's place.
+        store.closeOtherTabs(keeping: store.tab!.id)
+        #expect(store.showsTopBar)
+        #expect(!store.showsTabBar)
+
+        store.open("b")
+        #expect(!store.showsTopBar)
+    }
+
+    @Test func aTabBeingRenamedInTheTabBarBringsTheBarBack() {
+        var configuration = PaneConfiguration()
+        configuration.hidesTopBarForSingleTab = true
+        let store = makeStore(configuration)
+        store.open("a")
+        #expect(!store.showsTopBar)
+
+        store.beginRenamingTab()
+        #expect(store.showsTopBar)
+        #expect(store.showsTabBar)
+        store.renamingTabID = nil
+        #expect(!store.showsTopBar)
+    }
+
+    @Test func theTopBarStaysWhenItIsNotSetToHide() {
+        var configuration = PaneConfiguration()
+        configuration.hidesTopBarForSingleTab = false
+        let store = makeStore(configuration)
+        store.open("a")
+        #expect(store.showsTopBar)
+        #expect(store.showsTabBar)
+
+        // Without tabs the bar only holds the switcher, which has nowhere else to go.
+        configuration.hidesTopBarForSingleTab = true
+        configuration.showsTabs = false
+        let untabbed = makeStore(configuration)
+        untabbed.open("a")
+        #expect(untabbed.showsTopBar)
+
+        configuration.showsSwitcher = false
+        #expect(!makeStore(configuration).showsTopBar)
+    }
+
     @Test func theKeymapCanBeChanged() {
         var configuration = PaneConfiguration()
         configuration.keymap[.splitRight] = nil

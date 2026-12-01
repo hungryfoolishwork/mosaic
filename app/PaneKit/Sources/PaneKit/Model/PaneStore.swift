@@ -43,6 +43,21 @@ public final class PaneStore<Route: PaneRoute> {
         !state.workspaces.isEmpty || configuration.defaultWorkspaceID != nil
     }
 
+    /// Whether the tab bar is showing. A single tab has no bar when the top bar hides for one, except while its
+    /// title is being edited there.
+    var showsTabBar: Bool {
+        guard configuration.showsTabs, let workspace, !workspace.tabs.isEmpty else { return false }
+        return !configuration.hidesTopBarForSingleTab || workspace.tabs.count > 1 || renamingTabID != nil
+    }
+
+    /// Whether the top bar is showing. It goes while there is one tab and that tab has panes to fill the window.
+    /// An empty tab keeps it, since there is no pane to take the window buttons.
+    var showsTopBar: Bool {
+        guard configuration.showsTopBar else { return false }
+        guard configuration.showsTabs, configuration.hidesTopBarForSingleTab, !showsTabBar else { return true }
+        return tab?.isEmpty ?? true
+    }
+
     // MARK: Workspaces
 
     public func addWorkspace(_ id: String, select: Bool = true) {

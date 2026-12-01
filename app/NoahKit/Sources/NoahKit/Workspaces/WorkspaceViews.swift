@@ -109,21 +109,13 @@ struct FolderView: View {
 
     private func list(_ entries: [FileEntry]) -> some View {
         ScrollView {
-            LazyVStack.leading(spacing: 2) {
-                ForEach(entries) { entry in
+            LazyVStack(spacing: 0) {
+                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     Button {
                         context.navigate(to: entry.route)
                     } label: {
-                        HStack(spacing: 8) {
-                            PaneIconView(entry.icon)
-                            Text(entry.name)
-                                .font(.small)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
+                        // Every other row is shaded, so a name is easy to follow across to its end.
+                        FileRow(entry: entry, isShaded: !index.isMultiple(of: 2))
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
@@ -133,9 +125,47 @@ struct FolderView: View {
                     }
                 }
             }
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
         }
+    }
+}
+
+/// One item in a folder: its icon and name, and a chevron to show that it opens.
+private struct FileRow: View {
+    let entry: FileEntry
+    let isShaded: Bool
+
+    // Rows are sized for a pointer on the Mac and for a finger elsewhere.
+    #if os(macOS)
+    private let height: CGFloat = 32
+    private let fontSize: CGFloat = 11
+    #else
+    private let height: CGFloat = 44
+    private let fontSize: CGFloat = 15
+    #endif
+
+    var body: some View {
+        HStack(spacing: 8) {
+            PaneIconView(entry.icon)
+            Text(entry.name)
+                .foregroundStyle(Color.primary.opacity(0.85))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .foregroundStyle(Color.primary.opacity(0.5))
+                .frame(width: 16, height: 16)
+        }
+        .font(.system(size: fontSize))
+        .padding(.leading, 8)
+        .padding(.trailing, 4)
+        .frame(height: height)
+        .background {
+            if isShaded {
+                RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.03))
+            }
+        }
+        .contentShape(Rectangle())
     }
 }
 

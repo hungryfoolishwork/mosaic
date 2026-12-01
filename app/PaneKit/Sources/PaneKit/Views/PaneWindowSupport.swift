@@ -20,11 +20,17 @@ extension View {
     ///
     /// With a `leadingInset`, the buttons are first moved onto this view: centered on it vertically, and starting
     /// that far in from its leading edge.
+    ///
+    /// Only one view in a window should do this at a time. While disabled, nothing is moved or reported.
     @ViewBuilder
-    func onWindowControlsChange(leadingInset: CGFloat? = nil, perform action: @escaping (CGRect?) -> Void) -> some View {
+    func onWindowControlsChange(
+        isEnabled: Bool = true, leadingInset: CGFloat? = nil, perform action: @escaping (CGRect?) -> Void
+    ) -> some View {
         #if os(macOS)
         background {
-            WindowControlsReader(leadingInset: leadingInset, onChange: action)
+            if isEnabled {
+                WindowControlsReader(leadingInset: leadingInset, onChange: action)
+            }
         }
         #else
         self
@@ -34,10 +40,31 @@ extension View {
     /// Stops a drag that starts on this view from moving the window, so content in the title bar can be dragged
     /// itself.
     @ViewBuilder
-    func blocksWindowDrag() -> some View {
+    func blocksWindowDrag(isEnabled: Bool = true) -> some View {
         #if os(macOS)
         background {
-            PaneWindowDragBlocker()
+            if isEnabled {
+                PaneWindowDragBlocker()
+            }
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// Lets a drag that starts on the bare parts of this view move the window, as a title bar does. Controls
+    /// drawn over it keep their own clicks.
+    @ViewBuilder
+    func movesWindow(isEnabled: Bool = true) -> some View {
+        #if os(macOS)
+        background {
+            if isEnabled {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(WindowDragGesture())
+                    // A window in the background can be moved without a first click to bring it forward.
+                    .allowsWindowActivationEvents(true)
+            }
         }
         #else
         self
@@ -332,6 +359,10 @@ private struct WindowControlsReader: NSViewRepresentable {
         }
     }
 
+    static func dismantleNSView(_ view: ReaderView, coordinator: ()) {
+        view.retire()
+    }
+
     final class ReaderView: NSView {
         var leadingInset: CGFloat?
         var onChange: ((CGRect?) -> Void)?
@@ -339,14 +370,38 @@ private struct WindowControlsReader: NSViewRepresentable {
         private var reported: CGRect?
         private var hasReported = false
         private var isUpdating = false
+        /// True once this view has given up the buttons: SwiftUI has let go of it, or another reader has come
+        /// into the window. A view on its way out stays in the window a little longer, and would otherwise move
+        /// the buttons back from wherever its successor puts them.
+        private var isRetired = false
         /// The distance from one button's leading edge to the next.
         private var spacing: CGFloat?
+
+        private static let didClaim = Notification.Name("PaneKit.WindowControlsReader.didClaim")
+        private static let claimant = "claimant"
+
+        func retire() {
+            isRetired = true
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             observers.forEach(NotificationCenter.default.removeObserver)
             observers = []
-            guard let window else { return }
+            guard let window, !isRetired else { return }
+
+            // The newest reader in a window has the buttons. Any other gives them up.
+            NotificationCenter.default.post(name: Self.didClaim, object: window, userInfo: [Self.claimant: self])
+            let center = NotificationCenter.default
+            let claim = center.addObserver(forName: Self.didClaim, object: window, queue: nil) { [weak self] note in
+                let claimant = note.userInfo?[Self.claimant] as? ReaderView
+                MainActor.assumeIsolated {
+                    if let self, claimant !== self { self.retire() }
+                }
+            }
+            observers.append(claim)
 
             let names = [
                 NSWindow.didEnterFullScreenNotification,
@@ -392,7 +447,7 @@ private struct WindowControlsReader: NSViewRepresentable {
         }
 
         private func update() {
-            guard !isUpdating else { return }
+            guard !isUpdating, !isRetired else { return }
             isUpdating = true
             defer { isUpdating = false }
 

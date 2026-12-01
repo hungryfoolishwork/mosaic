@@ -35,6 +35,8 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
     let tab: PaneTab<Route>
     /// Whether this is the selected tab. Other tabs stay alive but hidden.
     let isActive: Bool
+    /// Whether the top bar is hidden, leaving this tab's panes to stand in for the window's title bar.
+    let holdsWindowControls: Bool
     /// What the palette in an empty pane can run.
     let commands: [PaneCommandSection]
     let describe: (Route) -> PaneDescription<Route>
@@ -52,13 +54,16 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
             // Panes hidden behind an expanded one keep their split frames, so they don't lay out again.
             let resting = tab.layout?.arrangement(in: bounds, spacing: PaneMetrics.gutter).frames ?? [:]
             let drop = move.flatMap { dropTarget(for: $0.paneID, at: $0.location, in: visible) }
+            // The pane in the top leading corner takes the window buttons.
+            let corner = holdsWindowControls ? visible.frames.first { $0.value.minX < 1 && $0.value.minY < 1 } : nil
 
             ZStack(alignment: .topLeading) {
                 ForEach(tab.panes) { pane in
                     let isVisible = visible.frames[pane.id] != nil
                     let frame = visible.frames[pane.id] ?? resting[pane.id] ?? bounds
                     PaneCard(
-                        store: store, tab: tab, pane: pane, isActive: isActive, commands: commands,
+                        store: store, tab: tab, pane: pane, isActive: isActive,
+                        windowRole: windowRole(of: pane.id, corner: corner?.key), commands: commands,
                         description: description(of: pane), content: content, move: _move
                     ) { location in
                         if let target = dropTarget(for: pane.id, at: location, in: visible) {
@@ -104,6 +109,11 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
         }
     }
 
+    private func windowRole(of paneID: UUID, corner: UUID?) -> PaneWindowRole {
+        guard holdsWindowControls else { return .none }
+        return paneID == corner ? .titleBar : .beside
+    }
+
     /// How a pane appears in the chrome. An empty pane has no route to describe, so it gets a stand-in title.
     private func description(of pane: Pane<Route>) -> PaneDescription<Route> {
         pane.route.map(describe) ?? PaneDescription(store.configuration.newPaneTitle)
@@ -147,6 +157,18 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
             )
             .accessibilityHidden(true)
     }
+}
+
+/// A pane's part in standing in for the window's title bar while the top bar is hidden.
+enum PaneWindowRole {
+    /// The top bar is showing, and the panes sit below it.
+    case none
+    /// The pane in the top leading corner. Its title bar holds the window buttons, and dragging it moves the
+    /// window instead of the pane.
+    case titleBar
+    /// Any other pane. Its title bar may reach into the window's title bar area, where a drag would move the
+    /// window unless it is stopped.
+    case beside
 }
 
 /// A pane on its way to a new place in the tab.
@@ -205,6 +227,7 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
     let tab: PaneTab<Route>
     let pane: Pane<Route>
     let isActive: Bool
+    let windowRole: PaneWindowRole
     let commands: [PaneCommandSection]
     let description: PaneDescription<Route>
     let content: (PaneContext<Route>) -> Content
@@ -218,7 +241,10 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: PaneMetrics.paneRadius)
 
         VStack(spacing: 0) {
-            PaneTitleBar(store: store, tab: tab, pane: pane, description: description, move: move, onDrop: onDrop)
+            PaneTitleBar(
+                store: store, tab: tab, pane: pane, description: description, windowRole: windowRole,
+                move: move, onDrop: onDrop
+            )
             Group {
                 if let route = pane.route {
                     content(PaneContext(store: store, paneID: pane.id, tabID: tab.id, route: route, isFocused: isFocused))
@@ -270,12 +296,19 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
     let tab: PaneTab<Route>
     let pane: Pane<Route>
     let description: PaneDescription<Route>
+    let windowRole: PaneWindowRole
     let move: GestureState<PaneMove?>
     let onDrop: (CGPoint) -> Void
 
-    /// A pane can be dragged elsewhere when there is another pane showing to drop it on.
+    /// The window's close, minimize and zoom buttons in the bar's coordinates, while this bar holds them.
+    @State private var windowControls: CGRect?
+
+    private static var padding: CGFloat { 12 }
+
+    /// A pane can be dragged elsewhere when there is another pane showing to drop it on. The pane holding the
+    /// window buttons stays put: dragging its title bar moves the window, and the other panes are moved around it.
     private var canMove: Bool {
-        store.configuration.allowsSplits && tab.panes.count > 1 && tab.expandedPaneID == nil
+        store.configuration.allowsSplits && tab.panes.count > 1 && tab.expandedPaneID == nil && windowRole != .titleBar
     }
 
     /// How much the bar shows. A pane uses the fullest one it has room for.
@@ -311,10 +344,22 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .frame(height: PaneMetrics.titleBarHeight)
         .clipped()
+        // Behind the controls and inside the bar's own shape, so the bare parts of the bar take the drag.
+        .movesWindow(isEnabled: windowRole == .titleBar)
         .contentShape(Rectangle())
         // Simultaneous, so a drag can start on a button as well as on the bare bar. In a narrow pane there is
         // little else to grab. A breadcrumb with a menu takes the press for itself, so a drag can't start there.
         .simultaneousGesture(moveGesture, isEnabled: canMove)
+        .blocksWindowDrag(isEnabled: canMove && windowRole == .beside)
+        .onWindowControlsChange(
+            isEnabled: windowRole == .titleBar,
+            leadingInset: store.configuration.alignsWindowControls ? Self.padding : nil
+        ) {
+            windowControls = $0
+        }
+        .onChange(of: windowRole) {
+            if windowRole != .titleBar { windowControls = nil }
+        }
     }
 
     /// Dragging the title bar carries the pane to a new place in the tab.
@@ -328,6 +373,10 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
 
     private func bar(_ density: Density) -> some View {
         HStack(spacing: 8) {
+            if let windowControls {
+                // Keeps the bar's content clear of the window buttons.
+                Color.clear.frame(width: max(0, windowControls.maxX - Self.padding))
+            }
             if density.showsNavigation {
                 HStack(spacing: 4) {
                     PaneGlyphButton(symbol: "chevron.left", help: "Back", isEnabled: pane.history.canGoBack) {
@@ -344,7 +393,7 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
             Spacer(minLength: 0)
             controls(density)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Self.padding)
     }
 
     // MARK: Breadcrumb

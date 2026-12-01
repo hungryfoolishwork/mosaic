@@ -23,6 +23,14 @@ public struct PaneConfiguration: Sendable {
     /// leading edge, so they line up with the tabs. When off, the buttons stay where the system puts them.
     public var alignsWindowControls = true
 
+    /// Hides the top bar while a workspace has one tab with something in it, so its panes fill the window. The
+    /// window buttons move onto the title bar of the pane in the top leading corner, and dragging that title bar
+    /// moves the window. A second tab brings the top bar back.
+    ///
+    /// On by default on macOS, where New Tab and the command palette are also in the menu bar. Elsewhere the
+    /// top bar's buttons may be the only way to reach them.
+    public var hidesTopBarForSingleTab = PaneConfiguration.isMac
+
     /// Shows what is behind the window, blurred, in the gutters around the panes, for a frosted look. When off,
     /// the gutters are a solid color. Only macOS has anything behind a window to show; elsewhere the gutters stay
     /// solid. This expects the view to fill its window.
@@ -44,6 +52,14 @@ public struct PaneConfiguration: Sendable {
 
     /// The top bar only exists to hold the switcher and the tabs.
     var showsTopBar: Bool { showsSwitcher || showsTabs }
+
+    private static var isMac: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }
 }
 
 /// Where `PaneStore.open` puts a route.

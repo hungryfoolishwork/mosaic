@@ -24,7 +24,7 @@ struct PaneTopBar<Route: PaneRoute>: View {
                 if configuration.showsSwitcher {
                     PaneSwitcher(store: store, workspaceLabel: workspaceLabel, menu: workspaceMenu)
                 }
-                if configuration.showsTabs, !tabs.isEmpty {
+                if store.showsTabBar {
                     PaneTabBar(store: store, tabs: tabs, title: tabTitle)
                 }
             }

@@ -15,6 +15,9 @@ import SwiftUI
 ///
 /// Turn parts off through `PaneStore.configuration`. With the switcher and the tabs both off, the top bar goes
 /// away and what is left is a split view whose panes each keep a history.
+///
+/// On macOS the top bar also hides while a workspace has a single tab, and the pane in the top leading corner
+/// takes the window buttons. See `PaneConfiguration.hidesTopBarForSingleTab`.
 public struct PanesView<Route: PaneRoute, Content: View>: View {
     private let store: PaneStore<Route>
     private let workspaceLabel: (String) -> PaneLabel
@@ -51,13 +54,16 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
     public var body: some View {
         let configuration = store.configuration
         let sections = sections
+        let showsTopBar = store.showsTopBar
+        // With the top bar hidden for a single tab, the panes reach the top of the window and stand in for it.
+        let panesHoldWindowControls = configuration.showsTopBar && !showsTopBar && configuration.extendsIntoTitleBar
 
         VStack {
-            if configuration.showsTopBar {
+            if showsTopBar {
                 PaneTopBar(store: store, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu, tabTitle: title)
             }
             ZStack(alignment: .top) {
-                tabs(sections)
+                tabs(sections, holdWindowControls: panesHoldWindowControls)
                 palette(sections)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -74,13 +80,14 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
     /// Every tab in the workspace stays in the hierarchy so switching tabs keeps each one's state. Only the
     /// selected tab is visible.
     @ViewBuilder
-    private func tabs(_ sections: [PaneCommandSection]) -> some View {
+    private func tabs(_ sections: [PaneCommandSection], holdWindowControls: Bool) -> some View {
         if let workspace = store.workspace {
             ZStack {
                 ForEach(workspace.tabs) { tab in
                     let isSelected = tab.id == workspace.selectedTabID
                     PaneSplitView(
-                        store: store, tab: tab, isActive: isSelected, commands: sections,
+                        store: store, tab: tab, isActive: isSelected,
+                        holdsWindowControls: holdWindowControls && isSelected, commands: sections,
                         describe: describe, content: content
                     )
                         .opacity(isSelected ? 1 : 0)
