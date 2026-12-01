@@ -324,6 +324,25 @@ import Testing
         #expect(store.tab == nil)
     }
 
+    @Test func closingThePaneOfAnEmptyTabClosesTheTab() {
+        let store = makeStore()
+        store.open("a")
+        store.newTab()
+        #expect(store.tab?.isEmpty == true)
+        #expect(store.command(.closePane)?.isEnabled == true)
+
+        store.closePane()
+        #expect(store.workspace?.tabs.count == 1)
+        #expect(store.focusedPane?.route == "a")
+    }
+
+    @Test func anOnlyTabThatIsEmptyLeavesCloseToTheWindow() {
+        let store = makeStore()
+        store.newTab()
+        #expect(store.tab?.isEmpty == true)
+        #expect(store.command(.closePane)?.isEnabled == false)
+    }
+
     @Test func expandingHidesTheOtherPanesUntilFocusMoves() throws {
         let store = makeStore()
         store.open("a")

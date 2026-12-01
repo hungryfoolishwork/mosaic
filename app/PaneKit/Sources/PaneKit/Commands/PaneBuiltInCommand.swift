@@ -145,7 +145,10 @@ extension PaneStore {
             }
 
         case .closePane:
-            return make("Close Pane", enabled: pane != nil) { self.closePane() }
+            // In an empty tab the shortcut closes the tab, so it doesn't fall through to closing the window.
+            // An only tab that is empty leaves it to the window.
+            let closesEmptyTab = configuration.showsTabs && tab?.isEmpty == true && tabCount > 1
+            return make("Close Pane", enabled: pane != nil || closesEmptyTab) { self.closePane() }
 
         case .focusLeft, .focusRight, .focusUp, .focusDown:
             guard configuration.allowsSplits else { return nil }

@@ -221,10 +221,15 @@ public final class PaneStore<Route: PaneRoute> {
         }
     }
 
-    /// Closes a pane. With tabs on, closing a tab's last pane closes the tab.
+    /// Closes a pane. With tabs on, closing a tab's last pane closes the tab. Without an ID this closes the
+    /// focused pane, or the selected tab when it is empty and so has no pane to close.
     public func closePane(_ id: UUID? = nil) {
         let closesEmptyTabs = configuration.showsTabs
         updateWorkspace { workspace in
+            if id == nil, closesEmptyTabs, let tab = workspace.selectedTab, tab.isEmpty {
+                workspace.closeTab(tab.id)
+                return
+            }
             guard let paneID = id ?? workspace.selectedTab?.focusedPaneID,
                   let tabID = workspace.tab(containing: paneID)?.id
             else { return }

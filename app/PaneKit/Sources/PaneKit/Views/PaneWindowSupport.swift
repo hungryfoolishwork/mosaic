@@ -378,7 +378,7 @@ private struct WindowControlsReader: NSViewRepresentable {
         private var spacing: CGFloat?
 
         private static let didClaim = Notification.Name("PaneKit.WindowControlsReader.didClaim")
-        private static let claimant = "claimant"
+        private nonisolated static let claimant = "claimant"
 
         func retire() {
             isRetired = true
