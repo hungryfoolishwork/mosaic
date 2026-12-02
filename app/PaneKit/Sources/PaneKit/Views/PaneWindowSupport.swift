@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// Where the window's close, minimize and zoom buttons sit, in the coordinates of the bar that holds them. Nil
+/// when they don't overlap the content.
+///
+/// The top bar and the pane title bar that stands in for it share this. Both start at the same corner of the
+/// window, so the one that appears next leaves the right room from its first frame, before it has measured the
+/// buttons for itself.
+@MainActor
+@Observable
+final class PaneWindowControls {
+    var frame: CGRect?
+}
+
 extension View {
 
     /// Calls `action` when a click lands anywhere inside the view, whatever the content does with the click.

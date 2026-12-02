@@ -5,9 +5,13 @@ enum PaneMetrics {
     /// The space around the window's edge and between neighboring panes.
     static let gutter: CGFloat = 8
     static let paneRadius: CGFloat = 8
-    static let topBarHeight: CGFloat = 28
-    static let topBarPadding: CGFloat = 12
+    /// The height of a pane's title bar.
     static let titleBarHeight: CGFloat = 36
+    /// The top bar is as tall as a pane's title bar and starts at the same corner of the window, so the window
+    /// buttons stay where they are when one takes over from the other.
+    static let topBarHeight = titleBarHeight
+    /// How far the window buttons sit in from the leading edge of the bar that holds them.
+    static let barPadding: CGFloat = 12
     static let fontSize: CGFloat = 11
     static let iconSize: CGFloat = 16
     /// A tab's width when the tab bar has room, and the selected tab's width when it doesn't.
@@ -16,7 +20,8 @@ enum PaneMetrics {
     static let compactTabWidth: CGFloat = 96
     /// The narrowest a tab gets. With less room than this for each, the tab bar scrolls.
     static let minimumTabWidth: CGFloat = 72
-    static let tabHeight: CGFloat = 25
+    static let tabHeight: CGFloat = 28
+    static let tabRadius: CGFloat = 7
     static let paletteWidth: CGFloat = 320
     /// The palette grows with its list up to this height, then the list scrolls.
     /// Cuts a long list partway through a row, which shows there is more to scroll to.
@@ -119,7 +124,7 @@ enum PaneOutline {
     case faint
     /// A pane with focus.
     case focused
-    /// A pane or tab with no outline.
+    /// A pane with no outline.
     case none
 
     var shadowOpacity: Double {

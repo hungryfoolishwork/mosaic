@@ -300,10 +300,9 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
     let move: GestureState<PaneMove?>
     let onDrop: (CGPoint) -> Void
 
-    /// The window's close, minimize and zoom buttons in the bar's coordinates, while this bar holds them.
-    @State private var windowControls: CGRect?
+    @Environment(PaneWindowControls.self) private var windowControls
 
-    private static var padding: CGFloat { 12 }
+    private static var padding: CGFloat { PaneMetrics.barPadding }
 
     /// A pane can be dragged elsewhere when there is another pane showing to drop it on. The pane holding the
     /// window buttons stays put: dragging its title bar moves the window, and the other panes are moved around it.
@@ -355,10 +354,7 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
             isEnabled: windowRole == .titleBar,
             leadingInset: store.configuration.alignsWindowControls ? Self.padding : nil
         ) {
-            windowControls = $0
-        }
-        .onChange(of: windowRole) {
-            if windowRole != .titleBar { windowControls = nil }
+            windowControls.frame = $0
         }
     }
 
@@ -373,9 +369,9 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
 
     private func bar(_ density: Density) -> some View {
         HStack(spacing: 8) {
-            if let windowControls {
+            if windowRole == .titleBar, let frame = windowControls.frame {
                 // Keeps the bar's content clear of the window buttons.
-                Color.clear.frame(width: max(0, windowControls.maxX - Self.padding))
+                Color.clear.frame(width: max(0, frame.maxX - Self.padding))
             }
             if density.showsNavigation {
                 HStack(spacing: 4) {

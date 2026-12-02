@@ -7,18 +7,16 @@ struct PaneTopBar<Route: PaneRoute>: View {
     let workspaceMenu: () -> [PaneCommandSection]
     let tabTitle: (PaneTab<Route>) -> String
 
-    /// The window's close, minimize and zoom buttons in the bar's coordinates, when the bar shares the title bar
-    /// with them.
-    @State private var windowControls: CGRect?
+    @Environment(PaneWindowControls.self) private var windowControls
 
     var body: some View {
         let configuration = store.configuration
         let tabs = store.workspace?.tabs ?? []
 
         HStack(spacing: 8) {
-            if let windowControls {
+            if let frame = windowControls.frame {
                 // Keeps the bar's content clear of the window buttons.
-                Color.clear.frame(width: max(0, windowControls.maxX))
+                Color.clear.frame(width: max(0, frame.maxX))
             }
             HStack(spacing: 4) {
                 if configuration.showsSwitcher {
@@ -48,8 +46,14 @@ struct PaneTopBar<Route: PaneRoute>: View {
         }
         .font(.pane)
         .frame(height: PaneMetrics.topBarHeight)
-        .onWindowControlsChange(leadingInset: configuration.extendsIntoTitleBar && configuration.alignsWindowControls ? PaneMetrics.topBarPadding : nil) {
-            windowControls = $0
+        // The bar is taller than the strip the system treats as the title bar, so its bare parts move the window
+        // all the way down.
+        .movesWindow(isEnabled: configuration.extendsIntoTitleBar)
+        .onWindowControlsChange(
+            leadingInset: configuration.extendsIntoTitleBar && configuration.alignsWindowControls
+                ? PaneMetrics.barPadding : nil
+        ) {
+            windowControls.frame = $0
         }
     }
 }
@@ -106,7 +110,7 @@ private struct PaneSwitcher<Route: PaneRoute>: View {
     }
 }
 
-/// The segmented row of tabs. Dragging a tab sideways moves it among the others.
+/// The row of tabs in its well. Dragging a tab sideways moves it among the others.
 ///
 /// Tabs are full width while there is room. With less, the selected tab stays full width so its title can be
 /// read and the others share what is left. Once they would be too narrow to tell apart, the row scrolls.
@@ -142,7 +146,7 @@ private struct PaneTabBar<Route: PaneRoute>: View {
 
     var body: some View {
         let selectedID = store.workspace?.selectedTabID
-        let shape = Capsule()
+        let shape = RoundedRectangle(cornerRadius: PaneMetrics.tabRadius + inset)
 
         GeometryReader { proxy in
             let layout = PaneTabLayout(count: tabs.count, available: proxy.size.width - inset * 2)
@@ -165,6 +169,7 @@ private struct PaneTabBar<Route: PaneRoute>: View {
                 // Inset from the well, so a tab scrolled to either end shows whole.
                 .padding(inset)
             }
+            .scrollClipDisabled()
         }
         // As wide as the tabs at full width, or as much of that as the top bar has.
         .frame(maxWidth: PaneTabLayout.fullWidth(count: tabs.count) + inset * 2)
@@ -433,7 +438,7 @@ private struct PaneTabItem: View {
         .frame(width: width)
         .background {
             if isSelected {
-                Color.clear.paneSurface(Capsule(), outline: .none)
+                Color.clear.paneSurface(RoundedRectangle(cornerRadius: PaneMetrics.tabRadius), outline: .focused)
             }
         }
         .onHover { isHovering = $0 }

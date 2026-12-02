@@ -26,6 +26,8 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
     private let commands: () -> [PaneCommandSection]
     private let content: (PaneContext<Route>) -> Content
 
+    @State private var windowControls = PaneWindowControls()
+
     /// - Parameters:
     ///   - store: The state to show and act on.
     ///   - workspaceLabel: The title and icon for a workspace ID. Defaults to showing the ID.
@@ -58,7 +60,7 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
         // With the top bar hidden for a single tab, the panes reach the top of the window and stand in for it.
         let panesHoldWindowControls = configuration.showsTopBar && !showsTopBar && configuration.extendsIntoTitleBar
 
-        VStack {
+        VStack(spacing: PaneMetrics.gutter) {
             if showsTopBar {
                 PaneTopBar(store: store, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu, tabTitle: title)
             }
@@ -69,6 +71,7 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .padding(PaneMetrics.gutter)
+        .environment(windowControls)
         .background { PaneBackdrop(isFrosted: configuration.frostsBackground) }
         .background { PaneShortcuts(commands: shortcutCommands(in: sections), run: store.run) }
         .ignoresSafeArea(.container, edges: configuration.extendsIntoTitleBar && configuration.showsTopBar ? .top : [])
