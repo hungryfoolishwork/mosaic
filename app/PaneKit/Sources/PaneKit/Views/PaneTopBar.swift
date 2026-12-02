@@ -83,11 +83,11 @@ private struct PaneSwitcher<Route: PaneRoute>: View {
 
             // Sections are identified by their place: untitled ones share an ID.
             ForEach(Array(menu().enumerated()), id: \.offset) { _, section in
-                Section(section.title) {
-                    ForEach(section.commands) { command in
-                        Button(command.title) { store.run(command) }
-                            .disabled(!command.isEnabled)
-                    }
+                // An untitled section has no header. An empty title would still be given a row, left blank.
+                if section.title.isEmpty {
+                    Section { items(in: section) }
+                } else {
+                    Section(section.title) { items(in: section) }
                 }
             }
         } label: {
@@ -107,6 +107,13 @@ private struct PaneSwitcher<Route: PaneRoute>: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Switch Workspace")
+    }
+
+    private func items(in section: PaneCommandSection) -> some View {
+        ForEach(section.commands) { command in
+            Button(command.title) { store.run(command) }
+                .disabled(!command.isEnabled)
+        }
     }
 }
 
