@@ -12,6 +12,9 @@ public final class PaneStore<Route: PaneRoute> {
     /// The workspaces, tabs and panes. Save this to restore the window later.
     public var state: PaneState<Route>
     public var configuration: PaneConfiguration
+    /// Which parts of a pane's title bar show. Every pane in every tab and workspace follows it, so a change
+    /// shows in all of them at once. Save this to keep the person's choice.
+    public var titleBarParts: PaneTitleBarParts
     /// Whether the palette is showing over the panes. An empty tab or pane shows the palette in place regardless.
     public var isPalettePresented = false
 
@@ -21,9 +24,13 @@ public final class PaneStore<Route: PaneRoute> {
     /// The tab whose title is being edited in the tab bar.
     public internal(set) var renamingTabID: UUID?
 
-    public init(state: PaneState<Route> = PaneState(), configuration: PaneConfiguration = PaneConfiguration()) {
+    public init(
+        state: PaneState<Route> = PaneState(), configuration: PaneConfiguration = PaneConfiguration(),
+        titleBarParts: PaneTitleBarParts = PaneTitleBarParts()
+    ) {
         self.state = state
         self.configuration = configuration
+        self.titleBarParts = titleBarParts
     }
 
     // MARK: Reading

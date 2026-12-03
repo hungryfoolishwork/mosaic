@@ -290,7 +290,8 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
 }
 
 /// The bar at the top of a pane: back and forward, the breadcrumb, and the split, expand and close controls.
-/// When the pane is too narrow for all of it, the breadcrumb and the controls collapse.
+/// When the pane is too narrow for all of it, the breadcrumb and the controls collapse. A right click on the
+/// bar, or a long press where there is no pointer, brings up a menu that chooses which of its parts show.
 private struct PaneTitleBar<Route: PaneRoute>: View {
     let store: PaneStore<Route>
     let tab: PaneTab<Route>
@@ -310,25 +311,6 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
         store.configuration.allowsSplits && tab.panes.count > 1 && tab.expandedPaneID == nil && windowRole != .titleBar
     }
 
-    /// How much the bar shows. A pane uses the fullest one it has room for.
-    private enum Density {
-        /// Everything, with breadcrumb titles and each control as its own button.
-        case regular
-        /// Earlier breadcrumbs as icons, and the controls behind a menu.
-        case compact
-        /// No earlier breadcrumbs.
-        case minimal
-        /// No breadcrumb at all. A title cut down to an ellipsis says nothing, so it goes instead.
-        case untitled
-        /// No back and forward buttons either.
-        case bare
-        /// Only the menu, which takes on the close button.
-        case menuOnly
-
-        var showsNavigation: Bool { self != .bare && self != .menuOnly }
-        var showsBreadcrumb: Bool { self == .regular || self == .compact || self == .minimal }
-    }
-
     var body: some View {
         ViewThatFits(in: .horizontal) {
             bar(.regular)
@@ -346,6 +328,13 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
         // Behind the controls and inside the bar's own shape, so the bare parts of the bar take the drag.
         .movesWindow(isEnabled: windowRole == .titleBar)
         .contentShape(Rectangle())
+        // On the whole bar, crumbs and buttons included, so there is always somewhere to bring the menu up
+        // from, however little the bar shows and however much of it a long title takes.
+        .contextMenu {
+            if store.configuration.allowsTitleBarCustomization {
+                PaneTitleBarMenu(store: store)
+            }
+        }
         // Simultaneous, so a drag can start on a button as well as on the bare bar. In a narrow pane there is
         // little else to grab. A breadcrumb with a menu takes the press for itself, so a drag can't start there.
         .simultaneousGesture(moveGesture, isEnabled: canMove)
@@ -367,13 +356,16 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
             .onEnded { onDrop($0.location) }
     }
 
-    private func bar(_ density: Density) -> some View {
-        HStack(spacing: 8) {
+    private func bar(_ density: PaneTitleBarDensity) -> some View {
+        let content = PaneTitleBarContent(
+            parts: store.titleBarParts, density: density, allowsSplits: store.configuration.allowsSplits
+        )
+        return HStack(spacing: 8) {
             if windowRole == .titleBar, let frame = windowControls.frame {
                 // Keeps the bar's content clear of the window buttons.
                 Color.clear.frame(width: max(0, frame.maxX - Self.padding))
             }
-            if density.showsNavigation {
+            if content.showsNavigation {
                 HStack(spacing: 4) {
                     PaneGlyphButton(symbol: "chevron.left", help: "Back", isEnabled: pane.history.canGoBack) {
                         store.goBack(pane.id)
@@ -383,24 +375,26 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
                     }
                 }
             }
-            if density.showsBreadcrumb {
-                breadcrumb(density)
+            if let breadcrumb = content.breadcrumb {
+                self.breadcrumb(breadcrumb, shortensTitle: content.shortensTitle)
             }
             Spacer(minLength: 0)
-            controls(density)
+            if !content.menu.isEmpty || !content.buttons.isEmpty {
+                controls(content)
+            }
         }
         .padding(.horizontal, Self.padding)
     }
 
     // MARK: Breadcrumb
 
-    private func breadcrumb(_ density: Density) -> some View {
+    private func breadcrumb(_ breadcrumb: PaneTitleBarContent.Breadcrumb, shortensTitle: Bool) -> some View {
         HStack(spacing: 0) {
-            if density == .regular || density == .compact {
+            if breadcrumb != .current {
                 ForEach(Array(description.ancestors.enumerated()), id: \.offset) { _, crumb in
                     PaneCrumbButton(
                         title: crumb.title, icon: crumb.icon, route: crumb.route, menu: crumb.menu,
-                        isCurrent: false, showsTitle: density == .regular || crumb.icon == nil
+                        isCurrent: false, showsTitle: breadcrumb == .titles || crumb.icon == nil
                     ) { route in
                         store.open(route, from: pane.id)
                     }
@@ -411,7 +405,7 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
                 isCurrent: true, showsTitle: true,
                 // Past the regular bar the title may be cut short, so a bar counts as fitting with part of it
                 // showing.
-                titleFittingWidth: density == .regular ? nil : PaneMetrics.minimumTitleWidth
+                titleFittingWidth: shortensTitle ? PaneMetrics.minimumTitleWidth : nil
             ) { route in
                 store.open(route, from: pane.id)
             }
@@ -421,26 +415,20 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
 
     // MARK: Controls
 
-    @ViewBuilder
-    private func controls(_ density: Density) -> some View {
-        let allowsSplits = store.configuration.allowsSplits
-        let isCompact = density != .regular
-        // Without splits there is no menu for the close button to go into, so it stays.
-        let closesFromMenu = density == .menuOnly && allowsSplits
+    private func controls(_ content: PaneTitleBarContent) -> some View {
         let isExpanded = tab.expandedPaneID == pane.id
-        let expandTitle = isExpanded ? "Restore Panes" : "Expand Pane"
-        let canExpand = tab.panes.count > 1
 
-        HStack(spacing: 16) {
-            if allowsSplits, isCompact {
+        return HStack(spacing: 16) {
+            if !content.menu.isEmpty {
                 Menu {
-                    Button("Split Pane Right", systemImage: "rectangle.split.2x1") { store.split(.right, pane: pane.id) }
-                    Button("Split Pane Down", systemImage: "rectangle.split.1x2") { store.split(.down, pane: pane.id) }
-                    Button(expandTitle, systemImage: expandSymbol(isExpanded)) { store.toggleExpanded(pane.id) }
-                        .disabled(!canExpand)
-                    if closesFromMenu {
-                        Divider()
-                        Button("Close Pane", systemImage: "xmark") { store.closePane(pane.id) }
+                    ForEach(content.menu, id: \.self) { control in
+                        if control == .close {
+                            Divider()
+                        }
+                        Button(control.title(isExpanded: isExpanded), systemImage: control.symbol(isExpanded: isExpanded)) {
+                            perform(control)
+                        }
+                        .disabled(!control.isEnabled(in: tab))
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -453,26 +441,49 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
                 .menuIndicator(.hidden)
                 .fixedSize()
                 .help("Pane Options")
-            } else if allowsSplits {
-                PaneGlyphButton(symbol: "rectangle.split.2x1", help: "Split Pane Right") {
-                    store.split(.right, pane: pane.id)
-                }
-                PaneGlyphButton(symbol: "rectangle.split.1x2", help: "Split Pane Down") {
-                    store.split(.down, pane: pane.id)
-                }
-                PaneGlyphButton(symbol: expandSymbol(isExpanded), help: expandTitle, isEnabled: canExpand) {
-                    store.toggleExpanded(pane.id)
-                }
             }
-            if !closesFromMenu {
-                PaneGlyphButton(symbol: "xmark", help: "Close Pane") {
-                    store.closePane(pane.id)
+            ForEach(content.buttons, id: \.self) { control in
+                PaneGlyphButton(
+                    symbol: control.symbol(isExpanded: isExpanded), help: control.title(isExpanded: isExpanded),
+                    isEnabled: control.isEnabled(in: tab)
+                ) {
+                    perform(control)
                 }
             }
         }
     }
 
-    private func expandSymbol(_ isExpanded: Bool) -> String {
-        isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+    private func perform(_ control: PaneTitleBarControl) {
+        switch control {
+        case .splitRight: store.split(.right, pane: pane.id)
+        case .splitDown: store.split(.down, pane: pane.id)
+        case .expand: store.toggleExpanded(pane.id)
+        case .close: store.closePane(pane.id)
+        }
+    }
+}
+
+/// The menu that chooses which parts of a pane's title bar show, a tick beside each one that does. The choice
+/// is the store's, so it changes every pane at once.
+private struct PaneTitleBarMenu<Route: PaneRoute>: View {
+    let store: PaneStore<Route>
+
+    var body: some View {
+        let sections = store.titleBarParts.menuSections(allowsSplits: store.configuration.allowsSplits)
+
+        ForEach(sections.indices, id: \.self) { index in
+            if index > 0 {
+                Divider()
+            }
+            ForEach(sections[index], id: \.part) { row in
+                Toggle(isOn: Binding { row.isOn } set: { store.titleBarParts.setShown($0, row.part) }) {
+                    if let symbol = row.symbol {
+                        Label(row.title, systemImage: symbol)
+                    } else {
+                        Text(row.title)
+                    }
+                }
+            }
+        }
     }
 }
