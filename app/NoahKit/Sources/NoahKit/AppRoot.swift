@@ -33,6 +33,9 @@ public struct AppRoot: View {
         .onChange(of: state.panes.state) {
             state.savePanes()
         }
+        .onChange(of: state.panes.titleBarParts) {
+            state.saveTitleBarParts()
+        }
         .fileImporter(isPresented: $state.isChoosingWorkspace, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
                 state.openWorkspace(at: url)

@@ -12,6 +12,11 @@ public struct PaneConfiguration: Sendable {
     /// Lets panes be split, resized and expanded.
     public var allowsSplits = true
 
+    /// Lets the person choose which parts of a pane's title bar show, from a menu that a right click on the bar
+    /// brings up, or a long press where there is no pointer. When off there is no menu, and the bar shows what
+    /// `PaneStore.titleBarParts` says.
+    public var allowsTitleBarCustomization = true
+
     /// Enables the command palette, including the one shown in an empty tab or pane.
     public var showsCommandPalette = true
 

@@ -307,6 +307,41 @@ private final class Scratch {
         #expect(second.recentWorkspaces.map(\.url) == [closed.url.standardizedFileURL])
     }
 
+    @Test func theTitleBarsPartsComeBackOnTheNextLaunch() throws {
+        let suite = "NoahTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let first = AppState(restoringFrom: defaults)
+        #expect(first.panes.titleBarParts == PaneTitleBarParts(), "Everything shows until something is hidden")
+        first.panes.titleBarParts.toggle(.navigation)
+        first.panes.titleBarParts.toggle(.close)
+        first.saveTitleBarParts()
+
+        let second = AppState(restoringFrom: defaults)
+        #expect(second.panes.titleBarParts.hidden == [.navigation, .close])
+        second.panes.titleBarParts.toggle(.close)
+        second.saveTitleBarParts()
+        #expect(AppState(restoringFrom: defaults).panes.titleBarParts.hidden == [.navigation])
+    }
+
+    @Test func aSavedTitleBarPartThisBuildDoesNotKnowLeavesTheRestInPlace() throws {
+        let suite = "NoahTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // As a later build with a Float button might leave it.
+        defaults.set(Data(#"{"hidden":["float","breadcrumb"]}"#.utf8), forKey: "panes.titleBar")
+
+        let state = AppState(restoringFrom: defaults)
+        #expect(!state.panes.titleBarParts.shows(.breadcrumb))
+        #expect(state.panes.titleBarParts.shows(.navigation))
+
+        // Saving from this build keeps the part it doesn't know hidden for the later one.
+        state.panes.titleBarParts.toggle(.breadcrumb)
+        state.saveTitleBarParts()
+        #expect(AppState(restoringFrom: defaults).panes.titleBarParts.hidden == [PaneTitleBarPart(rawValue: "float")])
+    }
+
     @Test func aSavedLayoutKeepsOnlyWorkspacesThatHaveAFolder() throws {
         let scratch = try Scratch()
         let folder = WorkspaceFolder(url: scratch.url)

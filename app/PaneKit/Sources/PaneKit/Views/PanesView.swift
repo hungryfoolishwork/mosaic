@@ -18,6 +18,10 @@ import SwiftUI
 ///
 /// On macOS the top bar also hides while a workspace has a single tab, and the pane in the top leading corner
 /// takes the window buttons. See `PaneConfiguration.hidesTopBarForSingleTab`.
+///
+/// A right click on a pane's title bar brings up a menu that chooses which parts of the bar show, in every pane.
+/// The choice is `PaneStore.titleBarParts`, which is yours to save alongside the store's state. See
+/// `PaneConfiguration.allowsTitleBarCustomization`.
 public struct PanesView<Route: PaneRoute, Content: View>: View {
     private let store: PaneStore<Route>
     private let workspaceLabel: (String) -> PaneLabel

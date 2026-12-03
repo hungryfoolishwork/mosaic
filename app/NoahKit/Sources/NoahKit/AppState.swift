@@ -44,6 +44,7 @@ public final class AppState {
             panes: restored(PaneState<Route>.self, forKey: Self.panesKey) ?? PaneState(),
             folders: restored([WorkspaceFolder].self, forKey: Self.foldersKey) ?? [],
             recents: restored([WorkspaceFolder].self, forKey: Self.recentsKey) ?? [],
+            titleBarParts: restored(PaneTitleBarParts.self, forKey: Self.titleBarKey) ?? PaneTitleBarParts(),
             defaults: defaults
         )
     }
@@ -51,10 +52,12 @@ public final class AppState {
     /// - Parameters:
     ///   - state: A saved layout. Workspaces in it that have no folder are dropped.
     ///   - folders: The folders of the workspaces to open.
+    ///   - titleBarParts: Which parts of a pane's title bar show. Everything, unless some were hidden.
     ///   - defaults: Where changes are saved for the next launch. Nil saves nothing.
     init(
         panes state: PaneState<Route> = PaneState(), folders: [WorkspaceFolder] = [],
-        recents: [WorkspaceFolder] = [], defaults: UserDefaults?
+        recents: [WorkspaceFolder] = [], titleBarParts: PaneTitleBarParts = PaneTitleBarParts(),
+        defaults: UserDefaults?
     ) {
         var configuration = PaneConfiguration()
         configuration.palettePlaceholder = "Search"
@@ -71,7 +74,7 @@ public final class AppState {
             state.selectedWorkspaceID = state.workspaces.first?.id
         }
 
-        self.panes = PaneStore(state: state, configuration: configuration)
+        self.panes = PaneStore(state: state, configuration: configuration, titleBarParts: titleBarParts)
         self.defaults = defaults
         self.recentWorkspaces = recents
         self.markdownTheme = .named(defaults?.string(forKey: Self.themeKey))
@@ -147,6 +150,11 @@ public final class AppState {
         save(panes.state, forKey: Self.panesKey)
     }
 
+    /// Saves which parts of a pane's title bar show, so the choice made from the bar's menu outlasts the launch.
+    public func saveTitleBarParts() {
+        save(panes.titleBarParts, forKey: Self.titleBarKey)
+    }
+
     private func saveWorkspaces() {
         // Listed in the pane store's order, which is the order they were opened in.
         let folders = panes.workspaces.compactMap { workspaces[$0.id]?.folder }
@@ -160,6 +168,7 @@ public final class AppState {
     }
 
     private static let panesKey = "panes.state"
+    private static let titleBarKey = "panes.titleBar"
     private static let foldersKey = "workspaces.open"
     private static let recentsKey = "workspaces.recent"
     private static let themeKey = "markdown.theme"
