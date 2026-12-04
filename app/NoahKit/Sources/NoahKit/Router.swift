@@ -16,6 +16,14 @@ public enum Route: Identifiable, Hashable, Codable, Sendable {
 
     public var id: String { path }
 
+    /// The workspace path of the folder or file the route shows, or nil for a route that shows neither.
+    public var workspacePath: String? {
+        switch self {
+        case .settings: nil
+        case .folder(let path), .file(let path): path
+        }
+    }
+
     public var url: URL {
         URL(string: "\(Route.scheme)://\(path)")!
     }
