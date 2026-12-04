@@ -4,8 +4,9 @@ import SwiftUI
 /// The same workspaces, tabs and panes as `PanesView`, laid out for a phone.
 ///
 /// A phone has room for one pane at a time. The first screen lists the workspaces and the tabs in each.
-/// Choosing a tab shows its focused pane, and a switcher at the bottom reaches the tab's other panes. Tapping
-/// the title shows the workspace's tabs side by side, above a list of things a new tab can start from.
+/// Choosing a tab shows its focused pane. A swipe to either side, or a switcher at the bottom, reaches the
+/// tab's other panes. Tapping the title shows the workspace's tabs as cards, above a list of things a new tab
+/// can start from.
 ///
 /// It reads and changes the same `PaneStore` as `PanesView`, so a layout made in one shows in the other. Use it
 /// where the width is compact:

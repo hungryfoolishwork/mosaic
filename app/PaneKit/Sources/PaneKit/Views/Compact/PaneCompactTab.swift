@@ -6,7 +6,7 @@ import SwiftUI
 /// The bar at the top has the pane's title, which shows the workspace's tabs when tapped, and a menu of what
 /// can be done with the pane and its tab. Showing the tabs shrinks the pane onto its card among them, and
 /// choosing a card grows that tab's pane back out of it. The bar at the bottom switches between the tab's
-/// panes, adds one, and shows the command palette.
+/// panes, adds one, and shows the command palette. A swipe to either side also moves between the panes.
 struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
     let chrome: PaneCompactChrome<Route, Content>
     /// What the palette in an empty tab or pane can run.
@@ -103,20 +103,15 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
 
     // MARK: Panes
 
-    /// Every pane of the tab stays in the hierarchy, so switching between them keeps where each was scrolled
-    /// to. Only the focused pane is visible.
+    /// The tab's panes side by side, a screen each, in the order the switcher lists them. A swipe moves to the
+    /// pane beside the one showing. Every pane stays in the hierarchy, so each keeps where it was scrolled to.
     @ViewBuilder
     private func panes(of tab: PaneTab<Route>?) -> some View {
         if let tab, !tab.isEmpty {
-            ZStack {
-                ForEach(tab.panes) { pane in
-                    let isFocused = pane.id == tab.focusedPaneID
-                    content(of: pane, in: tab, isFocused: isFocused)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .opacity(isFocused ? 1 : 0)
-                        .allowsHitTesting(isFocused)
-                        .accessibilityHidden(!isFocused)
-                }
+            PaneCompactPager(panes: orderedPanes(of: tab), focusedID: tab.focusedPaneID) { id in
+                store.focus(id)
+            } page: { pane in
+                content(of: pane, in: tab, isFocused: pane.id == tab.focusedPaneID)
             }
             .id(tab.id)
         } else if store.configuration.showsCommandPalette {
@@ -346,6 +341,89 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
         }
         .padding(4)
         .glassEffect(.regular.interactive(), in: .capsule)
+    }
+}
+
+/// Panes laid out side by side, one to a screen, with the focused pane showing. Swiping to another pane gives
+/// it focus, and focus that moves some other way brings its pane into view.
+private struct PaneCompactPager<Route: PaneRoute, Page: View>: View {
+    let panes: [Pane<Route>]
+    let focusedID: UUID?
+    let focus: (UUID) -> Void
+    @ViewBuilder let page: (Pane<Route>) -> Page
+
+    @State private var position: ScrollPosition
+    /// The pane the scroll view is resting on, or passing over.
+    @State private var shownID: UUID?
+    /// Whether the scroll view is on its way to the focused pane, as it is to begin with. The panes it passes
+    /// on the way are not being chosen.
+    @State private var isFollowingFocus = true
+
+    init(
+        panes: [Pane<Route>], focusedID: UUID?, focus: @escaping (UUID) -> Void,
+        @ViewBuilder page: @escaping (Pane<Route>) -> Page
+    ) {
+        self.panes = panes
+        self.focusedID = focusedID
+        self.focus = focus
+        self.page = page
+        _position = State(initialValue: ScrollPosition(idType: UUID.self))
+        _shownID = State(initialValue: panes.first?.id)
+    }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 0) {
+                ForEach(panes) { pane in
+                    page(pane)
+                        .frame(maxHeight: .infinity)
+                        .containerRelativeFrame(.horizontal)
+                        .accessibilityHidden(pane.id != focusedID)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition($position)
+        .scrollIndicators(.hidden)
+        // A pane on its own has nowhere to be swiped to, and shouldn't pull away from the edge.
+        .scrollDisabled(panes.count < 2)
+        .onScrollGeometryChange(for: Int.self) { geometry in
+            // Which pane fills most of the screen.
+            let width = geometry.containerSize.width
+            return width > 0 ? Int((geometry.contentOffset.x / width).rounded()) : 0
+        } action: { _, index in
+            guard panes.indices.contains(index) else { return }
+            show(panes[index].id)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            // Starts on the focused pane, not on the first. And each pane is as wide as the screen, so a new
+            // width would leave the scroll view between two of them.
+            guard let index = panes.firstIndex(where: { $0.id == focusedID }) else { return }
+            isFollowingFocus = panes[index].id != shownID
+            position.scrollTo(x: CGFloat(index) * width)
+        }
+        .onScrollPhaseChange { _, phase in
+            // A finger on the screen takes over from wherever the scroll view was headed.
+            if phase == .interacting { isFollowingFocus = false }
+        }
+        .onChange(of: focusedID) {
+            guard let focusedID, focusedID != shownID else { return }
+            isFollowingFocus = true
+            withAnimation(.snappy(duration: 0.3)) { position.scrollTo(id: focusedID) }
+        }
+    }
+
+    /// Notes the pane that has come into view, and gives it focus when it was swiped to.
+    private func show(_ id: UUID) {
+        shownID = id
+        if id == focusedID {
+            isFollowingFocus = false
+        } else if !isFollowingFocus {
+            focus(id)
+        }
     }
 }
 
