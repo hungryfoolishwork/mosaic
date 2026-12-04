@@ -27,6 +27,15 @@ public enum WorkspacePath {
         folder.isEmpty ? name : "\(folder)/\(name)"
     }
 
+    /// The item directly inside `folder` that is `path` or holds it, or nil when `path` isn't inside `folder`.
+    public static func child(of folder: String, containing path: String) -> String? {
+        let parts = path.split(separator: "/")
+        let depth = folder.split(separator: "/").count
+        guard parts.count > depth else { return nil }
+        let child = parts.prefix(depth + 1).joined(separator: "/")
+        return parent(of: child) == folder ? child : nil
+    }
+
     /// The path a reference written in a file leads to, such as a link or a picture's source. A reference is
     /// relative to the `folder` holding the file, or to the top of the workspace when it starts with "/".
     /// Nil when it would leave the workspace.

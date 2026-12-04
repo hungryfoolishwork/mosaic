@@ -72,6 +72,9 @@ enum FileFormat {
 // MARK: Folders
 
 /// Lists a folder's contents. Clicking an item opens it in the same pane.
+///
+/// On the Mac the list in the focused pane also answers the keyboard: the up and down arrows move a selection
+/// through the rows, and Return opens the selected one.
 struct FolderView: View {
     let files: WorkspaceFiles
     let path: String
@@ -79,8 +82,20 @@ struct FolderView: View {
 
     /// Nil until the folder has been read. A folder that can't be read is `.failure`.
     @State private var listing: Result<[FileEntry], ListingError>?
+    /// The row the keyboard has chosen. Pointing at a row doesn't move it.
+    @State private var selection: FolderSelection
 
     private struct ListingError: Error {}
+
+    /// The view is made afresh each time a pane arrives at a folder, so the selection starts from where the
+    /// pane's history says it came from.
+    init(files: WorkspaceFiles, path: String, context: PaneContext<Route>) {
+        self.files = files
+        self.path = path
+        self.context = context
+        let history = context.store.workspace?.tab(context.tabID)?.pane(context.paneID)?.history
+        _selection = State(initialValue: FolderSelection(arrivingIn: path, history: history ?? PaneHistory()))
+    }
 
     var body: some View {
         Group {
@@ -103,29 +118,56 @@ struct FolderView: View {
         .task(id: Load(path: path, root: files.root, revision: files.revision(of: path))) {
             let entries = await files.loadEntries(in: path)
             guard !Task.isCancelled else { return }
+            // The selection keeps its place in a list that has changed.
+            selection.follow(entries ?? [], from: (try? listing?.get()) ?? [])
             listing = entries.map { .success($0) } ?? .failure(ListingError())
         }
     }
 
     private func list(_ entries: [FileEntry]) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                    Button {
-                        context.navigate(to: entry.route)
-                    } label: {
-                        // Every other row is shaded, so a name is easy to follow across to its end.
-                        FileRow(entry: entry, isShaded: !index.isMultiple(of: 2))
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                        let isSelected = entry.path == selection.path
+                        Button {
+                            context.navigate(to: entry.route)
+                        } label: {
+                            // Every other row is shaded, so a name is easy to follow across to its end.
+                            FileRow(entry: entry, isShaded: !index.isMultiple(of: 2), isSelected: isSelected)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                        .contextMenu {
+                            Button("Open in New Tab") { context.open(entry.route, in: .newTab) }
+                            Button("Open to the Right") { context.open(entry.route, in: .split(.right)) }
+                            Button("Open Below") { context.open(entry.route, in: .split(.down)) }
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button("Open in New Tab") { context.open(entry.route, in: .newTab) }
-                        Button("Open to the Right") { context.open(entry.route, in: .split(.right)) }
-                        Button("Open Below") { context.open(entry.route, in: .split(.down)) }
+                }
+                .padding(8)
+            }
+            .onAppear {
+                // Arriving with a row selected, such as the folder just come back from, starts with it in view.
+                if let path = selection.path {
+                    proxy.scrollTo(path, anchor: .center)
+                }
+            }
+            // Only the focused pane's list answers, and not while the palette is up over it.
+            .onFolderKey(isEnabled: context.isFocused && !context.store.isPalettePresented) { key in
+                switch key {
+                case .up, .down:
+                    selection.move(by: key == .down ? 1 : -1, in: entries)
+                    // Without an anchor the list scrolls only as far as it takes to show all of the row.
+                    if let path = selection.path {
+                        proxy.scrollTo(path)
+                    }
+                case .open:
+                    if let entry = entries.first(where: { $0.path == selection.path }) {
+                        context.navigate(to: entry.route)
                     }
                 }
             }
-            .padding(8)
         }
     }
 }
@@ -134,6 +176,8 @@ struct FolderView: View {
 private struct FileRow: View {
     let entry: FileEntry
     let isShaded: Bool
+    /// Whether this is the row the keyboard has chosen.
+    let isSelected: Bool
 
     // Rows are sized for a pointer on the Mac and for a finger elsewhere.
     #if os(macOS)
@@ -161,7 +205,10 @@ private struct FileRow: View {
         .padding(.trailing, 4)
         .frame(height: height)
         .background {
-            if isShaded {
+            // The selection's fill stands in for the shading, so it looks the same on either kind of row.
+            if isSelected {
+                RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.1))
+            } else if isShaded {
                 RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.03))
             }
         }

@@ -5,7 +5,7 @@ import Testing
 @testable import NoahKit
 
 /// A folder in the temporary directory that is removed when the test ends.
-private final class Scratch {
+final class Scratch {
     let url: URL
 
     init() throws {
