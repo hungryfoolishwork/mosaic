@@ -38,6 +38,10 @@ enum PaneMetrics {
     static let chipWidths: ClosedRange<CGFloat> = 72...200
     /// How far a floating pane's edge can be grabbed from, to either side of it, to resize the pane.
     static let floatGrip: CGFloat = 4
+    /// How a floating pane turns into its chip when it is minimized, and back into a pane again.
+    static let minimize = Animation.snappy(duration: minimizeDuration)
+    /// How long a pane takes to get to its chip. The chip itself shows once the pane has arrived.
+    static let minimizeDuration: TimeInterval = 0.3
 }
 
 extension Font {
@@ -82,44 +86,49 @@ extension Color {
 extension View {
 
     /// Fills `shape` with the surface color behind the view and draws a hairline outline around it.
-    func paneSurface(_ shape: some InsettableShape, outline: PaneOutline) -> some View {
-        background {
-            shape
-                .fill(Color.paneSurface)
-                .shadow(color: .black.opacity(outline.shadowOpacity), radius: 0.5)
+    ///
+    /// A floating pane's surface is see-through, with what is beneath it blurred, and a shadow lifts it off the
+    /// panes it is over. `floating` is how much of that the surface is, from 0 to 1, and `solid` how much of
+    /// the plain surface, so it can turn from one into the other by degrees. Both are drawn behind the view,
+    /// so the view itself stays the same one and keeps its state when a pane starts or stops floating.
+    func paneSurface(
+        _ shape: some InsettableShape, outline: PaneOutline, floating: Double = 0, solid: Double? = nil
+    ) -> some View {
+        let solid = solid ?? 1 - floating
+        return background {
+            if floating > 0 {
+                ZStack {
+                    // The fill is see-through, so the shadows are cut away from behind it. Otherwise they
+                    // would darken it.
+                    shape
+                        .fill(.black)
+                        .shadow(color: .black.opacity(0.2), radius: 16, y: 16)
+                        .shadow(color: .black.opacity(outline.shadowOpacity), radius: 0.5)
+                        .mask {
+                            Rectangle()
+                                .padding(-80)
+                                .overlay { shape.blendMode(.destinationOut) }
+                                .compositingGroup()
+                        }
+                    // The blur keeps text beneath from showing through as text.
+                    shape.fill(.ultraThinMaterial)
+                    shape.fill(Color.paneSurface.opacity(0.75))
+                }
+                .opacity(floating)
+                // The amounts say how much of each shows. A fade of its own as one comes or goes would
+                // leave the surface thinner than asked for.
+                .transition(.identity)
+            }
+            if solid > 0 {
+                shape
+                    .fill(Color.paneSurface)
+                    .shadow(color: .black.opacity(outline.shadowOpacity), radius: 0.5)
+                    .opacity(solid)
+                    .transition(.identity)
+            }
         }
         .overlay {
             // The hairline shadow can't be seen in dark mode, so a light edge stands in for it there.
-            shape
-                .strokeBorder(Color.dynamic(light: .clear, dark: Color(white: 1, opacity: outline.edgeOpacity)), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-    }
-}
-
-extension View {
-
-    /// The surface of a floating pane: see-through, with what is beneath it blurred, and lifted off the panes
-    /// by a shadow.
-    func paneFloatingSurface(_ shape: some InsettableShape, outline: PaneOutline) -> some View {
-        background {
-            // The fill is see-through, so the shadows are cut away from behind it. Otherwise they would
-            // darken it.
-            shape
-                .fill(.black)
-                .shadow(color: .black.opacity(0.2), radius: 16, y: 16)
-                .shadow(color: .black.opacity(outline.shadowOpacity), radius: 0.5)
-                .mask {
-                    Rectangle()
-                        .padding(-80)
-                        .overlay { shape.blendMode(.destinationOut) }
-                        .compositingGroup()
-                }
-            // The blur keeps text beneath from showing through as text.
-            shape.fill(.ultraThinMaterial)
-            shape.fill(Color.paneSurface.opacity(0.75))
-        }
-        .overlay {
             shape
                 .strokeBorder(Color.dynamic(light: .clear, dark: Color(white: 1, opacity: outline.edgeOpacity)), lineWidth: 1)
                 .allowsHitTesting(false)

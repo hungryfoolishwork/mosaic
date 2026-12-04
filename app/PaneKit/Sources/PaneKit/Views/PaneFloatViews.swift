@@ -165,9 +165,15 @@ struct PaneFloatResizer: View {
 /// its pane back to where it was floating.
 struct PaneMinimizedBar<Route: PaneRoute>: View {
     let panes: [Pane<Route>]
+    /// The coordinate space the chips' frames are reported in.
+    let space: String
     let description: (Pane<Route>) -> PaneDescription<Route>
     let restore: (UUID) -> Void
     let close: (UUID) -> Void
+    /// Told where each pane's chip is, for the pane to shrink into.
+    let onFrameChange: (UUID, CGRect) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { proxy in
@@ -179,6 +185,10 @@ struct PaneMinimizedBar<Route: PaneRoute>: View {
                         } close: {
                             close(pane.id)
                         }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frame in
+                            onFrameChange(pane.id, frame)
+                        }
+                        .transition(.paneChip(reduceMotion: reduceMotion))
                     }
                 }
                 // Room for the chips' hairline outlines, which the scroll view would otherwise clip.
@@ -192,8 +202,19 @@ struct PaneMinimizedBar<Route: PaneRoute>: View {
     }
 }
 
+extension AnyTransition {
+
+    /// How a chip comes and goes. Its pane turns into it, so the chip shows once the pane has got there, and
+    /// goes the moment the pane sets off again. With less motion asked for, the pane fades and so does the chip.
+    static func paneChip(reduceMotion: Bool) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        let arrival = Animation.linear(duration: 0.05).delay(PaneMetrics.minimizeDuration)
+        return .asymmetric(insertion: .opacity.animation(arrival), removal: .identity)
+    }
+}
+
 /// A minimized pane: its icon and title, and a close button that shows while the pointer is over the chip.
-private struct PaneChip<Route: PaneRoute>: View {
+struct PaneChip<Route: PaneRoute>: View {
     let description: PaneDescription<Route>
     let restore: () -> Void
     let close: () -> Void

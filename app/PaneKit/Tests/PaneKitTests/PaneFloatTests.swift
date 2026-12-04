@@ -345,3 +345,56 @@ import Testing
         #expect(drag.frame(of: a) == nil)
     }
 }
+
+#if os(macOS)
+import AppKit
+import SwiftUI
+
+@MainActor
+@Suite struct PaneFloatViewTests {
+
+    /// Counts how often each pane's content has appeared, which it does again when it is built anew.
+    @MainActor
+    final class Appearances {
+        var counts: [String: Int] = [:]
+    }
+
+    @Test func aPaneKeepsItsContentWhenItFloatsIsMinimizedAndDocks() throws {
+        _ = NSApplication.shared
+        let store = PaneStore<String>()
+        store.open("a")
+        store.open("b", in: .split(.right))
+        let b = try #require(store.focusedPane?.id)
+        let appearances = Appearances()
+
+        let view = PanesView(store) { PaneDescription($0) } content: { context in
+            Text(context.route)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear { appearances.counts[context.route, default: 0] += 1 }
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+            styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: view)
+        func settle() {
+            window.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        }
+        settle()
+        #expect(appearances.counts == ["a": 1, "b": 1])
+
+        store.toggleFloating(b)
+        settle()
+        store.minimize(b)
+        settle()
+        store.restore(b)
+        settle()
+        store.toggleFloating(b)
+        settle()
+        #expect(store.tab?.isFloating(b) == false)
+        #expect(appearances.counts == ["a": 1, "b": 1], "A pane built again would lose its place and its state")
+    }
+}
+#endif

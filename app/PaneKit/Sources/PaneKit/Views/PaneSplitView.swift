@@ -50,6 +50,12 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
     @GestureState private var move: PaneMove?
     /// The floating pane being dragged or resized, and where the pointer has taken it.
     @State private var floatDrag = PaneFloatDrag()
+    /// Where the chip of each minimized pane is, in the tab's area. A pane shrinks into its chip.
+    @State private var chipFrames: [UUID: CGRect] = [:]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The coordinate space of the panes and the chips below them. Its origin is the origin of the tab's area.
+    private static var space: String { "PaneSplitView.chips" }
 
     var body: some View {
         let minimized = tab.minimizedPanes
@@ -57,15 +63,35 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
         VStack(spacing: PaneMetrics.gutter) {
             panes
             if !minimized.isEmpty {
-                PaneMinimizedBar(panes: minimized, description: description) { id in
+                PaneMinimizedBar(panes: minimized, space: Self.space, description: description) { id in
                     store.restore(id)
                 } close: { id in
                     store.closePane(id)
+                } onFrameChange: { id, frame in
+                    chipFrames[id] = frame
                 }
-                .transition(.opacity)
+                .transition(.paneChip(reduceMotion: reduceMotion))
             }
         }
-        .animation(.easeInOut(duration: 0.15), value: minimized.map(\.id))
+        .coordinateSpace(.named(Self.space))
+        .animation(PaneMetrics.minimize, value: minimized.map(\.id))
+        .onChange(of: tab.panes.map(\.id)) { _, ids in
+            chipFrames = chipFrames.filter { ids.contains($0.key) }
+        }
+    }
+
+    /// How a pane goes out of sight when it is minimized, and comes back.
+    private func minimizedFade(_ isMinimized: Bool) -> Animation? {
+        guard !reduceMotion else { return .easeInOut(duration: 0.15) }
+        return isMinimized ? .linear(duration: 0.08).delay(PaneMetrics.minimizeDuration + 0.02) : nil
+    }
+
+    /// Where a minimized pane goes: its chip, or where a new chip appears before it has been laid out.
+    private func chipFrame(of paneID: UUID, in bounds: CGRect) -> CGRect {
+        let width = PaneMetrics.chipWidths.lowerBound * 2
+        return chipFrames[paneID] ?? CGRect(
+            x: bounds.maxX - width, y: bounds.maxY + PaneMetrics.gutter, width: width, height: PaneMetrics.chipHeight
+        )
     }
 
     private var panes: some View {
@@ -84,7 +110,7 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                     // How far up the pile of floating panes this one is. Nil for a pane that isn't showing as one.
                     let level = floating.firstIndex { $0.id == pane.id }
                     let isVisible = visible.frames[pane.id] != nil || level != nil
-                    // A minimized pane stays where it was floating, out of sight.
+                    // A minimized pane keeps the frame it was floating at. It is squeezed into its chip.
                     let frame = visible.frames[pane.id] ?? level.map { floating[$0].frame }
                         ?? tab.float(pane.id)?.frame(in: bounds) ?? resting[pane.id] ?? bounds
                     // Whatever floats above this pane takes the clicks that land on it.
@@ -92,13 +118,20 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                         float.frame.insetBy(dx: -PaneMetrics.floatGrip, dy: -PaneMetrics.floatGrip)
                             .offsetBy(dx: -frame.minX, dy: -frame.minY)
                     }
+                    let isMinimized = tab.float(pane.id)?.isMinimized == true
                     PanePlacement(
-                        paneID: pane.id, frame: frame, bounds: bounds, isFloating: level != nil, drag: floatDrag
+                        paneID: pane.id, frame: frame, bounds: bounds, isFloating: level != nil,
+                        outline: tab.focusedPaneID == pane.id ? .focused : .faint,
+                        chip: chipFrame(of: pane.id, in: bounds), minimized: isMinimized && !reduceMotion ? 1 : 0,
+                        drag: floatDrag
                     ) {
                         store.setFloatFrame($0, of: pane.id)
+                    } chipLabel: {
+                        PaneChip(description: description(of: pane), restore: {}, close: {})
                     } content: {
                         PaneCard(
-                            store: store, tab: tab, pane: pane, isActive: isActive, isFloating: level != nil,
+                            store: store, tab: tab, pane: pane, isActive: isActive,
+                            isFloating: level != nil || isMinimized,
                             windowRole: windowRole(of: pane.id, corner: corner?.key), covered: covered,
                             commands: commands, description: description(of: pane), content: content, move: _move
                         ) { location in
@@ -116,11 +149,16 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                             }
                         }
                     }
+                    .animation(PaneMetrics.minimize, value: isMinimized)
                     .opacity(isVisible ? 1 : 0)
+                    // A pane that has turned into its chip gives way to the chip once it is there, and one
+                    // turning back is in sight from the start.
+                    .animation(minimizedFade(isMinimized), value: isMinimized)
                     .allowsHitTesting(isVisible)
                     .accessibilityHidden(!isVisible)
-                    // Floating panes sit above the split, its dividers and a drop's highlight.
-                    .zIndex(level.map { Double(10 + $0) } ?? (isVisible ? 1 : 0))
+                    // Floating panes sit above the split, its dividers and a drop's highlight. So does one on
+                    // its way into its chip, or out of it.
+                    .zIndex(level.map { Double(10 + $0) } ?? (isMinimized ? 500 : isVisible ? 1 : 0))
                 }
                 ForEach(visible.dividers) { divider in
                     handle(for: divider)
@@ -142,7 +180,8 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
             .environment(floatDrag)
             .animation(dragOrigin == nil ? .easeInOut(duration: 0.15) : nil, value: tab.layout)
             .animation(.easeInOut(duration: 0.15), value: tab.expandedPaneID)
-            .animation(.easeInOut(duration: 0.15), value: floating.map(\.id))
+            // Not for a pane that is minimized or brought back, which takes its time getting to its chip.
+            .animation(.easeInOut(duration: 0.15), value: Set(tab.floats.map(\.id)))
             .animation(.easeInOut(duration: 0.1), value: drop)
         }
         // Floating panes are placed in this area and kept inside it, whichever tab they are in.
@@ -261,12 +300,16 @@ private struct PaneMoveChip<Route: PaneRoute>: View {
     }
 }
 
-/// Puts a pane where it goes in the tab's area. A floating pane that is being dragged or resized goes where
-/// the drag has taken it.
+/// Draws a pane as a rounded card and puts it where it goes in the tab's area.
 ///
-/// Only this view reads the drag, so a step of it moves the one pane and leaves the rest of the window as it
-/// was.
-private struct PanePlacement<Content: View>: View {
+/// A floating pane that is being dragged or resized goes where the drag has taken it. Only this view reads the
+/// drag, so a step of it moves the one pane and leaves the rest of the window as it was.
+///
+/// A minimized pane turns into its chip: the card takes the chip's place and size, with what was in it
+/// shrinking away as the chip's icon and title come in. The card then looks just like the chip in the row
+/// below, which takes over from it. Everything about the change follows `minimized`, which is animated, so
+/// the card's outline, what is in it and where it is stay in step.
+private struct PanePlacement<Content: View, Chip: View>: View, @preconcurrency Animatable {
     let paneID: UUID
     /// Where the pane rests, in the tab's area.
     let frame: CGRect
@@ -274,16 +317,57 @@ private struct PanePlacement<Content: View>: View {
     let bounds: CGRect
     /// Whether the pane is showing as a floating one.
     let isFloating: Bool
+    let outline: PaneOutline
+    /// Where the pane's chip is, or would be, in the tab's area.
+    let chip: CGRect
+    /// How far the pane is toward being its chip: 0 for a pane, 1 for a chip.
+    var minimized: CGFloat
     let drag: PaneFloatDrag
     /// Keeps the frame a drag ended on.
     let commit: (CGRect) -> Void
+    /// The pane's chip, as it is drawn in the row of minimized panes.
+    @ViewBuilder let chipLabel: Chip
     @ViewBuilder let content: Content
+
+    var animatableData: CGFloat {
+        get { minimized }
+        set { minimized = newValue }
+    }
 
     var body: some View {
         let frame = (isFloating ? drag.frame(of: paneID) : nil) ?? frame
+        let progress = min(max(minimized, 0), 1)
+        let card = Self.card(from: frame, to: chip, progress: progress)
+        let shape = RoundedRectangle(cornerRadius: PaneMetrics.paneRadius)
 
         content
+            // What is in the pane keeps its size on the way to the chip, so nothing in it is laid out again.
+            // It shrinks with the card's width, and the card cuts off what no longer fits.
             .frame(width: frame.width, height: frame.height)
+            // Moves what is in the pane as one thing. Without it each view inside works out where it is
+            // again at every step of a drag.
+            .geometryGroup()
+            // Gone by the time the card is most of the way there, as the chip's label comes in.
+            .opacity(1 - Self.ramp(progress, from: 0.2, to: 0.7))
+            .scaleEffect(card.width / max(frame.width, 1), anchor: .topLeading)
+            .frame(width: card.width, height: card.height, alignment: .topLeading)
+            .overlay(alignment: .top) {
+                if progress > 0 {
+                    chipLabel
+                        .opacity(Self.ramp(progress, from: 0.5, to: 0.9))
+                        .transition(.identity)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .clipShape(shape)
+            // A floating pane's see-through surface turns solid early on, so the card stays a card all the
+            // way to the chip. Its shadow goes more slowly.
+            .paneSurface(
+                shape, outline: progress > 0 ? .faint : outline,
+                floating: isFloating || progress > 0 ? 1 - progress : 0,
+                solid: isFloating || progress > 0 ? Self.ramp(progress, from: 0, to: 0.3) : 1
+            )
             .overlay {
                 if isFloating {
                     PaneFloatResizer(frame: frame, bounds: bounds) { resized in
@@ -294,15 +378,26 @@ private struct PanePlacement<Content: View>: View {
                     }
                 }
             }
-            // Moves the pane as one thing. Without it each view inside works out where it is again at every
-            // step of a drag.
-            .geometryGroup()
-            .position(x: frame.midX, y: frame.midY)
+            .position(x: card.midX, y: card.midY)
+    }
+
+    /// How far `progress` is from one point to another, from 0 to 1.
+    static func ramp(_ progress: CGFloat, from start: CGFloat, to end: CGFloat) -> CGFloat {
+        min(max((progress - start) / (end - start), 0), 1)
+    }
+
+    /// Where the card is, part of the way from the pane's frame to its chip's.
+    static func card(from frame: CGRect, to chip: CGRect, progress: CGFloat) -> CGRect {
+        func mix(_ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * progress }
+        return CGRect(
+            x: mix(frame.minX, chip.minX), y: mix(frame.minY, chip.minY),
+            width: mix(frame.width, chip.width), height: mix(frame.height, chip.height)
+        )
     }
 }
 
-/// A pane: its title bar above the app's content, drawn as a rounded card. An empty pane shows the command
-/// palette where its content would be.
+/// What is inside a pane: its title bar above the app's content. An empty pane shows the command palette where
+/// its content would be. `PanePlacement` draws the card around it.
 private struct PaneCard<Route: PaneRoute, Content: View>: View {
     let store: PaneStore<Route>
     let tab: PaneTab<Route>
@@ -324,8 +419,6 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
     var body: some View {
         // Whether this is the pane the keyboard and the commands go to.
         let isFocused = tab.focusedPaneID == pane.id && isActive
-        let shape = RoundedRectangle(cornerRadius: PaneMetrics.paneRadius)
-        let outline: PaneOutline = tab.focusedPaneID == pane.id ? .focused : .faint
 
         VStack(spacing: 0) {
             PaneTitleBar(
@@ -347,8 +440,6 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
             // A minimum of zero keeps content that wants more room from pushing the card past its frame.
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         }
-        .clipShape(shape)
-        .modifier(PaneCardSurface(shape: shape, outline: outline, isFloating: isFloating))
         .onPaneClick(isEnabled: isActive, covered: covered) { store.focus(pane.id) }
     }
 
@@ -372,21 +463,6 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
         .onChange(of: isFocused) {
             // A prompt belongs to the pane it was asked in, so it doesn't follow focus to another empty pane.
             if !isFocused { store.palettePromptID = nil }
-        }
-    }
-}
-
-/// A pane's background and outline. A floating pane is see-through and casts a shadow on the panes beneath.
-private struct PaneCardSurface<S: InsettableShape>: ViewModifier {
-    let shape: S
-    let outline: PaneOutline
-    let isFloating: Bool
-
-    func body(content: Content) -> some View {
-        if isFloating {
-            content.paneFloatingSurface(shape, outline: outline)
-        } else {
-            content.paneSurface(shape, outline: outline)
         }
     }
 }
