@@ -22,6 +22,10 @@ import SwiftUI
 /// A phone has no room for a window of split panes. Use `PanesCompactView` there, which shows the same store
 /// one pane at a time.
 ///
+/// A pane can be lifted out of the split to float over the tab's other panes, where it is dragged by its title
+/// bar and resized from its edges. A floating pane can be minimized to a chip below the panes. Where it floats
+/// is part of `PaneStore.state`, so it is saved with the rest.
+///
 /// A right click on a pane's title bar brings up a menu that chooses which parts of the bar show, in every pane.
 /// The choice is `PaneStore.titleBarParts`, which is yours to save alongside the store's state. See
 /// `PaneConfiguration.allowsTitleBarCustomization`.
@@ -186,6 +190,18 @@ extension PaneStore {
         let listed = builtIn.map { $0.compactMap(command) } ?? builtInCommands
         var sections = [PaneCommandSection(commands: listed.filter { $0.id != PaneBuiltInCommand.commandPalette.commandID })]
         sections += commands
+
+        // A minimized pane takes no focus, so this is how the keyboard brings one back.
+        if let tab, !tab.minimizedPanes.isEmpty {
+            let commands = tab.minimizedPanes.map { pane in
+                let description = pane.route.map(describe)
+                return PaneCommand(
+                    id: "panekit.restore.\(pane.id)", title: "Show \(description?.title ?? configuration.newPaneTitle)",
+                    icon: description?.icon, keywords: ["minimized", "restore", "pane"]
+                ) { self.restore(pane.id) }
+            }
+            sections.append(PaneCommandSection("Minimized", commands: commands))
+        }
 
         if configuration.showsTabs, let workspace, workspace.tabs.count > 1 {
             let commands = workspace.tabs.map { tab in

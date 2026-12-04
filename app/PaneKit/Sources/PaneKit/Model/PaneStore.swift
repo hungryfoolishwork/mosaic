@@ -24,6 +24,10 @@ public final class PaneStore<Route: PaneRoute> {
     /// The tab whose title is being edited in the tab bar.
     public internal(set) var renamingTabID: UUID?
 
+    /// The size of the area a tab's panes are laid out in, as the view last reported it. Floating panes are
+    /// placed and kept inside it. Zero until the view has been on screen.
+    @ObservationIgnored public var paneAreaSize: CGSize = .zero
+
     public init(
         state: PaneState<Route> = PaneState(), configuration: PaneConfiguration = PaneConfiguration(),
         titleBarParts: PaneTitleBarParts = PaneTitleBarParts()
@@ -205,6 +209,8 @@ public final class PaneStore<Route: PaneRoute> {
                     return
                 }
                 if case .split(let direction) = target {
+                    // Beside a floating pane this goes into the split instead, since a floating pane has no
+                    // split of its own.
                     tab.addPane(route, beside: anchor, direction: direction)
                 } else {
                     tab.updateHistory(of: anchor) { $0.push(route) }
@@ -219,11 +225,14 @@ public final class PaneStore<Route: PaneRoute> {
     public func split(_ direction: SplitDirection, pane id: UUID? = nil) {
         guard configuration.allowsSplits else { return }
         let startsEmpty = configuration.showsCommandPalette
+        var didSplit = false
         updatePane(id) { tab, paneID in
-            guard let pane = tab.pane(paneID) else { return }
+            // A floating pane isn't split.
+            guard let pane = tab.pane(paneID), !tab.isFloating(paneID) else { return }
             tab.addPane(startsEmpty ? nil : pane.route, beside: paneID, direction: direction)
+            didSplit = true
         }
-        if startsEmpty {
+        if startsEmpty, didSplit {
             dismissPalette()
         }
     }
@@ -248,12 +257,21 @@ public final class PaneStore<Route: PaneRoute> {
     }
 
     public func focus(_ id: UUID) {
-        guard workspace?.tab(containing: id)?.focusedPaneID != id else { return }
+        guard let tab = workspace?.tab(containing: id), tab.focusedPaneID != id || tab.float(id)?.isMinimized == true else {
+            return
+        }
         updatePane(id) { tab, paneID in tab.focus(paneID) }
     }
 
     public func focusNeighbor(_ direction: SplitDirection) {
-        updatePane(nil) { tab, _ in tab.focusNeighbor(direction) }
+        let bounds = paneBounds
+        updatePane(nil) { tab, _ in tab.focusNeighbor(direction, in: bounds, spacing: PaneMetrics.gutter) }
+    }
+
+    /// The pane focus would go to from the focused one in a direction, floating panes included.
+    func focusNeighborID(_ direction: SplitDirection) -> UUID? {
+        guard let tab, let id = tab.focusedPaneID else { return nil }
+        return tab.neighbor(of: id, toward: direction, in: paneBounds, spacing: PaneMetrics.gutter)
     }
 
     /// Moves a pane one step in a direction within its tab. Without an ID, moves the focused pane.
@@ -271,6 +289,43 @@ public final class PaneStore<Route: PaneRoute> {
     public func toggleExpanded(_ id: UUID? = nil) {
         guard configuration.allowsSplits else { return }
         updatePane(id) { tab, paneID in tab.toggleExpanded(paneID) }
+    }
+
+    // MARK: Floating panes
+
+    /// Lifts a pane out of the split to float over the tab's other panes, or puts a floating pane back in the
+    /// split. A pane that is alone in the split stays there.
+    public func toggleFloating(_ id: UUID? = nil) {
+        guard configuration.allowsSplits else { return }
+        let bounds = paneBounds
+        updatePane(id) { tab, paneID in
+            if tab.isFloating(paneID) {
+                tab.dockPane(paneID)
+            } else {
+                tab.floatPane(paneID, in: bounds)
+            }
+        }
+    }
+
+    /// Puts a floating pane away as a chip at the bottom of the tab. Only a floating pane can be minimized.
+    public func minimize(_ id: UUID? = nil) {
+        updatePane(id) { tab, paneID in tab.minimizePane(paneID) }
+    }
+
+    /// Brings a minimized pane back to where it was floating, and focuses it.
+    public func restore(_ id: UUID) {
+        updatePane(id) { tab, paneID in tab.focus(paneID) }
+    }
+
+    /// Moves or resizes a floating pane, keeping it inside the tab's area.
+    func setFloatFrame(_ frame: CGRect, of id: UUID) {
+        let bounds = paneBounds
+        updatePane(id) { tab, paneID in tab.setFloatFrame(frame, of: paneID, in: bounds) }
+    }
+
+    /// The area a tab's panes are laid out in, or a stand-in for it before the view has reported one.
+    var paneBounds: CGRect {
+        paneAreaSize.width > 0 && paneAreaSize.height > 0 ? CGRect(origin: .zero, size: paneAreaSize) : PaneTab<Route>.assumedBounds
     }
 
     public func goBack(_ id: UUID? = nil) {

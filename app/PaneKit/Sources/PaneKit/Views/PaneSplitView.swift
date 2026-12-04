@@ -26,10 +26,12 @@ public struct PaneContext<Route: PaneRoute> {
     }
 }
 
-/// Lays out one tab's panes and the dividers between them.
+/// Lays out one tab's panes and the dividers between them. Floating panes are drawn over the split, and
+/// minimized ones are a row of chips below it.
 ///
 /// Panes are positioned from computed frames rather than nested stacks, so a pane keeps its view identity,
-/// and with it its scroll position and other state, when the layout around it changes.
+/// and with it its scroll position and other state, when the layout around it changes. That goes for a pane
+/// that starts to float or is minimized too.
 struct PaneSplitView<Route: PaneRoute, Content: View>: View {
     let store: PaneStore<Route>
     let tab: PaneTab<Route>
@@ -46,45 +48,79 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
     @State private var dragOrigin: Double?
     /// The pane being dragged to a new place, and where the pointer has taken it.
     @GestureState private var move: PaneMove?
+    /// The floating pane being dragged or resized, and where the pointer has taken it.
+    @State private var floatDrag = PaneFloatDrag()
 
     var body: some View {
+        let minimized = tab.minimizedPanes
+
+        VStack(spacing: PaneMetrics.gutter) {
+            panes
+            if !minimized.isEmpty {
+                PaneMinimizedBar(panes: minimized, description: description) { id in
+                    store.restore(id)
+                } close: { id in
+                    store.closePane(id)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.15), value: minimized.map(\.id))
+    }
+
+    private var panes: some View {
         GeometryReader { proxy in
             let bounds = CGRect(origin: .zero, size: proxy.size)
             let visible = tab.arrangement(in: bounds, spacing: PaneMetrics.gutter)
             // Panes hidden behind an expanded one keep their split frames, so they don't lay out again.
             let resting = tab.layout?.arrangement(in: bounds, spacing: PaneMetrics.gutter).frames ?? [:]
+            let floating = tab.floatFrames(in: bounds)
             let drop = move.flatMap { dropTarget(for: $0.paneID, at: $0.location, in: visible) }
             // The pane in the top leading corner takes the window buttons.
             let corner = holdsWindowControls ? visible.frames.first { $0.value.minX < 1 && $0.value.minY < 1 } : nil
 
             ZStack(alignment: .topLeading) {
                 ForEach(tab.panes) { pane in
-                    let isVisible = visible.frames[pane.id] != nil
-                    let frame = visible.frames[pane.id] ?? resting[pane.id] ?? bounds
-                    PaneCard(
-                        store: store, tab: tab, pane: pane, isActive: isActive,
-                        windowRole: windowRole(of: pane.id, corner: corner?.key), commands: commands,
-                        description: description(of: pane), content: content, move: _move
-                    ) { location in
-                        if let target = dropTarget(for: pane.id, at: location, in: visible) {
-                            store.movePane(pane.id, beside: target.paneID, direction: target.direction)
+                    // How far up the pile of floating panes this one is. Nil for a pane that isn't showing as one.
+                    let level = floating.firstIndex { $0.id == pane.id }
+                    let isVisible = visible.frames[pane.id] != nil || level != nil
+                    // A minimized pane stays where it was floating, out of sight.
+                    let frame = visible.frames[pane.id] ?? level.map { floating[$0].frame }
+                        ?? tab.float(pane.id)?.frame(in: bounds) ?? resting[pane.id] ?? bounds
+                    // Whatever floats above this pane takes the clicks that land on it.
+                    let covered = floating[((level ?? -1) + 1)...].map { float in
+                        float.frame.insetBy(dx: -PaneMetrics.floatGrip, dy: -PaneMetrics.floatGrip)
+                            .offsetBy(dx: -frame.minX, dy: -frame.minY)
+                    }
+                    PanePlacement(
+                        paneID: pane.id, frame: frame, bounds: bounds, isFloating: level != nil, drag: floatDrag
+                    ) {
+                        store.setFloatFrame($0, of: pane.id)
+                    } content: {
+                        PaneCard(
+                            store: store, tab: tab, pane: pane, isActive: isActive, isFloating: level != nil,
+                            windowRole: windowRole(of: pane.id, corner: corner?.key), covered: covered,
+                            commands: commands, description: description(of: pane), content: content, move: _move
+                        ) { location in
+                            if let target = dropTarget(for: pane.id, at: location, in: visible) {
+                                store.movePane(pane.id, beside: target.paneID, direction: target.direction)
+                            }
+                        }
+                        .overlay {
+                            // A wash rather than opacity: fading the card would let its outline's shadow show
+                            // through, and can't fade content drawn by AppKit views.
+                            if move?.paneID == pane.id {
+                                RoundedRectangle(cornerRadius: PaneMetrics.paneRadius)
+                                    .fill(Color.paneGutter.opacity(0.6))
+                                    .allowsHitTesting(false)
+                            }
                         }
                     }
-                    .frame(width: frame.width, height: frame.height)
-                    .overlay {
-                        // A wash rather than opacity: fading the card would let its outline's shadow show
-                        // through, and can't fade content drawn by AppKit views.
-                        if move?.paneID == pane.id {
-                            RoundedRectangle(cornerRadius: PaneMetrics.paneRadius)
-                                .fill(Color.paneGutter.opacity(0.6))
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .position(x: frame.midX, y: frame.midY)
                     .opacity(isVisible ? 1 : 0)
                     .allowsHitTesting(isVisible)
                     .accessibilityHidden(!isVisible)
-                    .zIndex(isVisible ? 1 : 0)
+                    // Floating panes sit above the split, its dividers and a drop's highlight.
+                    .zIndex(level.map { Double(10 + $0) } ?? (isVisible ? 1 : 0))
                 }
                 ForEach(visible.dividers) { divider in
                     handle(for: divider)
@@ -99,16 +135,21 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                 if let move, let pane = tab.pane(move.paneID) {
                     PaneMoveChip(description: description(of: pane))
                         .position(x: move.location.x, y: move.location.y + 24)
-                        .zIndex(4)
+                        .zIndex(1000)
                 }
             }
             .coordinateSpace(.named(PaneMove.space))
+            .environment(floatDrag)
             .animation(dragOrigin == nil ? .easeInOut(duration: 0.15) : nil, value: tab.layout)
             .animation(.easeInOut(duration: 0.15), value: tab.expandedPaneID)
+            .animation(.easeInOut(duration: 0.15), value: floating.map(\.id))
             .animation(.easeInOut(duration: 0.1), value: drop)
         }
+        // Floating panes are placed in this area and kept inside it, whichever tab they are in.
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { store.paneAreaSize = $0 }
     }
 
+    /// A floating pane never holds the window buttons: it isn't in `corner`, which comes from the split.
     private func windowRole(of paneID: UUID, corner: UUID?) -> PaneWindowRole {
         guard holdsWindowControls else { return .none }
         return paneID == corner ? .titleBar : .beside
@@ -220,6 +261,46 @@ private struct PaneMoveChip<Route: PaneRoute>: View {
     }
 }
 
+/// Puts a pane where it goes in the tab's area. A floating pane that is being dragged or resized goes where
+/// the drag has taken it.
+///
+/// Only this view reads the drag, so a step of it moves the one pane and leaves the rest of the window as it
+/// was.
+private struct PanePlacement<Content: View>: View {
+    let paneID: UUID
+    /// Where the pane rests, in the tab's area.
+    let frame: CGRect
+    /// The tab's area.
+    let bounds: CGRect
+    /// Whether the pane is showing as a floating one.
+    let isFloating: Bool
+    let drag: PaneFloatDrag
+    /// Keeps the frame a drag ended on.
+    let commit: (CGRect) -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        let frame = (isFloating ? drag.frame(of: paneID) : nil) ?? frame
+
+        content
+            .frame(width: frame.width, height: frame.height)
+            .overlay {
+                if isFloating {
+                    PaneFloatResizer(frame: frame, bounds: bounds) { resized in
+                        _ = drag.begin(paneID, at: frame)
+                        drag.move(to: resized)
+                    } onEnded: {
+                        if let frame = drag.end(paneID) { commit(frame) }
+                    }
+                }
+            }
+            // Moves the pane as one thing. Without it each view inside works out where it is again at every
+            // step of a drag.
+            .geometryGroup()
+            .position(x: frame.midX, y: frame.midY)
+    }
+}
+
 /// A pane: its title bar above the app's content, drawn as a rounded card. An empty pane shows the command
 /// palette where its content would be.
 private struct PaneCard<Route: PaneRoute, Content: View>: View {
@@ -227,7 +308,12 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
     let tab: PaneTab<Route>
     let pane: Pane<Route>
     let isActive: Bool
+    /// Whether the pane is showing as a floating one. A floating pane that is expanded fills the tab like any
+    /// other, and isn't.
+    let isFloating: Bool
     let windowRole: PaneWindowRole
+    /// The parts of the card that floating panes are drawn over, in the card's coordinates.
+    let covered: [CGRect]
     let commands: [PaneCommandSection]
     let description: PaneDescription<Route>
     let content: (PaneContext<Route>) -> Content
@@ -239,11 +325,12 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
         // Whether this is the pane the keyboard and the commands go to.
         let isFocused = tab.focusedPaneID == pane.id && isActive
         let shape = RoundedRectangle(cornerRadius: PaneMetrics.paneRadius)
+        let outline: PaneOutline = tab.focusedPaneID == pane.id ? .focused : .faint
 
         VStack(spacing: 0) {
             PaneTitleBar(
-                store: store, tab: tab, pane: pane, description: description, windowRole: windowRole,
-                move: move, onDrop: onDrop
+                store: store, tab: tab, pane: pane, description: description, isFloating: isFloating,
+                windowRole: windowRole, move: move, onDrop: onDrop
             )
             Group {
                 if let route = pane.route {
@@ -261,8 +348,8 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         }
         .clipShape(shape)
-        .paneSurface(shape, outline: tab.focusedPaneID == pane.id ? .focused : .faint)
-        .onPaneClick(isEnabled: isActive) { store.focus(pane.id) }
+        .modifier(PaneCardSurface(shape: shape, outline: outline, isFloating: isFloating))
+        .onPaneClick(isEnabled: isActive, covered: covered) { store.focus(pane.id) }
     }
 
     /// The palette for an empty pane. Each empty pane shows one, and the focused pane's is the one that takes
@@ -289,7 +376,23 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
     }
 }
 
-/// The bar at the top of a pane: back and forward, the breadcrumb, and the split, expand and close controls.
+/// A pane's background and outline. A floating pane is see-through and casts a shadow on the panes beneath.
+private struct PaneCardSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let outline: PaneOutline
+    let isFloating: Bool
+
+    func body(content: Content) -> some View {
+        if isFloating {
+            content.paneFloatingSurface(shape, outline: outline)
+        } else {
+            content.paneSurface(shape, outline: outline)
+        }
+    }
+}
+
+/// The bar at the top of a pane: back and forward, the breadcrumb, and the controls that split, float, expand
+/// and close it. A floating pane has a control that minimizes it in place of the ones that split.
 /// When the pane is too narrow for all of it, the breadcrumb and the controls collapse. A right click on the
 /// bar, or a long press where there is no pointer, brings up a menu that chooses which of its parts show.
 private struct PaneTitleBar<Route: PaneRoute>: View {
@@ -297,18 +400,23 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
     let tab: PaneTab<Route>
     let pane: Pane<Route>
     let description: PaneDescription<Route>
+    /// Whether the pane is showing as a floating one, which can be dragged about. Its controls are a floating
+    /// pane's whether or not it is: an expanded one fills the tab and still is one.
+    let isFloating: Bool
     let windowRole: PaneWindowRole
     let move: GestureState<PaneMove?>
     let onDrop: (CGPoint) -> Void
 
     @Environment(PaneWindowControls.self) private var windowControls
+    @Environment(PaneFloatDrag.self) private var floatDrag
 
     private static var padding: CGFloat { PaneMetrics.barPadding }
 
     /// A pane can be dragged elsewhere when there is another pane showing to drop it on. The pane holding the
     /// window buttons stays put: dragging its title bar moves the window, and the other panes are moved around it.
     private var canMove: Bool {
-        store.configuration.allowsSplits && tab.panes.count > 1 && tab.expandedPaneID == nil && windowRole != .titleBar
+        store.configuration.allowsSplits && !isFloating && tab.tiledPaneIDs.count > 1 && tab.expandedPaneID == nil
+            && windowRole != .titleBar
     }
 
     var body: some View {
@@ -338,7 +446,8 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
         // Simultaneous, so a drag can start on a button as well as on the bare bar. In a narrow pane there is
         // little else to grab. A breadcrumb with a menu takes the press for itself, so a drag can't start there.
         .simultaneousGesture(moveGesture, isEnabled: canMove)
-        .blocksWindowDrag(isEnabled: canMove && windowRole == .beside)
+        .simultaneousGesture(floatGesture, isEnabled: isFloating)
+        .blocksWindowDrag(isEnabled: (canMove || isFloating) && windowRole == .beside)
         .onWindowControlsChange(
             isEnabled: windowRole == .titleBar,
             leadingInset: store.configuration.alignsWindowControls ? Self.padding : nil
@@ -356,9 +465,26 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
             .onEnded { onDrop($0.location) }
     }
 
+    /// Dragging a floating pane's title bar moves the pane about over the others. The store is told where it
+    /// went when the drag ends.
+    private var floatGesture: some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .named(PaneMove.space))
+            .onChanged { value in
+                let bounds = store.paneBounds
+                guard let resting = tab.float(pane.id)?.frame(in: bounds) else { return }
+                let origin = floatDrag.begin(pane.id, at: resting)
+                let moved = origin.offsetBy(dx: value.translation.width, dy: value.translation.height)
+                floatDrag.move(to: PaneFloat.fit(moved, in: bounds))
+            }
+            .onEnded { _ in
+                if let frame = floatDrag.end(pane.id) { store.setFloatFrame(frame, of: pane.id) }
+            }
+    }
+
     private func bar(_ density: PaneTitleBarDensity) -> some View {
         let content = PaneTitleBarContent(
-            parts: store.titleBarParts, density: density, allowsSplits: store.configuration.allowsSplits
+            parts: store.titleBarParts, density: density, allowsSplits: store.configuration.allowsSplits,
+            isFloating: tab.isFloating(pane.id)
         )
         return HStack(spacing: 8) {
             if windowRole == .titleBar, let frame = windowControls.frame {
@@ -417,6 +543,7 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
 
     private func controls(_ content: PaneTitleBarContent) -> some View {
         let isExpanded = tab.expandedPaneID == pane.id
+        let floats = tab.isFloating(pane.id)
 
         return HStack(spacing: 16) {
             if !content.menu.isEmpty {
@@ -425,10 +552,13 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
                         if control == .close {
                             Divider()
                         }
-                        Button(control.title(isExpanded: isExpanded), systemImage: control.symbol(isExpanded: isExpanded)) {
+                        Button(
+                            control.title(isExpanded: isExpanded, isFloating: floats),
+                            systemImage: control.symbol(isExpanded: isExpanded)
+                        ) {
                             perform(control)
                         }
-                        .disabled(!control.isEnabled(in: tab))
+                        .disabled(!control.isEnabled(for: pane.id, in: tab))
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -444,8 +574,9 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
             }
             ForEach(content.buttons, id: \.self) { control in
                 PaneGlyphButton(
-                    symbol: control.symbol(isExpanded: isExpanded), help: control.title(isExpanded: isExpanded),
-                    isEnabled: control.isEnabled(in: tab)
+                    symbol: control.symbol(isExpanded: isExpanded),
+                    help: control.title(isExpanded: isExpanded, isFloating: floats),
+                    isEnabled: control.isEnabled(for: pane.id, in: tab), isOn: control == .float && floats
                 ) {
                     perform(control)
                 }
@@ -457,6 +588,8 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
         switch control {
         case .splitRight: store.split(.right, pane: pane.id)
         case .splitDown: store.split(.down, pane: pane.id)
+        case .float: store.toggleFloating(pane.id)
+        case .minimize: store.minimize(pane.id)
         case .expand: store.toggleExpanded(pane.id)
         case .close: store.closePane(pane.id)
         }

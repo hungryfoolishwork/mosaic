@@ -16,11 +16,14 @@ extension View {
 
     /// Calls `action` when a click lands anywhere inside the view, whatever the content does with the click.
     /// Used to focus a pane.
+    ///
+    /// - Parameter covered: Parts of the view that something else is drawn over, in the view's own coordinates.
+    ///   A click there belongs to what is on top.
     @ViewBuilder
-    func onPaneClick(isEnabled: Bool, perform action: @escaping () -> Void) -> some View {
+    func onPaneClick(isEnabled: Bool, covered: [CGRect] = [], perform action: @escaping () -> Void) -> some View {
         #if os(macOS)
         background {
-            PaneClickMonitor(isEnabled: isEnabled, action: action)
+            PaneClickMonitor(isEnabled: isEnabled, covered: covered, action: action)
         }
         #else
         simultaneousGesture(TapGesture().onEnded { if isEnabled { action() } })
@@ -309,23 +312,30 @@ private struct PaneFocusHolder: NSViewRepresentable {
 /// view or web view handles itself, so this listens at the event level instead.
 private struct PaneClickMonitor: NSViewRepresentable {
     var isEnabled: Bool
+    var covered: [CGRect] = []
     var action: () -> Void
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
         view.isEnabled = isEnabled
+        view.covered = covered
         view.action = action
         return view
     }
 
     func updateNSView(_ view: MonitorView, context: Context) {
         view.isEnabled = isEnabled
+        view.covered = covered
         view.action = action
     }
 
     final class MonitorView: NSView {
         var isEnabled = true
+        /// Measured from the view's top leading corner, as SwiftUI does.
+        var covered: [CGRect] = []
         var action: (() -> Void)?
+
+        override var isFlipped: Bool { true }
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -345,7 +355,8 @@ private struct PaneClickMonitor: NSViewRepresentable {
 
         private func handle(_ event: NSEvent) {
             guard isEnabled, event.window === window else { return }
-            if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            let point = convert(event.locationInWindow, from: nil)
+            if bounds.contains(point), !covered.contains(where: { $0.contains(point) }) {
                 action?()
             }
         }

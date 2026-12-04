@@ -8,6 +8,10 @@ public enum PaneBuiltInCommand: String, CaseIterable, Sendable {
     case splitUp
     case splitDown
     case expandPane
+    /// Lifts the focused pane out of the split to float over the others, or puts it back.
+    case floatPane
+    /// Puts the focused floating pane away as a chip at the bottom of the tab.
+    case minimizePane
     case closePane
     case focusLeft
     case focusRight
@@ -89,7 +93,7 @@ extension PaneStore {
     public var builtInCommandGroups: [[PaneCommand]] {
         let groups: [[PaneBuiltInCommand]] = [
             [.commandPalette],
-            [.splitLeft, .splitRight, .splitUp, .splitDown, .expandPane, .closePane],
+            [.splitLeft, .splitRight, .splitUp, .splitDown, .expandPane, .floatPane, .minimizePane, .closePane],
             [.focusLeft, .focusRight, .focusUp, .focusDown],
             [.movePaneLeft, .movePaneRight, .movePaneUp, .movePaneDown],
             [.back, .forward],
@@ -108,7 +112,7 @@ extension PaneStore {
     public func command(_ kind: PaneBuiltInCommand) -> PaneCommand? {
         let tab = tab
         let pane = tab?.focusedPane
-        let paneCount = tab?.panes.count ?? 0
+        let isFloating = pane.map { tab?.isFloating($0.id) == true } ?? false
         let tabCount = workspace?.tabs.count ?? 0
 
         func make(_ title: String, enabled: Bool = true, _ action: @escaping @MainActor () -> Void) -> PaneCommand {
@@ -134,15 +138,26 @@ extension PaneStore {
             case .splitUp: (direction, title) = (.up, "Split Pane Up")
             default: (direction, title) = (.down, "Split Pane Down")
             }
-            return make(title, enabled: pane != nil) {
+            // A floating pane isn't split.
+            return make(title, enabled: pane != nil && !isFloating) {
                 self.split(direction)
             }
         case .expandPane:
             guard configuration.allowsSplits else { return nil }
             let isExpanded = tab?.expandedPaneID != nil
-            return make(isExpanded ? "Restore Panes" : "Expand Pane", enabled: paneCount > 1) {
+            let canExpand = pane.map { tab?.canExpand($0.id) == true } ?? false
+            return make(isExpanded ? "Restore Panes" : "Expand Pane", enabled: isExpanded || canExpand) {
                 self.toggleExpanded()
             }
+        case .floatPane:
+            guard configuration.allowsSplits else { return nil }
+            let canFloat = pane.map { tab?.canFloat($0.id) == true } ?? false
+            return make(isFloating ? "Dock Pane" : "Float Pane", enabled: isFloating || canFloat) {
+                self.toggleFloating()
+            }
+        case .minimizePane:
+            guard configuration.allowsSplits else { return nil }
+            return make("Minimize Pane", enabled: isFloating) { self.minimize() }
 
         case .closePane:
             // In an empty tab the shortcut closes the tab, so it doesn't fall through to closing the window.
@@ -160,8 +175,7 @@ extension PaneStore {
             case .focusUp: (direction, title) = (.up, "Focus Pane Above")
             default: (direction, title) = (.down, "Focus Pane Below")
             }
-            let hasNeighbor = pane.flatMap { tab?.layout?.neighbor(of: $0.id, toward: direction) } != nil
-            return make(title, enabled: hasNeighbor && tab?.expandedPaneID == nil) {
+            return make(title, enabled: focusNeighborID(direction) != nil) {
                 self.focusNeighbor(direction)
             }
 

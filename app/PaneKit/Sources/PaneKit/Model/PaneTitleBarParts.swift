@@ -17,6 +17,10 @@ public struct PaneTitleBarPart: RawRepresentable, Hashable, Codable, Sendable {
     public static let breadcrumb = PaneTitleBarPart(rawValue: "breadcrumb")
     public static let splitRight = PaneTitleBarPart(rawValue: "splitRight")
     public static let splitDown = PaneTitleBarPart(rawValue: "splitDown")
+    /// The button that lifts the pane out of the split to float over the others, and puts it back.
+    public static let float = PaneTitleBarPart(rawValue: "float")
+    /// The button on a floating pane that puts it away as a chip.
+    public static let minimize = PaneTitleBarPart(rawValue: "minimize")
     /// The button that expands the pane over the others in its tab, and restores them.
     public static let expand = PaneTitleBarPart(rawValue: "expand")
     public static let close = PaneTitleBarPart(rawValue: "close")

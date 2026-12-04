@@ -364,7 +364,7 @@ final class Scratch {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         // As a later build with a Float button might leave it.
-        defaults.set(Data(#"{"hidden":["float","breadcrumb"]}"#.utf8), forKey: "panes.titleBar")
+        defaults.set(Data(#"{"hidden":["pin","breadcrumb"]}"#.utf8), forKey: "panes.titleBar")
 
         let state = AppState(restoringFrom: defaults)
         #expect(!state.panes.titleBarParts.shows(.breadcrumb))
@@ -373,7 +373,7 @@ final class Scratch {
         // Saving from this build keeps the part it doesn't know hidden for the later one.
         state.panes.titleBarParts.toggle(.breadcrumb)
         state.saveTitleBarParts()
-        #expect(AppState(restoringFrom: defaults).panes.titleBarParts.hidden == [PaneTitleBarPart(rawValue: "float")])
+        #expect(AppState(restoringFrom: defaults).panes.titleBarParts.hidden == [PaneTitleBarPart(rawValue: "pin")])
     }
 
     @Test func aSavedLayoutKeepsOnlyWorkspacesThatHaveAFolder() throws {

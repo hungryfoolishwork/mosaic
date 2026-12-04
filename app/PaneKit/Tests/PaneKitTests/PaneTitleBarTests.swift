@@ -6,7 +6,7 @@ import Testing
 
 @Suite struct PaneTitleBarPartsTests {
 
-    static let known: [PaneTitleBarPart] = [.navigation, .breadcrumb, .splitRight, .splitDown, .expand, .close]
+    static let known: [PaneTitleBarPart] = [.navigation, .breadcrumb, .splitRight, .splitDown, .float, .minimize, .expand, .close]
 
     @Test func everythingShowsToBeginWith() {
         let parts = PaneTitleBarParts()
@@ -36,8 +36,8 @@ import Testing
     }
 
     @Test func aPartThisVersionDoesNotKnowIsKeptWithTheRest() throws {
-        // As a later version with a Float button might save it.
-        let saved = Data(#"{"hidden":["float","splitDown"]}"#.utf8)
+        // As a later version with a Pin button might save it.
+        let saved = Data(#"{"hidden":["pin","splitDown"]}"#.utf8)
         var parts = try JSONDecoder().decode(PaneTitleBarParts.self, from: saved)
         #expect(!parts.shows(.splitDown))
         #expect(Self.known.filter { !parts.shows($0) } == [.splitDown])
@@ -45,7 +45,7 @@ import Testing
         // Saving again from this version doesn't bring the unknown part back for the later one.
         parts.toggle(.close)
         let again = try JSONDecoder().decode(PaneTitleBarParts.self, from: JSONEncoder().encode(parts))
-        #expect(again.hidden == [PaneTitleBarPart(rawValue: "float"), .splitDown, .close])
+        #expect(again.hidden == [PaneTitleBarPart(rawValue: "pin"), .splitDown, .close])
     }
 
     @Test func aPartAddedLaterShowsUntilItIsHidden() throws {
@@ -79,38 +79,38 @@ import Testing
         #expect(regular.showsNavigation)
         #expect(regular.breadcrumb == .titles)
         #expect(!regular.shortensTitle, "The regular bar only fits with the whole title")
-        #expect(regular.buttons == [.splitRight, .splitDown, .expand, .close])
+        #expect(regular.buttons == [.splitRight, .splitDown, .float, .expand, .close])
         #expect(regular.menu.isEmpty)
 
         let compact = content(.compact)
         #expect(compact.showsNavigation)
         #expect(compact.breadcrumb == .icons)
         #expect(compact.shortensTitle)
-        #expect(compact.menu == [.splitRight, .splitDown, .expand])
+        #expect(compact.menu == [.splitRight, .splitDown, .float, .expand])
         #expect(compact.buttons == [.close])
 
         let minimal = content(.minimal)
         #expect(minimal.showsNavigation)
         #expect(minimal.breadcrumb == .current)
-        #expect(minimal.menu == [.splitRight, .splitDown, .expand])
+        #expect(minimal.menu == [.splitRight, .splitDown, .float, .expand])
         #expect(minimal.buttons == [.close])
 
         let untitled = content(.untitled)
         #expect(untitled.showsNavigation)
         #expect(untitled.breadcrumb == nil)
-        #expect(untitled.menu == [.splitRight, .splitDown, .expand])
+        #expect(untitled.menu == [.splitRight, .splitDown, .float, .expand])
         #expect(untitled.buttons == [.close])
 
         let bare = content(.bare)
         #expect(!bare.showsNavigation)
         #expect(bare.breadcrumb == nil)
-        #expect(bare.menu == [.splitRight, .splitDown, .expand])
+        #expect(bare.menu == [.splitRight, .splitDown, .float, .expand])
         #expect(bare.buttons == [.close])
 
         let menuOnly = content(.menuOnly)
         #expect(!menuOnly.showsNavigation)
         #expect(menuOnly.breadcrumb == nil)
-        #expect(menuOnly.menu == [.splitRight, .splitDown, .expand, .close], "The menu takes on the close button")
+        #expect(menuOnly.menu == [.splitRight, .splitDown, .float, .expand, .close], "The menu takes on the close button")
         #expect(menuOnly.buttons.isEmpty)
     }
 
@@ -155,49 +155,50 @@ import Testing
     }
 
     @Test func eachControlHidesFromTheRegularBarAndFromTheMenu() {
-        #expect(content(.regular, hiding: [.splitRight]).buttons == [.splitDown, .expand, .close])
-        #expect(content(.regular, hiding: [.splitDown]).buttons == [.splitRight, .expand, .close])
-        #expect(content(.regular, hiding: [.expand]).buttons == [.splitRight, .splitDown, .close])
-        #expect(content(.regular, hiding: [.close]).buttons == [.splitRight, .splitDown, .expand])
+        #expect(content(.regular, hiding: [.splitRight]).buttons == [.splitDown, .float, .expand, .close])
+        #expect(content(.regular, hiding: [.splitDown]).buttons == [.splitRight, .float, .expand, .close])
+        #expect(content(.regular, hiding: [.float]).buttons == [.splitRight, .splitDown, .expand, .close])
+        #expect(content(.regular, hiding: [.expand]).buttons == [.splitRight, .splitDown, .float, .close])
+        #expect(content(.regular, hiding: [.close]).buttons == [.splitRight, .splitDown, .float, .expand])
 
-        #expect(content(.compact, hiding: [.splitRight]).menu == [.splitDown, .expand])
-        #expect(content(.compact, hiding: [.splitDown]).menu == [.splitRight, .expand])
-        #expect(content(.compact, hiding: [.expand]).menu == [.splitRight, .splitDown])
-        #expect(content(.compact, hiding: [.close]).menu == [.splitRight, .splitDown, .expand])
+        #expect(content(.compact, hiding: [.splitRight]).menu == [.splitDown, .float, .expand])
+        #expect(content(.compact, hiding: [.splitDown]).menu == [.splitRight, .float, .expand])
+        #expect(content(.compact, hiding: [.expand]).menu == [.splitRight, .splitDown, .float])
+        #expect(content(.compact, hiding: [.close]).menu == [.splitRight, .splitDown, .float, .expand])
         #expect(content(.compact, hiding: [.close]).buttons.isEmpty)
     }
 
     @Test(arguments: PaneTitleBarDensity.allCases)
     func thereIsNoMenuWhenNothingIsLeftToPutInIt(density: PaneTitleBarDensity) {
-        let content = content(density, hiding: [.splitRight, .splitDown, .expand])
+        let content = content(density, hiding: [.splitRight, .splitDown, .float, .expand])
         #expect(content.menu.isEmpty)
         #expect(content.buttons == [.close], "With no menu to go into, the close button stays at every width")
     }
 
     @Test func aControlThatWouldBeAloneInTheMenuStaysAButton() {
-        let narrow = content(.compact, hiding: [.splitRight, .splitDown])
+        let narrow = content(.compact, hiding: [.splitRight, .splitDown, .float])
         #expect(narrow.menu.isEmpty)
         #expect(narrow.buttons == [.expand, .close])
 
         // At the narrowest the close button would join it, which makes a menu worth having.
-        let narrowest = content(.menuOnly, hiding: [.splitRight, .splitDown])
+        let narrowest = content(.menuOnly, hiding: [.splitRight, .splitDown, .float])
         #expect(narrowest.menu == [.expand, .close])
         #expect(narrowest.buttons.isEmpty)
 
-        let alone = content(.menuOnly, hiding: [.splitRight, .splitDown, .close])
+        let alone = content(.menuOnly, hiding: [.splitRight, .splitDown, .float, .close])
         #expect(alone.menu.isEmpty)
         #expect(alone.buttons == [.expand])
     }
 
     @Test func aHiddenCloseButtonAppearsNowhereAtTheNarrowestWidth() {
         let content = content(.menuOnly, hiding: [.close])
-        #expect(content.menu == [.splitRight, .splitDown, .expand])
+        #expect(content.menu == [.splitRight, .splitDown, .float, .expand])
         #expect(content.buttons.isEmpty)
     }
 
     @Test(arguments: PaneTitleBarDensity.allCases)
     func withEverythingHiddenOnlyTheTitleIsLeft(density: PaneTitleBarDensity) {
-        let content = content(density, hiding: [.navigation, .breadcrumb, .splitRight, .splitDown, .expand, .close])
+        let content = content(density, hiding: [.navigation, .breadcrumb, .splitRight, .splitDown, .float, .minimize, .expand, .close])
         #expect(!content.showsNavigation)
         #expect(content.buttons.isEmpty)
         #expect(content.menu.isEmpty)
@@ -211,12 +212,15 @@ import Testing
         let store = PaneStore<String>()
         store.open("a")
         let alone = try #require(store.tab)
-        #expect(!Control.expand.isEnabled(in: alone))
-        #expect(Control.allCases.filter { $0.isEnabled(in: alone) } == [.splitRight, .splitDown, .close])
+        let pane = try #require(alone.focusedPaneID)
+        #expect(!Control.expand.isEnabled(for: pane, in: alone))
+        // A pane on its own in the split can't leave it to float either, and only a floating pane minimizes.
+        #expect(Control.allCases.filter { $0.isEnabled(for: pane, in: alone) } == [.splitRight, .splitDown, .close])
 
         store.split(.right)
         let split = try #require(store.tab)
-        #expect(Control.allCases.filter { $0.isEnabled(in: split) } == Control.allCases)
+        let second = try #require(split.focusedPaneID)
+        #expect(Control.allCases.filter { $0.isEnabled(for: second, in: split) } == [.splitRight, .splitDown, .float, .expand, .close])
     }
 
     @Test func theExpandControlTurnsIntoRestoreWhileItsPaneIsExpanded() {
@@ -233,7 +237,7 @@ import Testing
         store.split(.right)
         let before = store.builtInCommands.map(\.id)
 
-        store.titleBarParts = PaneTitleBarParts(hidden: [.navigation, .breadcrumb, .splitRight, .splitDown, .expand, .close])
+        store.titleBarParts = PaneTitleBarParts(hidden: [.navigation, .breadcrumb, .splitRight, .splitDown, .float, .minimize, .expand, .close])
         #expect(store.builtInCommands.map(\.id) == before)
         for kind in [PaneBuiltInCommand.splitRight, .splitDown, .expandPane, .closePane, .back, .forward] {
             let command = try #require(store.command(kind))
@@ -254,11 +258,11 @@ import Testing
         // The menu draws a separator between one section and the next.
         #expect(sections.map { $0.map(\.title) } == [
             ["Navigation", "Breadcrumb"],
-            ["Split Right", "Split Down", "Zoom", "Close"],
+            ["Split Right", "Split Down", "Float", "Minimize", "Zoom", "Close"],
         ])
         #expect(sections.map { $0.map(\.part) } == [
             [.navigation, .breadcrumb],
-            [.splitRight, .splitDown, .expand, .close],
+            [.splitRight, .splitDown, .float, .minimize, .expand, .close],
         ])
         #expect(sections.joined().filter { !$0.isOn }.isEmpty)
 
@@ -271,7 +275,7 @@ import Testing
         let parts = PaneTitleBarParts(hidden: [.breadcrumb, .expand])
         let rows = parts.menuSections(allowsSplits: true).joined()
         #expect(rows.filter { !$0.isOn }.map(\.title) == ["Breadcrumb", "Zoom"])
-        #expect(rows.count == 6, "A hidden part keeps its row, to bring it back from")
+        #expect(rows.count == 8, "A hidden part keeps its row, to bring it back from")
     }
 
     @Test func withoutSplitsTheMenuLeavesOutTheSplitAndZoomRows() {
@@ -391,16 +395,16 @@ import AppKit
         let hosted = host()
         let menu = try #require(hosted.menu(atX: Self.leftBar))
         #expect(menu.items.map { $0.isSeparatorItem ? "-" : $0.title } == [
-            "Navigation", "Breadcrumb", "-", "Split Right", "Split Down", "Zoom", "Close",
+            "Navigation", "Breadcrumb", "-", "Split Right", "Split Down", "Float", "Minimize", "Zoom", "Close",
         ])
-        #expect(ticked(menu).count == 6)
-        #expect(menu.items.map { $0.image != nil } == [false, false, false, true, true, true, true])
+        #expect(ticked(menu).count == 8)
+        #expect(menu.items.map { $0.image != nil } == [false, false, false, true, true, true, true, true, true])
 
         // A crumb had no menu of its own for a right click, so the bar's menu comes up there too.
         let crumb = try #require(stride(from: CGFloat(0), to: Self.leftBar, by: 4).first(where: hosted.hasCrumbPress))
         #expect(!hosted.hasCrumbPress(atX: Self.leftBar))
-        #expect(hosted.menu(atX: crumb)?.items.count == 7)
-        #expect(hosted.menu(atX: Self.rightBar)?.items.count == 7)
+        #expect(hosted.menu(atX: crumb)?.items.count == 9)
+        #expect(hosted.menu(atX: Self.rightBar)?.items.count == 9)
     }
 
     @Test func choosingARowChangesEveryPane() throws {
@@ -411,7 +415,7 @@ import AppKit
 
         hosted.settle()
         let other = try #require(hosted.menu(atX: Self.rightBar))
-        #expect(ticked(other) == ["Navigation", "Breadcrumb", "Split Right", "Split Down", "Zoom"])
+        #expect(ticked(other) == ["Navigation", "Breadcrumb", "Split Right", "Split Down", "Float", "Minimize", "Zoom"])
 
         // Choosing it again brings the part back.
         choose(try #require(other.items.last))
@@ -420,12 +424,12 @@ import AppKit
 
     @Test func theMenuStillComesUpWithEverythingHidden() throws {
         let hosted = host()
-        hosted.store.titleBarParts = PaneTitleBarParts(hidden: [.navigation, .breadcrumb, .splitRight, .splitDown, .expand, .close])
+        hosted.store.titleBarParts = PaneTitleBarParts(hidden: [.navigation, .breadcrumb, .splitRight, .splitDown, .float, .minimize, .expand, .close])
         hosted.settle()
 
         for x in [Self.leftBar, Self.rightBar] {
             let menu = try #require(hosted.menu(atX: x))
-            #expect(menu.items.count == 7)
+            #expect(menu.items.count == 9)
             #expect(ticked(menu).isEmpty)
         }
     }

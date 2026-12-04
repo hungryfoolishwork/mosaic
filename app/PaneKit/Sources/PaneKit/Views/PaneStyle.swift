@@ -32,6 +32,12 @@ enum PaneMetrics {
     static let minimumTitleWidth: CGFloat = 56
     /// The smallest a pane can be dragged along a split's axis.
     static let minimumPaneLength: CGFloat = 120
+    /// The height of the chips that minimized panes are put away as.
+    static let chipHeight: CGFloat = 30
+    /// A chip is as wide as its title until the row runs out of room. Then chips narrow, down to the least.
+    static let chipWidths: ClosedRange<CGFloat> = 72...200
+    /// How far a floating pane's edge can be grabbed from, to either side of it, to resize the pane.
+    static let floatGrip: CGFloat = 4
 }
 
 extension Font {
@@ -84,6 +90,36 @@ extension View {
         }
         .overlay {
             // The hairline shadow can't be seen in dark mode, so a light edge stands in for it there.
+            shape
+                .strokeBorder(Color.dynamic(light: .clear, dark: Color(white: 1, opacity: outline.edgeOpacity)), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+extension View {
+
+    /// The surface of a floating pane: see-through, with what is beneath it blurred, and lifted off the panes
+    /// by a shadow.
+    func paneFloatingSurface(_ shape: some InsettableShape, outline: PaneOutline) -> some View {
+        background {
+            // The fill is see-through, so the shadows are cut away from behind it. Otherwise they would
+            // darken it.
+            shape
+                .fill(.black)
+                .shadow(color: .black.opacity(0.2), radius: 16, y: 16)
+                .shadow(color: .black.opacity(outline.shadowOpacity), radius: 0.5)
+                .mask {
+                    Rectangle()
+                        .padding(-80)
+                        .overlay { shape.blendMode(.destinationOut) }
+                        .compositingGroup()
+                }
+            // The blur keeps text beneath from showing through as text.
+            shape.fill(.ultraThinMaterial)
+            shape.fill(Color.paneSurface.opacity(0.75))
+        }
+        .overlay {
             shape
                 .strokeBorder(Color.dynamic(light: .clear, dark: Color(white: 1, opacity: outline.edgeOpacity)), lineWidth: 1)
                 .allowsHitTesting(false)
@@ -290,6 +326,8 @@ struct PaneGlyphButton: View {
     let symbol: String
     let help: String
     var isEnabled = true
+    /// Whether the button shows something that is on, which tints it.
+    var isOn = false
     var width: CGFloat = 16
     let action: () -> Void
 
@@ -297,7 +335,7 @@ struct PaneGlyphButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.pane)
-                .foregroundStyle(isEnabled ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                .foregroundStyle(!isEnabled ? AnyShapeStyle(.tertiary) : isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                 .frame(width: width, height: 13)
                 .contentShape(Rectangle().inset(by: -6))
         }

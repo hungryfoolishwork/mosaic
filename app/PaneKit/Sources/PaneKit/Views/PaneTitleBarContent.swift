@@ -20,6 +20,10 @@ enum PaneTitleBarDensity: CaseIterable {
 enum PaneTitleBarControl: CaseIterable {
     case splitRight
     case splitDown
+    /// Lifts the pane out of the split to float over the others, or puts it back.
+    case float
+    /// Puts a floating pane away as a chip.
+    case minimize
     case expand
     case close
 
@@ -28,6 +32,8 @@ enum PaneTitleBarControl: CaseIterable {
         switch self {
         case .splitRight: .splitRight
         case .splitDown: .splitDown
+        case .float: .float
+        case .minimize: .minimize
         case .expand: .expand
         case .close: .close
         }
@@ -36,11 +42,23 @@ enum PaneTitleBarControl: CaseIterable {
     /// Whether the control only exists while panes can be split.
     var needsSplits: Bool { self != .close }
 
+    /// Whether the control belongs on the bar of a pane in the split, or of a floating one. A floating pane
+    /// isn't split, and only a floating pane is minimized.
+    func applies(isFloating: Bool) -> Bool {
+        switch self {
+        case .splitRight, .splitDown: !isFloating
+        case .minimize: isFloating
+        case .float, .expand, .close: true
+        }
+    }
+
     /// What the control does, for its tooltip and for the "•••" menu.
-    func title(isExpanded: Bool) -> String {
+    func title(isExpanded: Bool, isFloating: Bool = false) -> String {
         switch self {
         case .splitRight: "Split Pane Right"
         case .splitDown: "Split Pane Down"
+        case .float: isFloating ? "Dock Pane" : "Float Pane"
+        case .minimize: "Minimize Pane"
         case .expand: isExpanded ? "Restore Panes" : "Expand Pane"
         case .close: "Close Pane"
         }
@@ -50,14 +68,22 @@ enum PaneTitleBarControl: CaseIterable {
         switch self {
         case .splitRight: "rectangle.split.2x1"
         case .splitDown: "rectangle.split.1x2"
+        case .float: "rectangle.on.rectangle"
+        case .minimize: "minus"
         case .expand: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
         case .close: "xmark"
         }
     }
 
-    /// Whether the control can act on a pane of `tab`. A pane on its own has nothing to expand over.
-    func isEnabled<Route>(in tab: PaneTab<Route>) -> Bool {
-        self != .expand || tab.panes.count > 1
+    /// Whether the control can act on a pane of `tab`. A pane on its own in the split has nothing to expand
+    /// over and can't leave to float.
+    func isEnabled<Route>(for paneID: UUID, in tab: PaneTab<Route>) -> Bool {
+        switch self {
+        case .expand: tab.expandedPaneID == paneID || tab.canExpand(paneID)
+        case .float: tab.isFloating(paneID) || tab.canFloat(paneID)
+        case .minimize: tab.isFloating(paneID)
+        case .splitRight, .splitDown, .close: true
+        }
     }
 }
 
@@ -86,7 +112,9 @@ struct PaneTitleBarContent: Equatable {
     /// The controls behind the "•••" menu, in the order it lists them. Empty when the bar has no such menu.
     let menu: [PaneTitleBarControl]
 
-    init(parts: PaneTitleBarParts, density: PaneTitleBarDensity, allowsSplits: Bool) {
+    /// - Parameter isFloating: Whether the bar belongs to a floating pane, which has a different set of
+    ///   controls. See `PaneTitleBarControl.applies(isFloating:)`.
+    init(parts: PaneTitleBarParts, density: PaneTitleBarDensity, allowsSplits: Bool, isFloating: Bool = false) {
         showsNavigation = parts.shows(.navigation) && density != .bare && density != .menuOnly
 
         switch density {
@@ -98,9 +126,9 @@ struct PaneTitleBarContent: Equatable {
         shortensTitle = density != .regular
 
         let shown = PaneTitleBarControl.allCases.filter { control in
-            parts.shows(control.part) && (allowsSplits || !control.needsSplits)
+            parts.shows(control.part) && (allowsSplits || !control.needsSplits) && control.applies(isFloating: isFloating)
         }
-        // Past the regular bar the split and expand controls go behind the menu, and at the narrowest the
+        // Past the regular bar every control but close goes behind the menu, and at the narrowest the
         // close button joins them.
         let folded: [PaneTitleBarControl]
         switch density {
@@ -140,6 +168,8 @@ extension PaneTitleBarParts {
                 let title = switch control {
                 case .splitRight: "Split Right"
                 case .splitDown: "Split Down"
+                case .float: "Float"
+                case .minimize: "Minimize"
                 case .expand: "Zoom"
                 case .close: "Close"
                 }

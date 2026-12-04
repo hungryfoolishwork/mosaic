@@ -241,9 +241,10 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
 
     // MARK: Bottom bar
 
-    /// The tab's panes in reading order, as the switcher lists them.
+    /// The tab's panes in the order they are paged through: the split's in reading order, then any that float
+    /// in a wider window. A phone shows them all the same way.
     private func orderedPanes(of tab: PaneTab<Route>) -> [Pane<Route>] {
-        (tab.layout?.paneIDs ?? []).compactMap { tab.pane($0) }
+        tab.orderedPaneIDs.compactMap { tab.pane($0) }
     }
 
     private func paneBar(for tab: PaneTab<Route>?) -> some View {
@@ -275,7 +276,8 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
         .padding(.horizontal, PaneCompactMetrics.barMargin)
         .offset(y: PaneCompactMetrics.barOffset)
         .overlay(alignment: .top) {
-            if isShowingMap, let tab, panes.count > 1 {
+            // The map is of the split, which a floating pane has no place in.
+            if isShowingMap, let tab, panes.count > 1, tab.focusedPaneID.map(tab.isFloating) != true {
                 PaneCompactMap(tab: tab)
                     .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
                     // Sits just above the bar.
