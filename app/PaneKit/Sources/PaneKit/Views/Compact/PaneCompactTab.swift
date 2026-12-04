@@ -4,8 +4,9 @@ import SwiftUI
 /// A tab on a phone: its focused pane filling the screen.
 ///
 /// The bar at the top has the pane's title, which shows the workspace's tabs when tapped, and a menu of what
-/// can be done with the pane and its tab. The bar at the bottom switches between the tab's panes, adds one, and
-/// shows the command palette.
+/// can be done with the pane and its tab. Showing the tabs shrinks the pane onto its card among them, and
+/// choosing a card grows that tab's pane back out of it. The bar at the bottom switches between the tab's
+/// panes, adds one, and shows the command palette.
 struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
     let chrome: PaneCompactChrome<Route, Content>
     /// What the palette in an empty tab or pane can run.
@@ -14,6 +15,11 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
     let run: (PaneCommand) -> Void
     let showPalette: () -> Void
 
+    /// Whether the workspace's tabs are still drawn. They outlast `isShowingOverview` by long enough to fade
+    /// under the pane that grows over them.
+    @State private var isOverviewMounted = false
+    /// Whether a tab chosen among the workspace's tabs is about to grow out of its card.
+    @State private var isOpening = false
     /// Whether the map of the tab's panes is showing. It comes up when focus moves and goes again by itself.
     @State private var isShowingMap = false
     /// Counts the times the map was asked for, so each one restarts the wait before it goes.
@@ -23,18 +29,43 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
 
     var body: some View {
         let tab = store.tab
+        // Made here, not where they are placed, so moving them about doesn't make them again.
+        let panes = panes(of: tab)
 
         ZStack {
-            if isShowingOverview {
-                PaneCompactOverview(chrome: chrome, isShowingOverview: $isShowingOverview)
-                    .transition(.opacity.combined(with: .scale(scale: 1.08)))
-            } else {
-                panes(of: tab)
-                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+            // Stays for as long as it takes to fade once the tabs are no longer showing.
+            if isShowingOverview || isOverviewMounted {
+                PaneCompactOverview(chrome: chrome, isShowingOverview: $isShowingOverview, isOpening: $isOpening)
+                    .opacity(isShowingOverview ? 1 : 0)
+                    .allowsHitTesting(isShowingOverview)
+                    .accessibilityHidden(!isShowingOverview)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(isShowingOverview ? Color.paneGutter : Color.paneSurface, ignoresSafeAreaEdges: .all)
+        .onChange(of: isShowingOverview, initial: true) {
+            if isShowingOverview { isOverviewMounted = true }
+        }
+        .task(id: isShowingOverview) {
+            guard !isShowingOverview, isOverviewMounted else { return }
+            try? await Task.sleep(for: .seconds(0.5))
+            guard !Task.isCancelled else { return }
+            isOverviewMounted = false
+        }
+        // The panes sit over the tabs, either filling the screen or shrunk onto the selected tab's card.
+        .overlayPreferenceValue(PaneCompactSlotKey.self) { slot in
+            GeometryReader { proxy in
+                PaneCompactZoom(
+                    slot: isShowingOverview ? slot.map { proxy[$0] } : nil,
+                    isHidden: isShowingOverview && (tab == nil || isOpening),
+                    size: proxy.size, insets: proxy.safeAreaInsets,
+                    title: tab.map { chrome.title(of: $0) } ?? "",
+                    open: { isShowingOverview = false },
+                    close: { if let tab { store.closeTab(tab.id) } },
+                    panes: panes
+                )
+            }
+        }
+        .background(Color.paneGutter, ignoresSafeAreaEdges: .all)
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if isShowingOverview {
                 PaneCompactWorkspacePicker(chrome: chrome, run: run)
@@ -56,7 +87,6 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
                 }
             }
         }
-        .animation(.snappy(duration: 0.3), value: isShowingOverview)
         .onChange(of: PaneCompactFocusKey(tab)) { old, new in
             // Moving between the panes of one tab shows where the new one sits among them.
             guard old.tabID == new.tabID, new.paneCount > 1, !isShowingOverview else { return }

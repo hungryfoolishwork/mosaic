@@ -82,7 +82,8 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
             )
             .navigationDestination(isPresented: $isShowingTab) {
                 PaneCompactTab(
-                    chrome: chrome, sections: sections, isShowingOverview: $isShowingOverview, run: run,
+                    chrome: chrome, sections: sections,
+                    isShowingOverview: $isShowingOverview.animation(PaneCompactMetrics.zoom), run: run,
                     showPalette: showPalette
                 )
             }
@@ -131,7 +132,7 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
         } else if let before = focusBeforePalette {
             focusBeforePalette = nil
             guard PaneCompactFocus(store) != before, store.tab != nil else { return }
-            isShowingOverview = false
+            withAnimation(PaneCompactMetrics.zoom) { isShowingOverview = false }
             isShowingTab = true
         }
     }
@@ -263,6 +264,12 @@ enum PaneCompactMetrics {
     static let barMargin: CGFloat = 28
     /// How far the bottom bar sits below the safe area's edge, to line up with a system toolbar's buttons.
     static let barOffset: CGFloat = 6
+    /// How round the corners of a tab's card are in the tab overview.
+    static let cardRadius: CGFloat = 22
+    /// How far down a card its picture starts, which keeps a first line clear of the close button.
+    static let cardContentInset: CGFloat = 24
+    /// How a tab moves between filling the screen and sitting in its card.
+    static let zoom = Animation.snappy(duration: 0.35)
 }
 
 // MARK: Shared pieces
