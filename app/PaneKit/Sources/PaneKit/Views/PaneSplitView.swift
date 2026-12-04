@@ -176,6 +176,7 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                         .zIndex(1000)
                 }
             }
+            .followsPointer(for: floatDrag)
             .coordinateSpace(.named(PaneMove.space))
             .environment(floatDrag)
             .animation(dragOrigin == nil ? .easeInOut(duration: 0.15) : nil, value: tab.layout)
@@ -549,8 +550,14 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
                 let bounds = store.paneBounds
                 guard let resting = tab.float(pane.id)?.frame(in: bounds) else { return }
                 let origin = floatDrag.begin(pane.id, at: resting)
-                let moved = origin.offsetBy(dx: value.translation.width, dy: value.translation.height)
-                floatDrag.move(to: PaneFloat.fit(moved, in: bounds))
+                // On a Mac the pane follows the pointer's own events, which are ahead of what a gesture hears.
+                guard !floatDrag.isFollowingPointer else { return }
+                let start = value.startLocation
+                let place = { (location: CGPoint) in
+                    PaneFloat.fit(origin.offsetBy(dx: location.x - start.x, dy: location.y - start.y), in: bounds)
+                }
+                floatDrag.move(to: place(value.location))
+                floatDrag.followPointer(place)
             }
             .onEnded { _ in
                 if let frame = floatDrag.end(pane.id) { store.setFloatFrame(frame, of: pane.id) }

@@ -344,6 +344,37 @@ import Testing
         #expect(drag.end(a) == start.offsetBy(dx: 40, dy: 10))
         #expect(drag.frame(of: a) == nil)
     }
+
+    @Test func aDragFollowsThePointerOnlyWhereItsEventsArePassedOn() {
+        let drag = PaneFloatDrag()
+        let a = UUID()
+        let start = CGRect(x: 100, y: 100, width: 300, height: 200)
+        let place = { (pointer: CGPoint) in start.offsetBy(dx: pointer.x - 150, dy: pointer.y - 110) }
+
+        _ = drag.begin(a, at: start)
+        drag.followPointer(place)
+        #expect(!drag.isFollowingPointer, "Nothing is passing the pointer's events on, so the gesture moves the pane")
+        #expect(!drag.pointerMoved(to: CGPoint(x: 170, y: 110)))
+        #expect(drag.frame(of: a) == start)
+
+        drag.hasPointer = true
+        drag.followPointer(place)
+        #expect(drag.isFollowingPointer)
+        #expect(drag.pointerMoved(to: CGPoint(x: 170, y: 130)))
+        #expect(drag.frame(of: a) == start.offsetBy(dx: 20, dy: 20))
+        #expect(!drag.pointerMoved(to: CGPoint(x: 170, y: 130)), "The pane is already there")
+
+        // The button comes up before the gesture hears that the drag is over.
+        drag.stopFollowingPointer()
+        #expect(!drag.pointerMoved(to: CGPoint(x: 400, y: 400)))
+        #expect(drag.end(a) == start.offsetBy(dx: 20, dy: 20))
+
+        // A drag that begins afresh doesn't pick up where the last one was following.
+        drag.followPointer(place)
+        #expect(!drag.isFollowingPointer)
+        _ = drag.begin(a, at: start)
+        #expect(!drag.isFollowingPointer)
+    }
 }
 
 #if os(macOS)
@@ -395,6 +426,81 @@ import SwiftUI
         settle()
         #expect(store.tab?.isFloating(b) == false)
         #expect(appearances.counts == ["a": 1, "b": 1], "A pane built again would lose its place and its state")
+    }
+
+    /// A window that stays where it is put, off the screen.
+    final class OffscreenWindow: NSWindow {
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    }
+
+    /// Takes a press while its window is in the background, as the test's window is.
+    final class FirstMouseHost<Content: View>: NSHostingView<Content> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    @Test func draggingTheTitleBarLeavesAFloatingPaneWhereThePointerLetGo() throws {
+        _ = NSApplication.shared
+        let store = PaneStore<String>()
+        store.open("a")
+        store.open("b", in: .split(.right))
+        let b = try #require(store.focusedPane?.id)
+
+        let view = PanesView(store) { PaneDescription($0) } content: { context in
+            Text(context.route).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        let window = OffscreenWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1200, height: 900),
+            styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.contentView = FirstMouseHost(rootView: view)
+        window.setFrameOrigin(NSPoint(x: -3000, y: -3000))
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        func settle(_ seconds: TimeInterval = 0.02) {
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            window.contentView?.superview?.layoutSubtreeIfNeeded()
+        }
+        settle(0.5)
+        store.toggleFloating(b)
+        settle(0.5)
+
+        let resting = try #require(store.tab?.floats.first?.frame)
+        let height = try #require(window.contentView?.superview?.bounds.height)
+        // Where the tab's area is in the window: centered, above the window's bottom margin.
+        let area = CGPoint(x: (1200 - store.paneAreaSize.width) / 2, y: height - store.paneAreaSize.height - 8)
+        func send(_ type: NSEvent.EventType, _ point: CGPoint) throws {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: area.x + point.x, y: height - (area.y + point.y)), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            NSApp.sendEvent(event)
+            settle()
+        }
+
+        // An empty part of the title bar, past the pane's name and before its buttons.
+        let press = CGPoint(x: resting.minX + resting.width * 0.6, y: resting.minY + 18)
+        try send(.leftMouseDown, press)
+        for step in 1...20 {
+            try send(.leftMouseDragged, CGPoint(x: press.x - CGFloat(step) * 3, y: press.y - CGFloat(step) * 2))
+        }
+        // The last step is where the button comes up, which only the pointer's own events tell of in time.
+        try send(.leftMouseUp, CGPoint(x: press.x - 66, y: press.y - 44))
+        settle(0.3)
+        #expect(store.tab?.floats.first?.frame == resting.offsetBy(dx: -66, dy: -44))
+
+        // A drag somewhere else afterwards isn't taken for more of the same.
+        let elsewhere = CGPoint(x: 150, y: 300)
+        try send(.leftMouseDown, elsewhere)
+        for step in 1...10 {
+            try send(.leftMouseDragged, CGPoint(x: elsewhere.x + CGFloat(step) * 5, y: elsewhere.y + CGFloat(step) * 3))
+        }
+        try send(.leftMouseUp, CGPoint(x: elsewhere.x + 50, y: elsewhere.y + 30))
+        settle(0.3)
+        #expect(store.tab?.floats.first?.frame == resting.offsetBy(dx: -66, dy: -44))
     }
 }
 #endif

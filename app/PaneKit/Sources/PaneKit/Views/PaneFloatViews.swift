@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// A part of a floating pane's outline that can be dragged to resize the pane.
 enum PaneFloatHandle: CaseIterable {
@@ -73,6 +76,9 @@ enum PaneFloatHandle: CaseIterable {
 ///
 /// The store is told where the pane went when the drag ends. Telling it at every step changes the state
 /// everything in the window is drawn from, and the pane then trails the pointer.
+///
+/// On a Mac a drag by the title bar follows the pointer's own events, which `PanePointerFollower` passes on.
+/// A gesture hears of an event at the next display tick, which leaves the pane a frame further behind.
 @MainActor
 @Observable
 final class PaneFloatDrag {
@@ -80,6 +86,10 @@ final class PaneFloatDrag {
     private var frame: CGRect?
     /// Where the pane was when the drag began.
     @ObservationIgnored private var origin: CGRect?
+    /// Where the pane goes for a place of the pointer, while the drag follows the pointer.
+    @ObservationIgnored private var place: ((CGPoint) -> CGRect)?
+    /// Whether something is passing on the pointer's events.
+    @ObservationIgnored var hasPointer = false
 
     /// Where the drag has taken a pane, or nil when it isn't the one being dragged.
     func frame(of id: UUID) -> CGRect? {
@@ -92,6 +102,7 @@ final class PaneFloatDrag {
         if paneID == id, let origin { return origin }
         paneID = id
         origin = frame
+        place = nil
         self.frame = frame
         return frame
     }
@@ -104,10 +115,139 @@ final class PaneFloatDrag {
     /// Ends the drag of a pane. Returns where it was left, or nil when it wasn't being dragged.
     func end(_ id: UUID) -> CGRect? {
         guard paneID == id else { return nil }
-        defer { (paneID, frame, origin) = (nil, nil, nil) }
+        defer { (paneID, frame, origin, place) = (nil, nil, nil, nil) }
         return frame
     }
+
+    // MARK: Following the pointer
+
+    /// Whether the drag is following the pointer's own events.
+    var isFollowingPointer: Bool { place != nil }
+
+    /// Has the drag follow the pointer's own events from here on, when something is passing them on.
+    ///
+    /// - Parameter place: Where the pane goes for a place of the pointer in the tab's area.
+    func followPointer(_ place: @escaping (CGPoint) -> CGRect) {
+        guard hasPointer, paneID != nil else { return }
+        self.place = place
+    }
+
+    /// Moves the pane for a new place of the pointer. Returns whether the pane moved.
+    func pointerMoved(to location: CGPoint) -> Bool {
+        guard paneID != nil, let frame = place?(location), frame != self.frame else { return false }
+        self.frame = frame
+        return true
+    }
+
+    /// Stops following the pointer, as the button comes up. The drag itself ends when its gesture does.
+    func stopFollowingPointer() {
+        place = nil
+    }
 }
+
+extension View {
+
+    /// Passes the pointer's events on to a drag, for a view whose bounds are the tab's area.
+    @ViewBuilder
+    func followsPointer(for drag: PaneFloatDrag) -> some View {
+        #if os(macOS)
+        background { PanePointerFollower(drag: drag) }
+        #else
+        self
+        #endif
+    }
+}
+
+#if os(macOS)
+/// Passes the pointer's events on to a drag as they arrive, and has the window drawn again at once.
+///
+/// SwiftUI hands an event to a gesture at the next display tick and draws then, so what is drawn is up to a
+/// frame older than it need be. A pane dragged that way trails the pointer by enough to see.
+private struct PanePointerFollower: NSViewRepresentable {
+    let drag: PaneFloatDrag
+
+    func makeNSView(context: Context) -> FollowerView {
+        FollowerView(drag: drag)
+    }
+
+    func updateNSView(_ view: FollowerView, context: Context) {}
+
+    static func dismantleNSView(_ view: FollowerView, coordinator: ()) {
+        view.stop()
+    }
+
+    final class FollowerView: NSView {
+        private let drag: PaneFloatDrag
+        private var monitor: Any?
+        /// When the window was last drawn from here.
+        private var lastDraw: CFTimeInterval = 0
+
+        /// The least time between two draws from here. A mouse can report many times in a frame, and one draw
+        /// costs a few milliseconds.
+        private static let drawInterval: CFTimeInterval = 0.004
+
+        init(drag: PaneFloatDrag) {
+            self.drag = drag
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        // Top left, as in the coordinate space the gestures use.
+        override var isFlipped: Bool { true }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                stop()
+            } else if monitor == nil {
+                let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
+                monitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+                    self?.follow(event) == true ? nil : event
+                }
+                drag.hasPointer = true
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            drag.hasPointer = false
+            drag.stopFollowingPointer()
+        }
+
+        /// Moves the pane for an event of the drag being followed. Returns whether the event is used up.
+        ///
+        /// A step of the drag stops here. The gesture that began the drag has no use for it, and handing it
+        /// on costs as much again as moving the pane does. The button coming up goes on, to end the gesture.
+        private func follow(_ event: NSEvent) -> Bool {
+            guard drag.isFollowingPointer else { return false }
+            // A press can't be part of the drag that was being followed, so that one ended without a word.
+            guard event.type != .leftMouseDown, let window, event.window === window else {
+                drag.stopFollowingPointer()
+                return false
+            }
+            let moved = drag.pointerMoved(to: convert(event.locationInWindow, from: nil))
+            let isLast = event.type == .leftMouseUp
+            if isLast { drag.stopFollowingPointer() }
+
+            let now = CACurrentMediaTime()
+            if moved, isLast || now - lastDraw >= Self.drawInterval {
+                lastDraw = now
+                // Laid out and sent to the screen now. Left alone, both wait for the next display tick.
+                window.layoutIfNeeded()
+                CATransaction.flush()
+            }
+            return !isLast
+        }
+    }
+}
+#endif
 
 /// Invisible handles along a floating pane's edges and at its corners. Dragging one resizes the pane.
 struct PaneFloatResizer: View {
