@@ -13,7 +13,6 @@ enum PaneMetrics {
     /// How far the window buttons sit in from the leading edge of the bar that holds them.
     static let barPadding: CGFloat = 12
     static let fontSize: CGFloat = 11
-    static let iconSize: CGFloat = 16
     /// A tab's width when the tab bar has room, and the selected tab's width when it doesn't.
     static let tabWidth: CGFloat = 140
     /// Below this width a tab has no room for a close button beside a readable title.
@@ -186,6 +185,9 @@ public struct PaneLabel {
 public struct PaneDescription<Route: PaneRoute> {
     public var title: String
     public var icon: PaneIcon?
+    /// An SF Symbol that stands for the route where the chrome draws in one color, such as the pane switcher
+    /// on a phone. Without one, `icon` is shown there too.
+    public var symbol: String?
     /// The breadcrumbs before this route, outermost first.
     public var ancestors: [PaneCrumb<Route>]
     /// The menu for the last breadcrumb, the route itself. See `PaneCrumb.menu`.
@@ -194,11 +196,13 @@ public struct PaneDescription<Route: PaneRoute> {
     public init(
         _ title: String,
         icon: PaneIcon? = nil,
+        symbol: String? = nil,
         ancestors: [PaneCrumb<Route>] = [],
         menu: (@MainActor () -> [PaneMenuItem<Route>])? = nil
     ) {
         self.title = title
         self.icon = icon
+        self.symbol = symbol
         self.ancestors = ancestors
         self.menu = menu
     }
@@ -252,11 +256,14 @@ public struct PaneMenuItem<Route: PaneRoute> {
 }
 
 /// Draws a `PaneIcon` in the 16 point box the chrome uses, for when your own content shows the same icons.
+/// Give a larger `size` where rows are sized for a finger.
 public struct PaneIconView: View {
     private let icon: PaneIcon
+    private let size: CGFloat
 
-    public init(_ icon: PaneIcon) {
+    public init(_ icon: PaneIcon, size: CGFloat = 16) {
         self.icon = icon
+        self.size = size
     }
 
     public var body: some View {
@@ -264,7 +271,7 @@ public struct PaneIconView: View {
             switch icon.source {
             case .symbol(let name, let tint):
                 Image(systemName: name)
-                    .font(.system(size: 12))
+                    .font(.system(size: size * 0.75))
                     .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
             case .image(let image):
                 image
@@ -274,7 +281,7 @@ public struct PaneIconView: View {
                 view
             }
         }
-        .frame(width: PaneMetrics.iconSize, height: PaneMetrics.iconSize)
+        .frame(width: size, height: size)
     }
 }
 

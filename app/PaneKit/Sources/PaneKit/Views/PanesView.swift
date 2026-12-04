@@ -19,6 +19,9 @@ import SwiftUI
 /// On macOS the top bar also hides while a workspace has a single tab, and the pane in the top leading corner
 /// takes the window buttons. See `PaneConfiguration.hidesTopBarForSingleTab`.
 ///
+/// A phone has no room for a window of split panes. Use `PanesCompactView` there, which shows the same store
+/// one pane at a time.
+///
 /// A right click on a pane's title bar brings up a menu that chooses which parts of the bar show, in every pane.
 /// The choice is `PaneStore.titleBarParts`, which is yours to save alongside the store's state. See
 /// `PaneConfiguration.allowsTitleBarCustomization`.
@@ -107,13 +110,7 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
     }
 
     private func title(for tab: PaneTab<Route>) -> String {
-        if let title = tab.customTitle {
-            return title
-        }
-        if let route = tab.titlePane?.route {
-            return describe(route).title
-        }
-        return store.configuration.newTabTitle
+        store.title(of: tab, describe: describe)
     }
 
     // MARK: Palette
@@ -153,33 +150,8 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
 
     // MARK: Commands
 
-    /// Everything the palette can run: the built-in commands, the app's sections, then ways to jump to another
-    /// tab or workspace. The command that shows the palette is left out, since the palette is already showing.
     private var sections: [PaneCommandSection] {
-        let builtIn = store.builtInCommands.filter { $0.id != PaneBuiltInCommand.commandPalette.commandID }
-        var sections = [PaneCommandSection(commands: builtIn)]
-        sections += commands()
-
-        if store.configuration.showsTabs, let workspace = store.workspace, workspace.tabs.count > 1 {
-            let commands = workspace.tabs.map { tab in
-                PaneCommand(
-                    id: "panekit.tab.\(tab.id)", title: "Go to \(title(for: tab))", icon: .symbol("rectangle.on.rectangle"),
-                    keywords: ["tab"], isEnabled: tab.id != workspace.selectedTabID
-                ) { store.selectTab(tab.id) }
-            }
-            sections.append(PaneCommandSection("Tabs", commands: commands))
-        }
-        if store.configuration.showsSwitcher, store.workspaces.count > 1 {
-            let commands = store.workspaces.map { workspace in
-                let label = workspaceLabel(workspace.id)
-                return PaneCommand(
-                    id: "panekit.workspace.\(workspace.id)", title: "Switch to \(label.title)", icon: label.icon,
-                    keywords: ["workspace"], isEnabled: workspace.id != store.state.selectedWorkspaceID
-                ) { store.selectWorkspace(workspace.id) }
-            }
-            sections.append(PaneCommandSection("Workspaces", commands: commands))
-        }
-        return sections
+        store.paletteSections(commands: commands(), workspaceLabel: workspaceLabel, describe: describe)
     }
 
     /// Every command that has a keyboard shortcut, including the one that shows the palette.
@@ -188,9 +160,59 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
     }
 }
 
+extension PaneStore {
+
+    /// A tab's title: the name the user gave it, or the title of the pane it is named after.
+    func title(of tab: PaneTab<Route>, describe: (Route) -> PaneDescription<Route>) -> String {
+        if let title = tab.customTitle {
+            return title
+        }
+        if let route = tab.titlePane?.route {
+            return describe(route).title
+        }
+        return configuration.newTabTitle
+    }
+
+    /// Everything the palette can run: the built-in commands, the app's sections, then ways to jump to another
+    /// tab or workspace. The command that shows the palette is left out, since the palette is already showing.
+    ///
+    /// - Parameter builtIn: The built-in commands to list, in order. Nil lists them all.
+    func paletteSections(
+        builtIn: [PaneBuiltInCommand]? = nil,
+        commands: [PaneCommandSection],
+        workspaceLabel: (String) -> PaneLabel,
+        describe: (Route) -> PaneDescription<Route>
+    ) -> [PaneCommandSection] {
+        let listed = builtIn.map { $0.compactMap(command) } ?? builtInCommands
+        var sections = [PaneCommandSection(commands: listed.filter { $0.id != PaneBuiltInCommand.commandPalette.commandID })]
+        sections += commands
+
+        if configuration.showsTabs, let workspace, workspace.tabs.count > 1 {
+            let commands = workspace.tabs.map { tab in
+                PaneCommand(
+                    id: "panekit.tab.\(tab.id)", title: "Go to \(title(of: tab, describe: describe))",
+                    icon: .symbol("rectangle.on.rectangle"), keywords: ["tab"], isEnabled: tab.id != workspace.selectedTabID
+                ) { self.selectTab(tab.id) }
+            }
+            sections.append(PaneCommandSection("Tabs", commands: commands))
+        }
+        if configuration.showsSwitcher, workspaces.count > 1 {
+            let commands = workspaces.map { workspace in
+                let label = workspaceLabel(workspace.id)
+                return PaneCommand(
+                    id: "panekit.workspace.\(workspace.id)", title: "Switch to \(label.title)", icon: label.icon,
+                    keywords: ["workspace"], isEnabled: workspace.id != state.selectedWorkspaceID
+                ) { self.selectWorkspace(workspace.id) }
+            }
+            sections.append(PaneCommandSection("Workspaces", commands: commands))
+        }
+        return sections
+    }
+}
+
 /// Invisible buttons that give every command with a keyboard shortcut a way to fire while the window is active.
 /// A command with alternate shortcuts gets a button for each.
-private struct PaneShortcuts: View {
+struct PaneShortcuts: View {
     let commands: [PaneCommand]
     let run: (PaneCommand) -> Void
 

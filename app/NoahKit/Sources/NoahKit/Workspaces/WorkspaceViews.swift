@@ -139,30 +139,41 @@ private struct FileRow: View {
     #if os(macOS)
     private let height: CGFloat = 32
     private let fontSize: CGFloat = 11
+    private let iconSize: CGFloat = 16
+    private let spacing: CGFloat = 8
+    private let padding: CGFloat = 8
+    private let radius: CGFloat = 4
+    private let chevronFont = Font.system(size: 11)
     #else
-    private let height: CGFloat = 44
-    private let fontSize: CGFloat = 15
+    private let height: CGFloat = 52
+    private let fontSize: CGFloat = 16
+    private let iconSize: CGFloat = 24
+    private let spacing: CGFloat = 12
+    private let padding: CGFloat = 12
+    private let radius: CGFloat = 12
+    private let chevronFont = Font.system(size: 14, weight: .medium)
     #endif
 
     var body: some View {
-        HStack(spacing: 8) {
-            PaneIconView(entry.icon)
+        HStack(spacing: spacing) {
+            PaneIconView(entry.icon, size: iconSize)
             Text(entry.name)
                 .foregroundStyle(Color.primary.opacity(0.85))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
+                .font(chevronFont)
                 .foregroundStyle(Color.primary.opacity(0.5))
                 .frame(width: 16, height: 16)
         }
         .font(.system(size: fontSize))
-        .padding(.leading, 8)
-        .padding(.trailing, 4)
+        .padding(.leading, padding)
+        .padding(.trailing, padding - 4)
         .frame(height: height)
         .background {
             if isShaded {
-                RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.03))
+                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.primary.opacity(0.03))
             }
         }
         .contentShape(Rectangle())
@@ -186,6 +197,7 @@ struct FileView: View {
     let context: PaneContext<Route>
 
     @Environment(AppState.self) private var state
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var contents: FileContents?
     /// The file laid out for reading, when it is Markdown.
     @State private var document: MarkdownDocument?
@@ -237,12 +249,22 @@ struct FileView: View {
 
     @ViewBuilder
     private func reader(for text: String) -> some View {
+        // A phone is held closer than a window is sat from, and has less room to give to margins.
+        let isCompact = horizontalSizeClass == .compact
+        let inset: CGFloat = isCompact ? 20 : 32
+
         if let document, !state.showsMarkdownSource {
-            MarkdownView(document: document, theme: state.markdownTheme, link: link, image: image, open: open)
+            MarkdownView(
+                document: document, theme: isCompact ? state.markdownTheme.enlarged(by: 2) : state.markdownTheme,
+                inset: inset, link: link, image: image, open: open
+            )
         } else {
             // Markdown shown as written is source, and lines up like any other.
             let isSource = document != nil
-            FileTextView(text: text, isMonospaced: isSource || FileFormat(name: WorkspacePath.name(of: path)).isMonospaced)
+            FileTextView(
+                text: text, isMonospaced: isSource || FileFormat(name: WorkspacePath.name(of: path)).isMonospaced,
+                inset: inset
+            )
         }
     }
 

@@ -4,32 +4,31 @@ import PaneKit
 
 public struct AppRoot: View {
     @Environment(AppState.self) private var state
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var isShowingSettings = false
+    #endif
 
     public init() {}
 
     public var body: some View {
         @Bindable var state = state
 
-        PanesView(
-            state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu, commands: commands,
-            describe: describe
-        ) { context in
-            switch context.route {
-            case .settings:
+        panes
+        #if os(iOS)
+        .sheet(isPresented: $isShowingSettings) {
+            NavigationStack {
                 SettingsMain()
-            case .folder(let path):
-                if let files = state.workspace {
-                    // A pane that goes somewhere else starts over, at the top.
-                    FolderView(files: files, path: path, context: context)
-                        .id(path)
-                }
-            case .file(let path):
-                if let files = state.workspace {
-                    FileView(files: files, path: path, context: context)
-                        .id(path)
-                }
+                    .navigationTitle("Settings")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button.done { isShowingSettings = false }
+                        }
+                    }
             }
         }
+        #endif
         .onChange(of: state.panes.state) {
             state.savePanes()
         }
@@ -45,6 +44,53 @@ public struct AppRoot: View {
         .fileDialogConfirmationLabel("Open")
     }
 
+    // MARK: Panes
+
+    /// A phone shows one pane at a time. Anything wider gets the window of tabs and split panes.
+    @ViewBuilder
+    private var panes: some View {
+        #if os(iOS)
+        if horizontalSizeClass == .compact {
+            PanesCompactView(
+                state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu,
+                workspaceActions: workspaceActions, commands: commands, paneActions: { [readingThemeCommand] },
+                starters: starters, addWorkspace: { state.isChoosingWorkspace = true },
+                showSettings: { isShowingSettings = true }, describe: describe, content: content
+            )
+        } else {
+            window
+        }
+        #else
+        window
+        #endif
+    }
+
+    private var window: some View {
+        PanesView(
+            state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu, commands: commands,
+            describe: describe, content: content
+        )
+    }
+
+    @ViewBuilder
+    private func content(_ context: PaneContext<Route>) -> some View {
+        switch context.route {
+        case .settings:
+            SettingsMain()
+        case .folder(let path):
+            if let files = state.workspace {
+                // A pane that goes somewhere else starts over, at the top.
+                FolderView(files: files, path: path, context: context)
+                    .id(path)
+            }
+        case .file(let path):
+            if let files = state.workspace {
+                FileView(files: files, path: path, context: context)
+                    .id(path)
+            }
+        }
+    }
+
     // MARK: Describing routes
 
     private func workspaceLabel(_ id: String) -> PaneLabel {
@@ -54,20 +100,21 @@ public struct AppRoot: View {
     private func describe(_ route: Route) -> PaneDescription<Route> {
         switch route {
         case .settings:
-            return PaneDescription("Settings", icon: .symbol("gear"))
+            return PaneDescription("Settings", icon: .symbol("gear"), symbol: "gear")
         case .folder(let path), .file(let path):
             let isFolder = if case .folder = route { true } else { false }
             let name = WorkspacePath.name(of: path)
             let missingIcon = isFolder ? FileEntry.missingFolderIcon : FileEntry.missingFileIcon
+            let symbol = isFolder ? "folder" : "doc"
             guard let files = state.workspace else {
-                return PaneDescription(name, icon: missingIcon)
+                return PaneDescription(name, icon: missingIcon, symbol: symbol)
             }
 
             let foundIcon = isFolder ? FileEntry.folderIcon : FileEntry.fileIcon(for: name)
             let icon = files.exists(path) ? foundIcon : missingIcon
             // The workspace's own folder goes by the workspace's name, and has nothing beside it to list.
             guard !path.isEmpty else {
-                return PaneDescription(files.name, icon: icon)
+                return PaneDescription(files.name, icon: icon, symbol: symbol)
             }
             // Each breadcrumb's menu lists what sits beside it, so any level can jump sideways.
             let ancestors = WorkspacePath.ancestors(of: path).map { ancestor in
@@ -75,7 +122,7 @@ public struct AppRoot: View {
                     menuItems(beside: ancestor, in: files)
                 }
             }
-            return PaneDescription(name, icon: icon, ancestors: ancestors) {
+            return PaneDescription(name, icon: icon, symbol: symbol, ancestors: ancestors) {
                 menuItems(beside: path, in: files)
             }
         }
@@ -131,8 +178,8 @@ public struct AppRoot: View {
     }
 
     /// Choosing "Reading Theme" lists the themes, with a tick beside the one in use.
-    private var markdownCommands: [PaneCommand] {
-        let theme = PaneCommand(
+    private var readingThemeCommand: PaneCommand {
+        PaneCommand(
             id: "markdown.theme", title: "Reading Theme", icon: .symbol("textformat"),
             keywords: ["markdown", "font", "appearance"]
         ) {
@@ -147,13 +194,16 @@ public struct AppRoot: View {
                 }),
             ])
         }
+    }
+
+    private var markdownCommands: [PaneCommand] {
         let source = PaneCommand(
             id: "markdown.source", title: state.showsMarkdownSource ? "Hide Markdown Source" : "Show Markdown Source",
             icon: .symbol("chevron.left.forwardslash.chevron.right"), keywords: ["raw", "plain", "text"]
         ) {
             state.showsMarkdownSource.toggle()
         }
-        return [theme, source]
+        return [readingThemeCommand, source]
     }
 
     /// The switcher's menu, below the open workspaces.
@@ -164,6 +214,20 @@ public struct AppRoot: View {
             sections.append(PaneCommandSection("Recent", commands: recentWorkspaceCommands))
         }
         return sections
+    }
+
+    /// What the phone lists behind the "•••" beside a workspace's name.
+    private func workspaceActions(_ id: String) -> [PaneCommand] {
+        [PaneCommand(id: "workspace.close.\(id)", title: "Close Workspace", icon: .symbol("xmark")) {
+            state.closeWorkspace(id)
+        }]
+    }
+
+    /// What a new tab can start from on a phone: whatever is at the top of the workspace.
+    private func starters() -> [PaneMenuItem<Route>] {
+        (state.workspace?.topLevel ?? []).prefix(Self.suggestionLimit).map { entry in
+            PaneMenuItem(entry.name, icon: entry.icon, route: entry.route)
+        }
     }
 
     private var openWorkspaceCommand: PaneCommand {

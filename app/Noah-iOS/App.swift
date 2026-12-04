@@ -12,9 +12,7 @@ struct MainApp: App {
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack {
-                AppRoot()
-            }
+            AppRoot()
         }
         .environment(state)
     }

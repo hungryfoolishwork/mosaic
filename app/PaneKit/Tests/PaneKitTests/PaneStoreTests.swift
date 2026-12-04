@@ -90,6 +90,60 @@ import Testing
         return store
     }
 
+    // MARK: Palette
+
+    @Test func thePaletteListsOnlyTheBuiltInCommandsItIsGiven() {
+        let store = makeStore()
+        store.open("a")
+        let own = [PaneCommandSection("Mine", commands: [PaneCommand(id: "mine", title: "Mine") {}])]
+
+        let sections = store.paletteSections(
+            builtIn: [.newTab, .commandPalette, .splitRight], commands: own,
+            workspaceLabel: { PaneLabel($0) }, describe: { PaneDescription($0) }
+        )
+        #expect(sections.map(\.title) == ["", "Mine"])
+        #expect(
+            sections[0].commands.map(\.id) == ["panekit.newTab", "panekit.splitRight"],
+            "In the order given, without the command that shows the palette"
+        )
+
+        let all = store.paletteSections(
+            commands: [], workspaceLabel: { PaneLabel($0) }, describe: { PaneDescription($0) }
+        )
+        #expect(all[0].commands.map(\.id) == store.builtInCommands.map(\.id).filter { $0 != "panekit.commandPalette" })
+    }
+
+    @Test func thePaletteOffersTheOtherTabsAndWorkspaces() {
+        let store = makeStore()
+        store.open("a")
+        store.open("b", in: .newTab)
+        store.addWorkspace("two", select: false)
+
+        let sections = store.paletteSections(
+            builtIn: [], commands: [], workspaceLabel: { PaneLabel($0.uppercased()) },
+            describe: { PaneDescription("Title \($0)") }
+        )
+        #expect(sections.map(\.title) == ["", "Tabs", "Workspaces"])
+        #expect(sections[1].commands.map(\.title) == ["Go to Title a", "Go to Title b"])
+        #expect(sections[1].commands.map(\.isEnabled) == [true, false], "The selected tab is already showing")
+        #expect(sections[2].commands.map(\.title) == ["Switch to ONE", "Switch to TWO"])
+    }
+
+    @Test func aTabIsTitledByItsNameThenItsPane() throws {
+        let store = makeStore()
+        store.newTab()
+        var tab = try #require(store.tab)
+        #expect(store.title(of: tab) { PaneDescription("Title \($0)") } == "New Tab")
+
+        store.open("a")
+        tab = try #require(store.tab)
+        #expect(store.title(of: tab) { PaneDescription("Title \($0)") } == "Title a")
+
+        store.renameTab(tab.id, to: "Mine")
+        tab = try #require(store.tab)
+        #expect(store.title(of: tab) { PaneDescription("Title \($0)") } == "Mine")
+    }
+
     // MARK: Opening
 
     @Test func openingWithNoTabsCreatesOne() {

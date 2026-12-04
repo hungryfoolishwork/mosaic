@@ -36,6 +36,13 @@ public struct MarkdownTheme: Identifiable, Hashable, Sendable {
     public func em(_ multiple: CGFloat) -> CGFloat {
         (bodySize * multiple).rounded()
     }
+
+    /// The theme with its body text `points` larger. Everything sized from the body grows with it.
+    public func enlarged(by points: CGFloat) -> MarkdownTheme {
+        var theme = self
+        theme.bodySize += points
+        return theme
+    }
 }
 
 extension MarkdownTheme {

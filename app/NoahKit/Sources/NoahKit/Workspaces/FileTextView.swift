@@ -6,8 +6,8 @@ import SwiftUI
 struct FileTextView {
     let text: String
     let isMonospaced: Bool
-
-    private static let inset: CGFloat = 32
+    /// The space around the text.
+    var inset: CGFloat = 32
 
     #if os(macOS)
     private var attributes: [NSAttributedString.Key: Any] {
@@ -57,7 +57,7 @@ extension FileTextView: NSViewRepresentable {
             textView.usesFindBar = true
             textView.isIncrementalSearchingEnabled = true
             // The text container pads each line by 5 points on its own.
-            textView.textContainerInset = NSSize(width: Self.inset - 5, height: Self.inset)
+            textView.textContainerInset = NSSize(width: inset - 5, height: inset)
         }
         return scrollView
     }
@@ -75,13 +75,15 @@ extension FileTextView: UIViewRepresentable {
         textView.isEditable = false
         textView.isSelectable = true
         textView.backgroundColor = .clear
-        textView.textContainerInset = UIEdgeInsets(
-            top: Self.inset, left: Self.inset - 5, bottom: Self.inset, right: Self.inset - 5
-        )
         return textView
     }
 
     func updateUIView(_ textView: UITextView, context: Context) {
+        // The text container pads each line by 5 points on its own.
+        let insets = UIEdgeInsets(top: inset, left: inset - 5, bottom: inset, right: inset - 5)
+        if textView.textContainerInset != insets {
+            textView.textContainerInset = insets
+        }
         guard needsUpdate(context.coordinator) else { return }
         textView.attributedText = NSAttributedString(string: text, attributes: attributes)
     }

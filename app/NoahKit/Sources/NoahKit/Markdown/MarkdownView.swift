@@ -9,6 +9,8 @@ import SwiftUI
 struct MarkdownView: View {
     let document: MarkdownDocument
     let theme: MarkdownTheme
+    /// The space around the column of text.
+    var inset: CGFloat = 32
     /// Where a link written in the file leads, or nil for one that leads nowhere.
     var link: (URL) -> URL? = { $0 }
     /// The file on disk for a picture's source as written, or nil for a picture that isn't in a local file.
@@ -22,7 +24,7 @@ struct MarkdownView: View {
                 blocks: document.blocks, style: MarkdownStyle(theme: theme, link: link, image: image), isLazy: true
             )
             .frame(maxWidth: theme.measure, alignment: .leading)
-            .padding(32)
+            .padding(inset)
             .frame(maxWidth: .infinity)
             .textSelection(.enabled)
         }
