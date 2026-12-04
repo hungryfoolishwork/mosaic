@@ -18,7 +18,11 @@ public final class WorkspaceFiles: Identifiable {
     private var revisions: [String: Int] = [:]
     private var epoch = 0
 
-    @ObservationIgnored private var isAccessing = false
+    /// Access to the folder where it was last found.
+    @ObservationIgnored private var access: FolderAccess?
+    /// The access a folder came with from the picker, kept until the workspace closes. A network folder may
+    /// give no other: its bookmark can find it again without being able to open it.
+    @ObservationIgnored private var pickedAccess: FolderAccess?
     #if os(macOS)
     @ObservationIgnored private var watcher: FolderWatcher?
     #endif
@@ -31,15 +35,21 @@ public final class WorkspaceFiles: Identifiable {
         locate()
     }
 
+    /// A folder that has just been chosen in the picker, with the access the picker gave.
+    init(folder: WorkspaceFolder, access: FolderAccess) {
+        self.id = folder.id
+        self.folder = folder
+        self.pickedAccess = access
+        locate()
+    }
+
     /// Stops watching the folder and gives up access to it. Call when the workspace closes.
     public func close() {
         #if os(macOS)
         watcher = nil
         #endif
-        if isAccessing, let root {
-            root.stopAccessingSecurityScopedResource()
-            isAccessing = false
-        }
+        access = nil
+        pickedAccess = nil
     }
 
     // MARK: Reading
@@ -61,8 +71,13 @@ public final class WorkspaceFiles: Identifiable {
 
     /// `entries(in:)`, read off the main thread.
     public func loadEntries(in path: String) async -> [FileEntry]? {
-        guard let root else { return nil }
-        return await Self.list(path, root: root)
+        try? await listEntries(in: path)
+    }
+
+    /// `loadEntries(in:)`, throwing the reason when the folder can't be read.
+    public func listEntries(in path: String) async throws -> [FileEntry] {
+        guard let root else { throw CocoaError(.fileReadNoSuchFile) }
+        return try await Self.list(path, root: root)
     }
 
     public func loadContents(of path: String) async -> FileContents {
@@ -71,8 +86,8 @@ public final class WorkspaceFiles: Identifiable {
     }
 
     @concurrent
-    private static func list(_ path: String, root: URL) async -> [FileEntry]? {
-        try? FileEntry.list(in: path, root: root)
+    private static func list(_ path: String, root: URL) async throws -> [FileEntry] {
+        try FileEntry.list(in: path, root: root)
     }
 
     @concurrent
@@ -102,18 +117,17 @@ public final class WorkspaceFiles: Identifiable {
 
     /// Finds the folder, opens access to it and starts watching it.
     private func locate() {
-        let previous = root
         var folder = folder
-        let found = folder.resolve()
+        let found = folder.open()
         if folder != self.folder { self.folder = folder }
 
-        if found != previous {
-            close()
-            root = found
-            isAccessing = found?.startAccessingSecurityScopedResource() ?? false
+        // Found where it already was, the access already open is the one to keep.
+        if found?.url != root {
+            root = found?.url
+            access = found
             #if os(macOS)
-            if let found {
-                watcher = FolderWatcher(url: found) { [weak self] folders, rescan in
+            watcher = root.flatMap { root in
+                FolderWatcher(url: root) { [weak self] folders, rescan in
                     Task { @MainActor in self?.noteChanges(in: folders, rescan: rescan) }
                 }
             }

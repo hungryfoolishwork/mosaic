@@ -189,6 +189,40 @@ final class Scratch {
         #expect(await files.loadContents(of: "a.txt") == .missing)
     }
 
+    @Test func aFolderThatCantBeReadSaysWhy() async throws {
+        let scratch = try Scratch()
+        try scratch.makeFolder("Locked")
+        let locked = scratch.url.appending(path: "Locked")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path(percentEncoded: false))
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path(percentEncoded: false))
+        }
+        let files = WorkspaceFiles(folder: WorkspaceFolder(url: scratch.url))
+
+        // A folder that is there but closed to the app is told apart from one that is gone.
+        await #expect { try await files.listEntries(in: "Locked") } throws: { error in
+            (error as? CocoaError)?.code == .fileReadNoPermission
+        }
+        await #expect { try await files.listEntries(in: "Nope") } throws: { error in
+            (error as? CocoaError)?.code == .fileReadNoSuchFile
+        }
+        #expect(await files.loadEntries(in: "Locked") == nil)
+    }
+
+    @Test func aPickedFolderIsReadUntilItsWorkspaceCloses() async throws {
+        let scratch = try Scratch()
+        try scratch.write("Hello", to: "Notes.md")
+        let files = WorkspaceFiles(folder: WorkspaceFolder(url: scratch.url), access: FolderAccess(scratch.url))
+
+        #expect(files.root == scratch.url.standardizedFileURL)
+        #expect(try await files.listEntries(in: "").map(\.name) == ["Notes.md"])
+        // A rescan that finds the folder where it was keeps reading it.
+        files.noteChanges(in: [], rescan: true)
+        #expect(files.root == scratch.url.standardizedFileURL)
+        #expect(try await files.listEntries(in: "").map(\.name) == ["Notes.md"])
+        files.close()
+    }
+
     @Test func aChangeRaisesOnlyTheRevisionOfTheFolderItIsIn() throws {
         let scratch = try Scratch()
         let files = WorkspaceFiles(folder: WorkspaceFolder(url: scratch.url))

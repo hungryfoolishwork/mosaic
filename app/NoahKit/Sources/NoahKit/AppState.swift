@@ -94,16 +94,17 @@ public final class AppState {
     }
 
     /// Opens a folder as a workspace and shows what is in it. A folder that is already open is switched to.
-    public func openWorkspace(at url: URL) {
-        let url = url.standardizedFileURL
+    public func openWorkspace(at picked: URL) {
+        let url = picked.standardizedFileURL
         if let open = workspaces.values.first(where: { $0.folder.url == url }) {
             panes.selectWorkspace(open.id)
             return
         }
-        // A folder from the picker in a sandboxed build can only be bookmarked while access to it is open.
-        let isAccessing = url.startAccessingSecurityScopedResource()
-        defer { if isAccessing { url.stopAccessingSecurityScopedResource() } }
-        add(WorkspaceFolder(url: url))
+        // Access to a folder from the picker comes with the picker's own URL, so that is the one to open and
+        // to bookmark. The workspace keeps the access for as long as it is open.
+        let access = FolderAccess(picked)
+        let folder = WorkspaceFolder(url: picked)
+        add(WorkspaceFiles(folder: folder, access: access))
     }
 
     /// Opens a recently closed workspace again.
@@ -114,7 +115,7 @@ public final class AppState {
             saveWorkspaces()
             return
         }
-        add(folder)
+        add(WorkspaceFiles(folder: folder))
     }
 
     /// Closes a workspace and its tabs. Nothing on disk changes. Without an ID, closes the one that is showing.
@@ -128,9 +129,10 @@ public final class AppState {
         saveWorkspaces()
     }
 
-    private func add(_ folder: WorkspaceFolder) {
+    private func add(_ files: WorkspaceFiles) {
+        let folder = files.folder
         recentWorkspaces.removeAll { $0.id == folder.id || $0.url == folder.url }
-        workspaces[folder.id] = WorkspaceFiles(folder: folder)
+        workspaces[folder.id] = files
         panes.addWorkspace(folder.id)
         panes.open(.folder(WorkspacePath.root))
         saveWorkspaces()

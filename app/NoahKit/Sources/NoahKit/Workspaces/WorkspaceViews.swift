@@ -85,7 +85,17 @@ struct FolderView: View {
     /// The row the keyboard has chosen. Pointing at a row doesn't move it.
     @State private var selection: FolderSelection
 
-    private struct ListingError: Error {}
+    /// Why a folder couldn't be read: it is gone, or the system wouldn't let it be read, in the system's words.
+    private struct ListingError: Error {
+        var isMissing: Bool
+        var reason: String
+
+        init(_ error: any Error) {
+            let code = (error as? CocoaError)?.code
+            isMissing = code == .fileReadNoSuchFile || code == .fileNoSuchFile
+            reason = error.localizedDescription
+        }
+    }
 
     /// The view is made afresh each time a pane arrives at a folder, so the selection starts from where the
     /// pane's history says it came from.
@@ -102,10 +112,16 @@ struct FolderView: View {
             switch listing {
             case nil:
                 Color.clear
-            case .failure:
+            case .failure(let error) where error.isMissing:
                 ContentUnavailableView(
                     "Folder Not Found", systemImage: "questionmark.folder",
                     description: Text(files.url(for: path)?.path(percentEncoded: false) ?? path)
+                )
+            case .failure(let error):
+                // The folder is there, so say what the system said about reading it.
+                ContentUnavailableView(
+                    "Can’t Open Folder", systemImage: "folder.badge.questionmark",
+                    description: Text(error.reason)
                 )
             case .success(let entries) where entries.isEmpty:
                 ContentUnavailableView("Empty Folder", systemImage: "folder")
@@ -116,11 +132,16 @@ struct FolderView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Reads the folder when it first shows, and again whenever it changes on disk.
         .task(id: Load(path: path, root: files.root, revision: files.revision(of: path))) {
-            let entries = await files.loadEntries(in: path)
+            let loaded: Result<[FileEntry], ListingError>
+            do {
+                loaded = .success(try await files.listEntries(in: path))
+            } catch {
+                loaded = .failure(ListingError(error))
+            }
             guard !Task.isCancelled else { return }
             // The selection keeps its place in a list that has changed.
-            selection.follow(entries ?? [], from: (try? listing?.get()) ?? [])
-            listing = entries.map { .success($0) } ?? .failure(ListingError())
+            selection.follow((try? loaded.get()) ?? [], from: (try? listing?.get()) ?? [])
+            listing = loaded
         }
     }
 
