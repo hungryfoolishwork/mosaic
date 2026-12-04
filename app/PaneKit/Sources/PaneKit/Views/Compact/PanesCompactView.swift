@@ -3,7 +3,8 @@ import SwiftUI
 
 /// The same workspaces, tabs and panes as `PanesView`, laid out for a phone.
 ///
-/// A phone has room for one pane at a time. The first screen lists the workspaces and the tabs in each.
+/// A phone has room for one pane at a time. The first screen lists the workspaces and the tabs in each, above
+/// a field that searches the commands.
 /// Choosing a tab shows its focused pane. A swipe to either side, or a switcher at the bottom, reaches the
 /// tab's other panes. Tapping the title shows the workspace's tabs as cards, above a list of things a new tab
 /// can start from.
@@ -23,13 +24,14 @@ import SwiftUI
 public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
     private let chrome: PaneCompactChrome<Route, Content>
     private let addWorkspace: (@MainActor () -> Void)?
-    private let showSettings: (@MainActor () -> Void)?
 
     /// Whether a tab is showing over the list of workspaces.
     @State private var isShowingTab: Bool
     /// Whether the tab screen is showing the workspace's tabs instead of a pane.
     @State private var isShowingOverview = false
-    /// What had focus when the palette came up, to tell whether a command it ran went somewhere.
+    /// What has been typed into the search field.
+    @State private var query = ""
+    /// What had focus when the search came up, to tell whether a command it ran went somewhere.
     @State private var focusBeforePalette: PaneCompactFocus<Route>?
 
     private var store: PaneStore<Route> { chrome.store }
@@ -45,8 +47,6 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
     ///   - starters: What a new tab can start from, such as the files at the top of a workspace. Listed below
     ///     the tabs in the tab overview, where choosing one opens it in a new tab.
     ///   - addWorkspace: Called by the "+" button below the list of workspaces. Without it there is no button.
-    ///   - showSettings: Called by the settings button below the list of workspaces. Without it there is no
-    ///     button.
     ///   - describe: The title, icon and breadcrumb for a route.
     ///   - content: The view for a pane.
     public init(
@@ -58,7 +58,6 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
         paneActions: @escaping () -> [PaneCommand] = { [] },
         starters: @escaping () -> [PaneMenuItem<Route>] = { [] },
         addWorkspace: (@MainActor () -> Void)? = nil,
-        showSettings: (@MainActor () -> Void)? = nil,
         describe: @escaping (Route) -> PaneDescription<Route>,
         @ViewBuilder content: @escaping (PaneContext<Route>) -> Content
     ) {
@@ -68,29 +67,31 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
             describe: describe, content: content
         )
         self.addWorkspace = addWorkspace
-        self.showSettings = showSettings
         // Opens where the app was left: on the selected tab when there is one.
         _isShowingTab = State(initialValue: store.tab != nil)
     }
 
     public var body: some View {
         let sections = sections
+        let search = PaneCompactSearch(store: store, sections: sections, query: $query)
 
         NavigationStack {
             PaneCompactHome(
-                chrome: chrome, addWorkspace: addWorkspace, showSettings: showSettings, run: run,
-                showPalette: showPalette, openTab: openTab, newTab: newTab
+                chrome: chrome, search: search, isSearching: isSearchingWorkspaces, addWorkspace: addWorkspace,
+                run: run, openTab: openTab, newTab: newTab
             )
             .navigationDestination(isPresented: $isShowingTab) {
                 PaneCompactTab(
-                    chrome: chrome, sections: sections,
+                    chrome: chrome, search: search,
                     isShowingOverview: $isShowingOverview.animation(PaneCompactMetrics.zoom), run: run,
                     showPalette: showPalette
                 )
             }
         }
-        .overlay { palette(sections) }
-        .animation(.easeOut(duration: 0.2), value: isShowingFloatingPalette)
+        // Over a tab the search is a screen of its own. The list of workspaces has the field in its own bar.
+        .fullScreenCover(isPresented: isSearchingTab) {
+            PaneCompactSearchScreen(search: search)
+        }
         .background { PaneShortcuts(commands: shortcutCommands(in: sections), run: run) }
         .focusedSceneValue(store)
         .onChange(of: store.tab == nil) { leaveWorkspaceWithoutTabs() }
@@ -99,6 +100,10 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
             if !isShowingTab { isShowingOverview = false }
         }
         .onChange(of: store.isPalettePresented) { followPalette() }
+        .onChange(of: store.palettePromptID) {
+            // A prompt starts from what it already has, such as a tab's name, and leaving one starts over.
+            query = search.prompt?.text ?? ""
+        }
     }
 
     // MARK: Navigation
@@ -132,31 +137,48 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
             focusBeforePalette = PaneCompactFocus(store)
         } else if let before = focusBeforePalette {
             focusBeforePalette = nil
+            query = ""
             guard PaneCompactFocus(store) != before, store.tab != nil else { return }
             withAnimation(PaneCompactMetrics.zoom) { isShowingOverview = false }
             isShowingTab = true
         }
     }
 
-    // MARK: Palette
+    // MARK: Search
 
-    /// Whether an empty tab or pane is on screen, with the palette where its content would be.
-    private var showsPaletteInPlace: Bool {
-        isShowingTab && !isShowingOverview && store.showsPaletteInPlace
+    private var isSearching: Bool {
+        store.configuration.showsCommandPalette && store.isPalettePresented
     }
 
-    private var isShowingFloatingPalette: Bool {
-        store.configuration.showsCommandPalette && store.isPalettePresented && !showsPaletteInPlace
+    /// Whether the field below the list of workspaces is in use.
+    private var isSearchingWorkspaces: Binding<Bool> {
+        Binding {
+            isSearching && !isShowingTab
+        } set: { isPresented in
+            if isPresented {
+                showPalette()
+            } else if !isShowingTab {
+                store.dismissPalette()
+            }
+        }
+    }
+
+    /// Whether the search is showing over a tab.
+    private var isSearchingTab: Binding<Bool> {
+        Binding {
+            isSearching && isShowingTab
+        } set: { isPresented in
+            if !isPresented { store.dismissPalette() }
+        }
     }
 
     private func showPalette() {
-        guard store.configuration.showsCommandPalette, !showsPaletteInPlace else { return }
+        guard store.configuration.showsCommandPalette, !store.isPalettePresented else { return }
         store.palettePromptID = nil
         store.isPalettePresented = true
     }
 
-    /// Runs a command. One that needs further input shows its prompt in the palette instead: the one already
-    /// on screen in an empty tab or pane, or a floating one.
+    /// Runs a command. One that needs further input shows its prompt in the search field instead.
     private func run(_ command: PaneCommand) {
         guard command.isEnabled else { return }
         guard command.prompt != nil, store.configuration.showsCommandPalette else {
@@ -164,39 +186,15 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
             return
         }
         store.palettePromptID = command.id
-        store.isPalettePresented = !showsPaletteInPlace
-    }
-
-    /// The palette floats above the keyboard, over whichever screen is showing. A tap outside dismisses it.
-    @ViewBuilder
-    private func palette(_ sections: [PaneCommandSection]) -> some View {
-        if isShowingFloatingPalette {
-            ZStack(alignment: .bottom) {
-                Color.black.opacity(0.15)
-                    .ignoresSafeArea()
-                    .onTapGesture { store.dismissPalette() }
-                    .accessibilityHidden(true)
-                PaneCommandPalette(
-                    sections: sections,
-                    placeholder: store.configuration.palettePlaceholder,
-                    placement: .floating,
-                    isCompact: true,
-                    promptID: Binding { store.palettePromptID } set: { store.palettePromptID = $0 },
-                    onDismiss: { store.dismissPalette() }
-                )
-                .padding(.horizontal, PaneCompactMetrics.margin)
-                .padding(.vertical, 8)
-            }
-            .transition(.opacity)
-        }
+        store.isPalettePresented = true
     }
 
     // MARK: Commands
 
-    /// The built-in commands a phone lists. Moving between and rearranging panes is done from the switcher, and
-    /// there is no split to expand a pane over.
+    /// The built-in commands a phone lists. Moving between panes is done with a swipe, and going back with the
+    /// buttons at the bottom of a tab. There is no split to rearrange, or to expand a pane over.
     private static var builtInCommands: [PaneBuiltInCommand] {
-        [.splitRight, .splitDown, .closePane, .back, .forward, .newTab, .closeTab, .renameTab]
+        [.splitRight, .splitDown, .closePane, .newTab, .renameTab, .closeTab]
     }
 
     private var sections: [PaneCommandSection] {
@@ -206,9 +204,10 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
         )
     }
 
-    /// Every command that has a keyboard shortcut, for when a keyboard is attached.
+    /// Every command that has a keyboard shortcut, for when a keyboard is attached. Some are not listed in the
+    /// search because the screen has a button for them.
     private func shortcutCommands(in sections: [PaneCommandSection]) -> [PaneCommand] {
-        sections.flatMap(\.commands) + [store.command(.commandPalette)].compactMap { $0 }
+        sections.flatMap(\.commands) + [.back, .forward, .commandPalette].compactMap(store.command)
     }
 }
 

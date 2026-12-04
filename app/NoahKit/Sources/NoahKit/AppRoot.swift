@@ -53,9 +53,9 @@ public struct AppRoot: View {
         if horizontalSizeClass == .compact {
             PanesCompactView(
                 state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu,
-                workspaceActions: workspaceActions, commands: commands, paneActions: { [readingThemeCommand] },
-                starters: starters, addWorkspace: { state.isChoosingWorkspace = true },
-                showSettings: { isShowingSettings = true }, describe: describe, content: content
+                workspaceActions: workspaceActions, commands: { commands() + [settingsSection] },
+                paneActions: { [readingThemeCommand] }, starters: starters,
+                addWorkspace: { state.isChoosingWorkspace = true }, describe: describe, content: content
             )
         } else {
             window
@@ -222,6 +222,17 @@ public struct AppRoot: View {
             state.closeWorkspace(id)
         }]
     }
+
+    #if os(iOS)
+    /// A phone has no menu bar to open the settings from, so its search lists them.
+    private var settingsSection: PaneCommandSection {
+        PaneCommandSection("Noah", commands: [
+            PaneCommand(id: "app.settings", title: "Settings", icon: .symbol("gear"), keywords: ["preferences"]) {
+                isShowingSettings = true
+            },
+        ])
+    }
+    #endif
 
     /// What a new tab can start from on a phone: whatever is at the top of the workspace.
     private func starters() -> [PaneMenuItem<Route>] {

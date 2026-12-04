@@ -5,12 +5,15 @@ import SwiftUI
 ///
 /// The bar at the top has the pane's title, which shows the workspace's tabs when tapped, and a menu of what
 /// can be done with the pane and its tab. Showing the tabs shrinks the pane onto its card among them, and
-/// choosing a card grows that tab's pane back out of it. The bar at the bottom switches between the tab's
-/// panes, adds one, and shows the command palette. A swipe to either side also moves between the panes.
+/// choosing a card grows that tab's pane back out of it.
+///
+/// A swipe to either side moves between the tab's panes. The bar at the bottom goes back and forward through
+/// where the pane has been, has a dot for each pane, and has the button that searches the commands. A new
+/// pane is made from there, or from the menu.
 struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
     let chrome: PaneCompactChrome<Route, Content>
-    /// What the palette in an empty tab or pane can run.
-    let sections: [PaneCommandSection]
+    /// The commands, of which an empty tab or pane lists the suggested ones.
+    let search: PaneCompactSearch<Route>
     @Binding var isShowingOverview: Bool
     let run: (PaneCommand) -> Void
     let showPalette: () -> Void
@@ -115,8 +118,8 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
             }
             .id(tab.id)
         } else if store.configuration.showsCommandPalette {
-            // An empty tab, or a workspace without one, starts from the palette.
-            palette(placement: .tab, isActive: true)
+            // An empty tab, or a workspace without one, starts from the suggestions.
+            suggestions
                 .id(tab?.id)
         }
     }
@@ -128,27 +131,18 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
                 // Navigating gives the content a fresh identity, as pushing onto a navigation stack would.
                 .id(route)
         } else if store.configuration.showsCommandPalette {
-            palette(placement: .pane, isActive: isFocused)
+            suggestions
         }
     }
 
-    /// The palette where an empty tab or pane's content would be, at the bottom of the screen within reach.
-    private func palette(placement: PaneCommandPalette.Placement, isActive: Bool) -> some View {
-        PaneCommandPalette(
-            sections: sections,
-            placeholder: store.configuration.palettePlaceholder,
-            placement: placement,
-            isActive: isActive,
-            isCompact: true,
-            promptID: Binding {
-                isActive ? store.palettePromptID : nil
-            } set: { id in
-                if isActive { store.palettePromptID = id }
-            },
-            onDismiss: { store.dismissPalette() }
-        )
-        .padding(.horizontal, PaneCompactMetrics.margin - 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    /// What an empty tab or pane shows: places to start from, such as the files at the top of a workspace.
+    /// Anything else is a search away.
+    private var suggestions: some View {
+        ScrollView {
+            PaneCompactCommandList(sections: search.suggestions, run: run)
+                .padding(.vertical, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: Title
@@ -205,14 +199,9 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
 
     // MARK: Menu
 
-    /// What can be done with the pane and its tab. The pane's history is here because the back button at the
-    /// top leaves the tab.
+    /// What can be done with the pane and its tab.
     @ViewBuilder
     private func menu(for tab: PaneTab<Route>?) -> some View {
-        ControlGroup {
-            builtIn(.back, "Back", symbol: "chevron.left")
-            builtIn(.forward, "Forward", symbol: "chevron.right")
-        }
         Section {
             builtIn(.splitRight, "Split Right", symbol: "rectangle.split.2x1", leavesOverview: true)
             builtIn(.splitDown, "Split Down", symbol: "rectangle.split.1x2", leavesOverview: true)
@@ -259,44 +248,27 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
 
     private func paneBar(for tab: PaneTab<Route>?) -> some View {
         let panes = tab.map(orderedPanes) ?? []
-        // The palette is already on screen in an empty tab or pane.
-        let showsCommands = store.configuration.showsCommandPalette && !store.showsPaletteInPlace
 
         return ZStack {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    // A pane on its own has nothing to switch to.
-                    if let tab, panes.count > 1 {
-                        switcher(panes, in: tab)
-                    }
-                    if store.configuration.allowsSplits, tab?.focusedPane != nil {
-                        Button {
-                            store.split(.right)
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Color.paneLabel)
-                                .frame(width: 32, height: 28)
-                                .contentShape(Rectangle().inset(by: -8))
-                        }
-                        .buttonStyle(.plain)
-                        .glassEffect(.regular.interactive(), in: .capsule)
-                        .accessibilityLabel("New Pane")
-                    }
-                }
+            // A pane on its own has nothing to page between.
+            if let tab, panes.count > 1 {
+                pager(panes, in: tab)
             }
-            if showsCommands {
-                Button(action: showPalette) {
-                    Image(systemName: "command")
-                        .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(Color.paneLabel)
-                        .frame(width: PaneCompactMetrics.barButtonSize, height: PaneCompactMetrics.barButtonSize)
-                        .contentShape(Circle())
+            HStack(spacing: 0) {
+                history
+                Spacer(minLength: 0)
+                if store.configuration.showsCommandPalette {
+                    Button(action: showPalette) {
+                        Image(systemName: "command")
+                            .font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(Color.paneLabel)
+                            .frame(width: PaneCompactMetrics.barButtonSize, height: PaneCompactMetrics.barButtonSize)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Commands")
                 }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .circle)
-                .accessibilityLabel("Commands")
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .frame(height: PaneCompactMetrics.barButtonSize)
@@ -306,41 +278,71 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
             if isShowingMap, let tab, panes.count > 1 {
                 PaneCompactMap(tab: tab)
                     .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .bottom)))
-                    // Sits just above the switcher.
-                    .offset(y: PaneCompactMetrics.barOffset - PaneCompactMap<Route>.size.height - 4)
+                    // Sits just above the bar.
+                    .offset(y: PaneCompactMetrics.barOffset - PaneCompactMap<Route>.size.height - 7)
             }
         }
         .animation(.easeOut(duration: 0.2), value: isShowingMap)
     }
 
-    /// One symbol for each of the tab's panes, the focused one marked. Tapping a symbol shows that pane.
-    private func switcher(_ panes: [Pane<Route>], in tab: PaneTab<Route>) -> some View {
-        HStack(spacing: 4) {
+    /// Back through where the focused pane has been. Forward joins it once there is somewhere to go forward
+    /// to, which is after going back.
+    @ViewBuilder
+    private var history: some View {
+        if let back = store.command(.back) {
+            let forward = store.command(.forward).flatMap { $0.isEnabled ? $0 : nil }
+            // Two buttons share one capsule, which is a little narrower than two circles side by side.
+            let width = forward == nil ? PaneCompactMetrics.barButtonSize : 55
+
+            HStack(spacing: 0) {
+                historyButton(back, title: "Back", symbol: "chevron.left", width: width)
+                if let forward {
+                    historyButton(forward, title: "Forward", symbol: "chevron.right", width: width)
+                        .transition(.opacity)
+                }
+            }
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .animation(.snappy(duration: 0.25), value: forward == nil)
+        }
+    }
+
+    private func historyButton(_ command: PaneCommand, title: String, symbol: String, width: CGFloat) -> some View {
+        Button {
+            run(command)
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(Color.paneLabel)
+                .opacity(command.isEnabled ? 1 : 0.3)
+                .frame(width: width, height: PaneCompactMetrics.barButtonSize)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!command.isEnabled)
+        .accessibilityLabel(title)
+    }
+
+    /// A dot for each of the tab's panes, the focused one filled in. Tapping a dot shows that pane.
+    private func pager(_ panes: [Pane<Route>], in tab: PaneTab<Route>) -> some View {
+        HStack(spacing: 0) {
             ForEach(panes) { pane in
                 let isFocused = pane.id == tab.focusedPaneID
-                let description = chrome.description(of: pane)
                 Button {
                     store.focus(pane.id)
                 } label: {
-                    PaneCompactSymbol(description: description)
-                        .symbolVariant(isFocused ? .fill : .none)
-                        .foregroundStyle(isFocused ? Color.paneLabel : Color.paneSecondaryLabel)
-                        .frame(width: 24, height: 20)
-                        .background {
-                            if isFocused {
-                                Capsule().fill(Color.primary.opacity(0.12))
-                            }
-                        }
-                        // Taller than it looks, so a finger doesn't have to find a 20 point target.
-                        .contentShape(Rectangle().inset(by: -8))
+                    Circle()
+                        .fill(isFocused ? Color.paneLabel : Color.paneTertiaryLabel)
+                        .frame(width: 8, height: 8)
+                        // Wider and taller than it looks, so a finger doesn't have to find an 8 point target.
+                        .frame(width: 20, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(description.title)
+                .accessibilityLabel(chrome.description(of: pane).title)
                 .accessibilityAddTraits(isFocused ? .isSelected : [])
             }
         }
-        .padding(4)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .animation(.easeOut(duration: 0.15), value: tab.focusedPaneID)
     }
 }
 

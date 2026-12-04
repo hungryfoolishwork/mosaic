@@ -1,19 +1,47 @@
 #if os(iOS)
 import SwiftUI
 
-/// The first screen on a phone: every workspace, with its tabs listed under it. Choosing a tab shows it.
+/// The first screen on a phone: every workspace, with its tabs listed under it. Choosing a tab shows it. The
+/// bar at the bottom has a field that searches the commands, and what it finds takes the list's place.
 struct PaneCompactHome<Route: PaneRoute, Content: View>: View {
     let chrome: PaneCompactChrome<Route, Content>
+    let search: PaneCompactSearch<Route>
+    @Binding var isSearching: Bool
     let addWorkspace: (@MainActor () -> Void)?
-    let showSettings: (@MainActor () -> Void)?
     let run: (PaneCommand) -> Void
-    let showPalette: () -> Void
     let openTab: (UUID, String) -> Void
     let newTab: (String) -> Void
 
     private var store: PaneStore<Route> { chrome.store }
 
     var body: some View {
+        let showsSearch = store.configuration.showsCommandPalette
+
+        ZStack {
+            if isSearching {
+                PaneCompactSearchResults(search: search)
+            } else {
+                workspaces
+            }
+        }
+        .toolbarVisibility(.hidden, for: .navigationBar)
+        .modifier(PaneCompactHomeSearch(search: search, isSearching: $isSearching, isEnabled: showsSearch))
+        .toolbar {
+            if showsSearch {
+                DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                ToolbarSpacer(.fixed, placement: .bottomBar)
+            } else {
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+            }
+            if let addWorkspace {
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Add Workspace", systemImage: "plus", action: addWorkspace)
+                }
+            }
+        }
+    }
+
+    private var workspaces: some View {
         List {
             ForEach(store.workspaces) { workspace in
                 Section {
@@ -35,23 +63,6 @@ struct PaneCompactHome<Route: PaneRoute, Content: View>: View {
                     if let addWorkspace {
                         Button("Add Workspace", action: addWorkspace)
                     }
-                }
-            }
-        }
-        .toolbarVisibility(.hidden, for: .navigationBar)
-        .toolbar {
-            if let showSettings {
-                ToolbarItem(placement: .bottomBar) {
-                    Button("Settings", systemImage: "gearshape", action: showSettings)
-                }
-            }
-            ToolbarSpacer(.flexible, placement: .bottomBar)
-            ToolbarItemGroup(placement: .bottomBar) {
-                if store.configuration.showsCommandPalette {
-                    Button("Search", systemImage: "magnifyingglass", action: showPalette)
-                }
-                if let addWorkspace {
-                    Button("Add Workspace", systemImage: "plus", action: addWorkspace)
                 }
             }
         }
@@ -153,6 +164,20 @@ struct PaneCompactHome<Route: PaneRoute, Content: View>: View {
     private func closeTab(_ id: UUID, in workspaceID: String) {
         guard let index = store.state.workspaces.firstIndex(where: { $0.id == workspaceID }) else { return }
         store.state.workspaces[index].closeTab(id)
+    }
+}
+/// The search field, where the app has a command palette to search.
+private struct PaneCompactHomeSearch<Route: PaneRoute>: ViewModifier {
+    let search: PaneCompactSearch<Route>
+    @Binding var isSearching: Bool
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.paneCompactSearchField(search, isPresented: $isSearching)
+        } else {
+            content
+        }
     }
 }
 #endif
