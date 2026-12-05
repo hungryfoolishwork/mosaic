@@ -124,9 +124,14 @@ extension View {
 
     /// Says below the view that a file was too long to read whole.
     func truncationNotice(_ isTruncated: Bool) -> some View {
+        fileNotice(isTruncated ? "Showing the first \(FileMetrics.readLimit) of this file." : nil)
+    }
+
+    /// Says something about the file below the view. Nil says nothing.
+    func fileNotice(_ notice: String?) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            if isTruncated {
-                Text("Showing the first \(Int64(FileContents.limit).formatted(.byteCount(style: .file))) of this file.")
+            if let notice {
+                Text(notice)
                     .font(.xsmall)
                     .foregroundStyle(.secondary)
                     .padding(8)
@@ -143,5 +148,10 @@ enum FileMetrics {
     /// The space around what a file shows. A phone has less room to give to margins.
     static func inset(for horizontalSizeClass: UserInterfaceSizeClass?) -> CGFloat {
         horizontalSizeClass == .compact ? 20 : 32
+    }
+
+    /// The most of a file that is read, as it is said to the person.
+    static var readLimit: String {
+        Int64(FileContents.limit).formatted(.byteCount(style: .file))
     }
 }

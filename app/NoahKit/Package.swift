@@ -13,12 +13,20 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../NoahCore"),
+
+        // Tree-sitter, for NoahEditor
+        .package(url: "https://github.com/tree-sitter/swift-tree-sitter", branch: "main"),
+        .package(url: "https://github.com/tree-sitter/tree-sitter-bash", from: Version(0, 25, 1)),
+        .package(url: "https://github.com/tree-sitter/tree-sitter-json", from: Version(0, 24, 8)),
+        .package(url: "https://github.com/tree-sitter-grammars/tree-sitter-markdown", from: Version(0, 5, 3)),
+        .package(url: "https://github.com/alex-pinkus/tree-sitter-swift", branch: "with-generated-files"),
     ],
     targets: [
         .target(
             name: "NoahKit",
             dependencies: [
                 "PaneKit",
+                "NoahEditor",
                 .product(name: "NoahProtocol", package: "NoahCore"),
             ],
             resources: [
@@ -36,6 +44,26 @@ let package = Package(
         .testTarget(
             name: "PaneKitTests",
             dependencies: ["PaneKit"]
+        ),
+        // The text editor: a string in, a string out, with syntax colors. It knows nothing of files.
+        .target(
+            name: "NoahEditor",
+            dependencies: [
+                .product(name: "SwiftTreeSitter", package: "swift-tree-sitter"),
+                .product(name: "SwiftTreeSitterLayer", package: "swift-tree-sitter"),
+                .product(name: "TreeSitterBash", package: "tree-sitter-bash"),
+                .product(name: "TreeSitterJSON", package: "tree-sitter-json"),
+                .product(name: "TreeSitterMarkdown", package: "tree-sitter-markdown"),
+                .product(name: "TreeSitterSwift", package: "tree-sitter-swift"),
+            ],
+            resources: [
+                .process("Themes"),
+                .copy("Queries"),
+            ]
+        ),
+        .testTarget(
+            name: "NoahEditorTests",
+            dependencies: ["NoahEditor"]
         ),
     ]
 )

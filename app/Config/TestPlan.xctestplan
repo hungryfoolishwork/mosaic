@@ -33,6 +33,13 @@
         "identifier" : "PaneKitTests",
         "name" : "PaneKitTests"
       }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:NoahKit",
+        "identifier" : "NoahEditorTests",
+        "name" : "NoahEditorTests"
+      }
     }
   ],
   "version" : 1

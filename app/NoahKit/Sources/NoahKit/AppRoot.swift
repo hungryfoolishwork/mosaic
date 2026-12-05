@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import NoahEditor
 import PaneKit
 
 public struct AppRoot: View {
@@ -29,6 +30,11 @@ public struct AppRoot: View {
             }
         }
         #endif
+        .task {
+            // Reading a grammar takes about a second the first time, which the first file opened in the
+            // editor would otherwise wait for.
+            EditorConfig.warmUp()
+        }
         .onChange(of: state.panes.state) {
             state.savePanes()
         }

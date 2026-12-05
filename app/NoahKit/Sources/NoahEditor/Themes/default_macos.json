@@ -1,0 +1,51 @@
+{
+  "name": "Default",
+  "font": { "size": 13, "lineHeight": 1.2 },
+  "palette": {
+    "fg":      { "light": "#262626", "dark": "#E6E6E6" },
+    "title":   { "light": "#000000", "dark": "#FFFFFF" },
+    "muted":   { "light": "#CCCCCC", "dark": "#4A4A4A" },
+    "comment": { "light": "#5E6872", "dark": "#8A94A0" },
+    "blue":    { "light": "#2629CF", "dark": "#7AA2F7" },
+    "red":     { "light": "#C13E2A", "dark": "#E06C5A" },
+    "purple":  { "light": "#A0459F", "dark": "#C792EA" },
+    "violet":  { "light": "#7951B2", "dark": "#B48EAD" },
+    "teal":    { "light": "#4F7E86", "dark": "#89DDFF" }
+  },
+  "foreground": "fg",
+  "highlights": {
+    "keyword":     { "color": "purple", "bold": true },
+    "string":      { "color": "red" },
+    "comment":     { "color": "comment" },
+    "function":    { "color": "violet" },
+    "type":        { "color": "teal" },
+    "number":      { "color": "blue" },
+    "attribute":   { "color": "violet" },
+    "label":       { "color": "fg" },
+    "operator":    { "color": "fg" },
+    "punctuation": { "color": "fg" },
+    "variable":    { "color": "fg" }
+  },
+  "languages": {
+    "JSON": {
+      "string.special.key": { "color": "blue" },
+      "constant.builtin":   { "color": "purple" }
+    },
+    "Markdown": {
+      "text.title":          { "bold": true },
+      "text.title.1":        { "color": "violet", "bold": true },
+      "text.title.2":        { "color": "purple", "bold": true },
+      "text.literal":        { "color": "muted" },
+      "text.strong":         { "bold": true },
+      "text.emphasis":       { "italic": true },
+      "punctuation.special": { "color": "muted" }
+    },
+    "MarkdownInline": {
+      "text.strong":           { "bold": true },
+      "text.emphasis":         { "italic": true },
+      "text.reference":        { "color": "title" },
+      "text.uri":              { "color": "blue" },
+      "punctuation.delimiter": { "color": "muted" }
+    }
+  }
+}

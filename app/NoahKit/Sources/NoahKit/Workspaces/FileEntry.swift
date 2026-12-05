@@ -151,9 +151,13 @@ public enum FileContents: Hashable, Sendable {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return .missing }
         defer { try? handle.close() }
         guard let data = try? handle.read(upToCount: limit + 1) else { return .missing }
+        return decode(data.prefix(limit), isTruncated: data.count > limit)
+    }
 
-        let isTruncated = data.count > limit
-        let bytes = data.prefix(limit)
+    /// Reads the bytes at the start of a file as text.
+    ///
+    /// - Parameter isTruncated: Whether the file goes on past `bytes`.
+    static func decode(_ bytes: Data, isTruncated: Bool) -> FileContents {
         if hasUTF16Mark(bytes) {
             return String(data: bytes, encoding: .utf16).map { .text($0, isTruncated: isTruncated) } ?? .unsupported
         }
