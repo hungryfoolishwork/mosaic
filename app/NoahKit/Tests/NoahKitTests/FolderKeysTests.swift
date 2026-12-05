@@ -213,6 +213,19 @@ import AppKit
     static let up: UInt16 = 126
     static let `return`: UInt16 = 36
 
+    /// A window that takes no key down, and is where the app sends one that no list took.
+    ///
+    /// The app passes such a key to the event's window only when that window is ordered in and has been asked
+    /// to be key. For any other it plays the alert sound instead, once for each such key in a test run. So the
+    /// window is ordered in, off every screen, and the key stops here: nothing in the window acts on it.
+    final class QuietWindow: NSWindow {
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+        override func sendEvent(_ event: NSEvent) {
+            if event.type != .keyDown { super.sendEvent(event) }
+        }
+    }
+
     @MainActor
     struct Hosted {
         let state: AppState
@@ -286,12 +299,15 @@ import AppKit
 
         let state = AppState(defaults: nil)
         state.openWorkspace(at: scratch.url)
-        let window = NSWindow(
+        let window = QuietWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false
         )
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: AppRoot().environment(state))
+        window.setFrameOrigin(NSPoint(x: -3000, y: -3000))
+        window.orderFront(nil)
+        window.makeKey()
         let hosted = Hosted(state: state, window: window, scratch: scratch)
         try await hosted.waitForLists(1)
         return hosted
