@@ -23,7 +23,7 @@ extension FileEntry {
     @MainActor
     static func fileIcon(for name: String) -> PaneIcon {
         switch FileType(name: name).family {
-        case .prose: icon("File/Note")
+        case .prose: icon("File/File")
         case .code: icon("File/Code")
         case .config: icon("File/Config")
         case .table: icon("File/Table")
