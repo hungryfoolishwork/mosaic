@@ -29,7 +29,7 @@
     },
     {
       "target" : {
-        "containerPath" : "container:PaneKit",
+        "containerPath" : "container:NoahKit",
         "identifier" : "PaneKitTests",
         "name" : "PaneKitTests"
       }

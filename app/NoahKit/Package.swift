@@ -13,14 +13,13 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../NoahCore"),
-        .package(path: "../PaneKit"),
     ],
     targets: [
         .target(
             name: "NoahKit",
             dependencies: [
+                "PaneKit",
                 .product(name: "NoahProtocol", package: "NoahCore"),
-                .product(name: "PaneKit", package: "PaneKit"),
             ],
             resources: [
                 .process("Assets.xcassets"),
@@ -28,10 +27,15 @@ let package = Package(
         ),
         .testTarget(
             name: "NoahKitTests",
-            dependencies: [
-                "NoahKit",
-                .product(name: "PaneKit", package: "PaneKit"),
-            ]
+            dependencies: ["NoahKit", "PaneKit"]
+        ),
+        // The window of workspaces, tabs and panes. It knows nothing of Noah, and is its own module to keep it so.
+        .target(
+            name: "PaneKit"
+        ),
+        .testTarget(
+            name: "PaneKitTests",
+            dependencies: ["PaneKit"]
         ),
     ]
 )
