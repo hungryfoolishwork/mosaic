@@ -110,7 +110,16 @@ public struct AppRoot: View {
                 return PaneDescription(name, icon: missingIcon, symbol: symbol)
             }
 
-            let foundIcon = isFolder ? FileEntry.folderIcon : FileEntry.fileIcon(for: name)
+            // What is known of a file once its pane has looked at it: the name it gives itself, and how the
+            // viewer showing it wants its pane to look.
+            let info = isFolder ? nil : files.info(for: path)
+            let style = info.flatMap { state.shownFile(at: path, info: $0) }?.viewer.paneStyle ?? .standard
+            // A dark pane takes the white icons.
+            let isProminent = style.colorScheme == .dark
+            let type = info?.type ?? FileType(name: name)
+            let foundIcon = isFolder
+                ? FileEntry.folderIcon(isProminent: isProminent)
+                : FileEntry.fileIcon(for: type, isProminent: isProminent)
             let icon = files.exists(path) ? foundIcon : missingIcon
             // The workspace's own folder goes by the workspace's name, and has nothing beside it to list.
             guard !path.isEmpty else {
@@ -118,13 +127,19 @@ public struct AppRoot: View {
             }
             // Each breadcrumb's menu lists what sits beside it, so any level can jump sideways.
             let ancestors = WorkspacePath.ancestors(of: path).map { ancestor in
-                PaneCrumb(WorkspacePath.name(of: ancestor), icon: FileEntry.folderIcon, route: Route.folder(ancestor)) {
+                PaneCrumb(
+                    WorkspacePath.name(of: ancestor), icon: FileEntry.folderIcon(isProminent: isProminent),
+                    route: Route.folder(ancestor)
+                ) {
                     menuItems(beside: ancestor, in: files)
                 }
             }
-            return PaneDescription(name, icon: icon, symbol: symbol, ancestors: ancestors) {
+            var description = PaneDescription(info?.title ?? name, icon: icon, symbol: symbol, ancestors: ancestors) {
                 menuItems(beside: path, in: files)
             }
+            description.colorScheme = style.colorScheme
+            description.surface = style.surface
+            return description
         }
     }
 

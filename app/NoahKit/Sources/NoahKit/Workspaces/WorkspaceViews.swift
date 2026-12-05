@@ -7,36 +7,41 @@ extension FileEntry {
 
     @MainActor
     var icon: PaneIcon {
-        switch kind {
-        case .folder: Self.folderIcon
-        case .package: Self.icon("Package/Package")
-        case .file: Self.fileIcon(for: name)
-        }
+        kind == .folder ? Self.folderIcon : Self.fileIcon(for: type)
     }
 
-    @MainActor static var folderIcon: PaneIcon { icon("Folder/Folder") }
+    @MainActor static var folderIcon: PaneIcon { folderIcon() }
     @MainActor static var missingFolderIcon: PaneIcon { icon("Folder/Missing") }
     @MainActor static var missingFileIcon: PaneIcon { icon("File/Missing") }
     @MainActor static var workspaceIcon: PaneIcon { icon("Device/Desktop") }
 
-    /// The icon for a file, going by its name.
+    /// - Parameter isProminent: Draws the icon in white, for a dark place such as a pane showing a film.
     @MainActor
-    static func fileIcon(for name: String) -> PaneIcon {
-        switch FileType(name: name).family {
-        case .prose: icon("File/File")
-        case .code: icon("File/Code")
-        case .config: icon("File/Config")
-        case .table: icon("File/Table")
-        case .image: icon("File/Image")
-        case .audio: icon("File/Audio")
-        case .package: icon("Package/Package")
-        case .video, .document, .other: icon("File/File")
+    static func folderIcon(isProminent: Bool = false) -> PaneIcon {
+        icon("Folder/Folder", isProminent: isProminent)
+    }
+
+    /// The icon for a file of a type.
+    ///
+    /// - Parameter isProminent: Draws the icon in white, for a dark place such as a pane showing a film.
+    @MainActor
+    static func fileIcon(for type: FileType, isProminent: Bool = false) -> PaneIcon {
+        let name = switch type.family {
+        case .prose: "File/File"
+        case .code: "File/Code"
+        case .config: "File/Config"
+        case .table: "File/Table"
+        case .image: "File/Image"
+        case .audio: "File/Audio"
+        case .package: type == .stream ? "Feature/Browser" : "Package/Package"
+        case .video, .document, .other: "File/File"
         }
+        return icon(name, isProminent: isProminent)
     }
 
     @MainActor
-    private static func icon(_ name: String) -> PaneIcon {
-        .image(Image(name, bundle: .module))
+    private static func icon(_ name: String, isProminent: Bool = false) -> PaneIcon {
+        .image(Image(isProminent ? "\(name)_Promenent" : name, bundle: .module))
     }
 }
 

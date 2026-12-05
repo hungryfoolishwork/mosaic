@@ -85,16 +85,19 @@ extension Color {
 
 extension View {
 
-    /// Fills `shape` with the surface color behind the view and draws a hairline outline around it.
+    /// Fills `shape` with the surface color behind the view and draws a hairline outline around it. `fill`
+    /// takes the surface color's place.
     ///
     /// A floating pane's surface is see-through, with what is beneath it blurred, and a shadow lifts it off the
     /// panes it is over. `floating` is how much of that the surface is, from 0 to 1, and `solid` how much of
     /// the plain surface, so it can turn from one into the other by degrees. Both are drawn behind the view,
     /// so the view itself stays the same one and keeps its state when a pane starts or stops floating.
     func paneSurface(
-        _ shape: some InsettableShape, outline: PaneOutline, floating: Double = 0, solid: Double? = nil
+        _ shape: some InsettableShape, outline: PaneOutline, floating: Double = 0, solid: Double? = nil,
+        fill: Color? = nil
     ) -> some View {
         let solid = solid ?? 1 - floating
+        let fill = fill ?? Color.paneSurface
         return background {
             if floating > 0 {
                 ZStack {
@@ -112,7 +115,7 @@ extension View {
                         }
                     // The blur keeps text beneath from showing through as text.
                     shape.fill(.ultraThinMaterial)
-                    shape.fill(Color.paneSurface.opacity(0.75))
+                    shape.fill(fill.opacity(0.75))
                 }
                 .opacity(floating)
                 // The amounts say how much of each shows. A fade of its own as one comes or goes would
@@ -121,7 +124,7 @@ extension View {
             }
             if solid > 0 {
                 shape
-                    .fill(Color.paneSurface)
+                    .fill(fill)
                     .shadow(color: .black.opacity(outline.shadowOpacity), radius: 0.5)
                     .opacity(solid)
                     .transition(.identity)
@@ -137,6 +140,14 @@ extension View {
 }
 
 extension View {
+
+    /// Draws the view for a light or a dark setting whatever is around it. Nil leaves it as it is. The view
+    /// is the same one either way, so it keeps its state when the setting comes or goes.
+    func paneColorScheme(_ colorScheme: ColorScheme?) -> some View {
+        transformEnvironment(\.colorScheme) { current in
+            if let colorScheme { current = colorScheme }
+        }
+    }
 
     /// Caps the width the view asks for when it is measured at its ideal size, as `ViewThatFits` does. The view
     /// still takes whatever room it is given.
@@ -237,6 +248,11 @@ public struct PaneDescription<Route: PaneRoute> {
     public var ancestors: [PaneCrumb<Route>]
     /// The menu for the last breadcrumb, the route itself. See `PaneCrumb.menu`.
     public var menu: (@MainActor () -> [PaneMenuItem<Route>])?
+    /// Draws the pane, its title bar included, for a light or a dark setting whatever the window's is. Nil
+    /// follows the window. A pane showing a film is dark in a light window, say.
+    public var colorScheme: ColorScheme?
+    /// The color behind the pane's title bar and content, in place of the usual surface.
+    public var surface: Color?
 
     public init(
         _ title: String,

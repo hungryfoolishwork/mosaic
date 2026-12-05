@@ -14,7 +14,7 @@ public struct FileType: Hashable, Sendable {
         case prose, code, config, table, image, audio, video
         /// Laid-out pages, such as a PDF or a word processor's file.
         case document
-        /// A folder the system presents as one file, such as an app.
+        /// A folder presented as one file, such as an app or one of Noah's own kinds of package.
         case package
         case other
     }
@@ -35,11 +35,15 @@ public struct FileType: Hashable, Sendable {
     public static let table = FileType(id: "table", family: .table)
     public static let image = FileType(id: "image", family: .image)
     public static let audio = FileType(id: "audio", family: .audio)
+    /// A package the system knows and Noah has no viewer of its own for.
     public static let package = FileType(id: "package", family: .package)
+    /// A live video feed: a package whose `config.json` says where the feed comes from.
+    public static let stream = FileType(id: "stream", family: .package)
     /// A file nothing is known about.
     public static let other = FileType(id: "other", family: .other)
 
-    /// The extensions Noah knows for itself. A type of Noah's own is added here.
+    /// The extensions Noah knows for itself. A type of Noah's own is added here. One in the package family is
+    /// a folder with that extension, which Noah then shows as one file.
     private static let known: [(type: FileType, extensions: [String])] = [
         (.markdown, ["md", "markdown", "mdown", "mkd"]),
         (.prose, ["txt", "text", "org", "rst"]),
@@ -55,6 +59,7 @@ public struct FileType: Hashable, Sendable {
         (.table, ["csv", "tsv"]),
         (.image, ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "tif", "bmp", "ico", "icns"]),
         (.audio, ["mp3", "wav", "aac", "m4a", "flac", "aiff", "aif", "ogg"]),
+        (.stream, ["stream"]),
     ]
 
     private static let byExtension: [String: FileType] = {
@@ -106,6 +111,17 @@ public struct FileType: Hashable, Sendable {
         return FileType(id: type.identifier, family: family)
     }
 
+    /// Whether a folder with this name is one of Noah's own kinds of package. It is shown as one file whatever
+    /// the system makes of it.
+    public static func claimsFolder(named name: String) -> Bool {
+        byExtension[(name as NSString).pathExtension.lowercased()]?.family == .package
+    }
+
+    /// Whether the type is one of Noah's own kinds of package, which has a viewer made for it.
+    public var isOwnPackage: Bool {
+        family == .package && self != .package
+    }
+
     /// Whether the file's text lines up in a fixed-width face when it is shown as written. Prose reads better
     /// in the text font, but Markdown as written is source like any other.
     public var isMonospaced: Bool {
@@ -118,10 +134,14 @@ public struct FileInfo: Hashable, Sendable {
     public var type: FileType
     /// Whether the start of the file reads as text.
     public var isText: Bool
+    /// What the file is called where that isn't its file name. One of Noah's packages can name itself in its
+    /// `config.json`.
+    public var title: String?
 
-    public init(type: FileType, isText: Bool) {
+    public init(type: FileType, isText: Bool, title: String? = nil) {
         self.type = type
         self.isText = isText
+        self.title = title
     }
 
     /// Looks at a file on disk without reading more than its start. Nil when nothing is there.
@@ -131,6 +151,9 @@ public struct FileInfo: Hashable, Sendable {
             return nil
         }
         let type = FileType(name: url.lastPathComponent, isDirectory: isDirectory.boolValue)
+        if isDirectory.boolValue, type.isOwnPackage {
+            return FileInfo(type: type, isText: false, title: PackageConfig.read(in: url)?.name)
+        }
         guard !isDirectory.boolValue, let handle = try? FileHandle(forReadingFrom: url) else {
             return FileInfo(type: type, isText: false)
         }
@@ -138,4 +161,38 @@ public struct FileInfo: Hashable, Sendable {
         let start = (try? handle.read(upToCount: FileContents.sniffLength)) ?? Data()
         return FileInfo(type: type, isText: FileContents.isText(start))
     }
+}
+
+/// What one of Noah's packages says about itself, in the `config.json` at its top. Each kind of package keeps
+/// whatever else it needs in the same file.
+public struct PackageConfig: Decodable, Hashable, Sendable {
+    /// What the package is called, in place of its file name.
+    public var name: String?
+
+    public static let fileName = "config.json"
+
+    /// Where a package keeps its config.
+    public static func url(in package: URL) -> URL {
+        package.appending(path: fileName, directoryHint: .notDirectory)
+    }
+
+    /// The config's bytes, or nil when the package has none. A config is small, so one that isn't is left
+    /// unread.
+    public static func data(in package: URL) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url(in: package)) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: limit + 1), data.count <= limit else { return nil }
+        return data
+    }
+
+    /// Reads the part of a package's config every kind of package shares.
+    public static func read(in package: URL) -> PackageConfig? {
+        guard let data = data(in: package), let config = try? JSONDecoder().decode(PackageConfig.self, from: data) else {
+            return nil
+        }
+        let name = config.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return PackageConfig(name: name?.isEmpty == false ? name : nil)
+    }
+
+    private static let limit = 1 << 16
 }

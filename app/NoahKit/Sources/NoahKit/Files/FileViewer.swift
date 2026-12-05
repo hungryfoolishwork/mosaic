@@ -22,6 +22,9 @@ protocol FileViewer {
     /// How well the viewer suits a file, or nil when it can't show the file at all.
     func fit(for file: FileInfo) -> FileViewerFit?
 
+    /// How the pane looks while the viewer is showing a file in it.
+    var paneStyle: FilePaneStyle { get }
+
     @ViewBuilder func view(for file: OpenFile) -> Content
 
     /// The viewer's commands, for the palette while the focused pane is showing a file with it.
@@ -33,6 +36,8 @@ protocol FileViewer {
 
 extension FileViewer {
     var keywords: [String] { [] }
+
+    var paneStyle: FilePaneStyle { .standard }
 
     func commands(in state: AppState) -> [PaneCommand] { [] }
 
@@ -55,6 +60,19 @@ enum FileViewerFit {
     case natural
     /// The viewer can show the file, as another way of looking at it.
     case alternate
+}
+
+/// How a pane looks around what a viewer shows: its title bar and the surface behind it.
+struct FilePaneStyle {
+    /// Draws the pane for a light or a dark setting whatever the window's is. Nil follows the window.
+    var colorScheme: ColorScheme?
+    /// The color behind the pane, in place of the usual surface.
+    var surface: Color?
+
+    /// A pane like any other.
+    static let standard = FilePaneStyle()
+    /// A black pane, for a picture that moves. It is black in a light window too, as a screen is.
+    static let screen = FilePaneStyle(colorScheme: .dark, surface: .black)
 }
 
 /// A file a viewer has been asked to show.
@@ -86,7 +104,9 @@ struct OpenFile {
 enum FileViewers {
 
     /// Every viewer. Of the viewers that suit a file equally well, the one listed first shows it.
-    static let all: [any FileViewer] = [MarkdownViewer(), ImageViewer(), TextViewer(), QuickLookViewer()]
+    static let all: [any FileViewer] = [
+        MarkdownViewer(), ImageViewer(), StreamViewer(), TextViewer(), QuickLookViewer(),
+    ]
 
     /// The viewers that can show a file, the one that shows it by default first.
     static func viewers(for file: FileInfo) -> [any FileViewer] {
@@ -131,15 +151,23 @@ extension AppState {
     }
 
     /// What the palette lists for the file in the focused pane: its viewer's own commands, then the other ways
-    /// to show it.
+    /// to show it. One of Noah's packages can also be opened as the folder it is on disk.
     func fileCommands(for file: ShownFile) -> [PaneCommand] {
-        let others = file.viewers.filter { $0.id != file.viewer.id }.map { viewer in
+        var others = file.viewers.filter { $0.id != file.viewer.id }.map { viewer in
             PaneCommand(
                 id: "file.showAs.\(viewer.id)", title: "Show as \(viewer.name)", icon: .symbol(viewer.symbol),
                 keywords: viewer.keywords
             ) {
                 self.show(file, with: viewer.id)
             }
+        }
+        if file.info.type.isOwnPackage {
+            others.append(PaneCommand(
+                id: "file.packageContents", title: "Show Package Contents", icon: FileEntry.folderIcon,
+                keywords: ["folder", "config"]
+            ) {
+                self.panes.open(.folder(file.path))
+            })
         }
         return file.viewer.commands(in: self) + others
     }

@@ -123,7 +123,9 @@ struct PaneCompactOverview<Route: PaneRoute, Content: View>: View {
     private func thumbnail(of pane: Pane<Route>?, in tab: PaneTab<Route>, scale: CGFloat) -> some View {
         if let pane, let route = pane.route, scale > 0 {
             GeometryReader { proxy in
-                chrome.content(PaneContext(store: store, paneID: pane.id, tabID: tab.id, route: route, isFocused: false))
+                chrome.content(PaneContext(
+                    store: store, paneID: pane.id, tabID: tab.id, route: route, isFocused: false, isVisible: false
+                ))
                     .id(route)
                     .frame(width: proxy.size.width / scale, height: proxy.size.height / scale)
                     .scaleEffect(scale, anchor: .topLeading)

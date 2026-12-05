@@ -10,6 +10,9 @@ public struct PaneContext<Route: PaneRoute> {
     public let route: Route
     /// Whether this is the focused pane of the selected tab.
     public let isFocused: Bool
+    /// Whether the pane can be seen: its tab is the selected one, and the pane isn't minimized or behind an
+    /// expanded one. Content that plays, such as a film, can stop while it can't be.
+    public let isVisible: Bool
 
     /// Navigates this pane to `route`, adding to its history.
     public func navigate(to route: Route) {
@@ -119,21 +122,23 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                             .offsetBy(dx: -frame.minX, dy: -frame.minY)
                     }
                     let isMinimized = tab.float(pane.id)?.isMinimized == true
+                    let description = description(of: pane)
                     PanePlacement(
                         paneID: pane.id, frame: frame, bounds: bounds, isFloating: level != nil,
-                        outline: tab.focusedPaneID == pane.id ? .focused : .faint,
+                        outline: tab.focusedPaneID == pane.id ? .focused : .faint, surface: description.surface,
                         chip: chipFrame(of: pane.id, in: bounds), minimized: isMinimized && !reduceMotion ? 1 : 0,
                         drag: floatDrag
                     ) {
                         store.setFloatFrame($0, of: pane.id)
                     } chipLabel: {
-                        PaneChip(description: description(of: pane), restore: {}, close: {})
+                        PaneChip(description: description, restore: {}, close: {})
                     } content: {
                         PaneCard(
                             store: store, tab: tab, pane: pane, isActive: isActive,
+                            isVisible: isActive && isVisible && !isMinimized,
                             isFloating: level != nil || isMinimized,
                             windowRole: windowRole(of: pane.id, corner: corner?.key), covered: covered,
-                            commands: commands, description: description(of: pane), content: content, move: _move
+                            commands: commands, description: description, content: content, move: _move
                         ) { location in
                             if let target = dropTarget(for: pane.id, at: location, in: visible) {
                                 store.movePane(pane.id, beside: target.paneID, direction: target.direction)
@@ -149,6 +154,7 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                             }
                         }
                     }
+                    .paneColorScheme(description.colorScheme)
                     .animation(PaneMetrics.minimize, value: isMinimized)
                     .opacity(isVisible ? 1 : 0)
                     // A pane that has turned into its chip gives way to the chip once it is there, and one
@@ -319,6 +325,8 @@ private struct PanePlacement<Content: View, Chip: View>: View, @preconcurrency A
     /// Whether the pane is showing as a floating one.
     let isFloating: Bool
     let outline: PaneOutline
+    /// The color behind the pane, in place of the usual surface.
+    var surface: Color?
     /// Where the pane's chip is, or would be, in the tab's area.
     let chip: CGRect
     /// How far the pane is toward being its chip: 0 for a pane, 1 for a chip.
@@ -367,7 +375,8 @@ private struct PanePlacement<Content: View, Chip: View>: View, @preconcurrency A
             .paneSurface(
                 shape, outline: progress > 0 ? .faint : outline,
                 floating: isFloating || progress > 0 ? 1 - progress : 0,
-                solid: isFloating || progress > 0 ? Self.ramp(progress, from: 0, to: 0.3) : 1
+                solid: isFloating || progress > 0 ? Self.ramp(progress, from: 0, to: 0.3) : 1,
+                fill: surface
             )
             .overlay {
                 if isFloating {
@@ -404,6 +413,8 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
     let tab: PaneTab<Route>
     let pane: Pane<Route>
     let isActive: Bool
+    /// Whether the pane can be seen.
+    let isVisible: Bool
     /// Whether the pane is showing as a floating one. A floating pane that is expanded fills the tab like any
     /// other, and isn't.
     let isFloating: Bool
@@ -428,7 +439,10 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
             )
             Group {
                 if let route = pane.route {
-                    content(PaneContext(store: store, paneID: pane.id, tabID: tab.id, route: route, isFocused: isFocused))
+                    content(PaneContext(
+                        store: store, paneID: pane.id, tabID: tab.id, route: route, isFocused: isFocused,
+                        isVisible: isVisible
+                    ))
                         // Navigating gives the content a fresh identity, as pushing onto a navigation stack would.
                         .id(route)
                 } else if store.configuration.showsCommandPalette {

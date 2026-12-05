@@ -17,9 +17,10 @@ struct FileView: View {
         case found(FileInfo)
     }
 
-    /// A change to the file shows up as a change in the folder holding it.
+    /// A change to the file shows up as a change in the folder holding it. A change inside a package shows
+    /// up as a change in the package, which is a folder too.
     private var revision: Int {
-        files.revision(of: WorkspacePath.parent(of: path) ?? WorkspacePath.root)
+        files.revision(of: WorkspacePath.parent(of: path) ?? WorkspacePath.root) + files.revision(of: path)
     }
 
     var body: some View {

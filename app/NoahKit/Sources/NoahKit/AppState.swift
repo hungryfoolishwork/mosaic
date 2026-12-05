@@ -31,6 +31,9 @@ public final class AppState {
         didSet { defaults?.set(viewerChoices, forKey: Self.viewersKey) }
     }
 
+    /// Which stream has the sound, and when streams are found again.
+    let streams = StreamControls()
+
     /// What was open when the app last quit.
     public convenience init() {
         self.init(restoringFrom: .standard)

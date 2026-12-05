@@ -14,7 +14,9 @@ struct QuickLookViewer: FileViewer {
     let keywords = ["preview"]
 
     func fit(for file: FileInfo) -> FileViewerFit? {
-        switch file.type.family {
+        // One of Noah's own packages is only a folder to the system, which has nothing to show for it.
+        guard !file.type.isOwnPackage else { return nil }
+        return switch file.type.family {
         case .document, .audio, .video, .package: .natural
         case .prose, .code, .config, .table, .image, .other: .alternate
         }

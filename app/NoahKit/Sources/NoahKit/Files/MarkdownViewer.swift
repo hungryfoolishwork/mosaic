@@ -91,7 +91,9 @@ private struct MarkdownFileView: View {
         guard let target = FileReferences.path(of: url) else { return false }
         let location = file.files.url(for: target)
         let isFolder = (try? location?.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-        file.pane.navigate(to: isFolder ? .folder(target) : .file(target))
+        // One of Noah's packages is a folder on disk and opens as the file it stands for.
+        let isPackage = FileType.claimsFolder(named: WorkspacePath.name(of: target))
+        file.pane.navigate(to: isFolder && !isPackage ? .folder(target) : .file(target))
         return true
     }
 

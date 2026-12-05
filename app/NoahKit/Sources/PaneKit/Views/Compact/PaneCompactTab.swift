@@ -127,7 +127,10 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
     @ViewBuilder
     private func content(of pane: Pane<Route>, in tab: PaneTab<Route>, isFocused: Bool) -> some View {
         if let route = pane.route {
-            chrome.content(PaneContext(store: store, paneID: pane.id, tabID: tab.id, route: route, isFocused: isFocused))
+            // A phone shows the focused pane and no other.
+            chrome.content(PaneContext(
+                store: store, paneID: pane.id, tabID: tab.id, route: route, isFocused: isFocused, isVisible: isFocused
+            ))
                 // Navigating gives the content a fresh identity, as pushing onto a navigation stack would.
                 .id(route)
         } else if store.configuration.showsCommandPalette {

@@ -69,7 +69,7 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
     public enum Kind: Sendable {
         case folder
         case file
-        /// A folder the system presents as one file, such as an app.
+        /// A folder presented as one file, such as an app or one of Noah's own kinds of package.
         case package
     }
 
@@ -81,6 +81,11 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
 
     public var route: Route {
         kind == .folder ? .folder(path) : .file(path)
+    }
+
+    /// What kind of file this is, going by its name.
+    public var type: FileType {
+        FileType(name: name, isDirectory: kind != .file)
     }
 
     /// What is directly inside a folder: folders first, then files, each in the order Finder would list them.
@@ -102,7 +107,8 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
                 FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
                 isFolder = isDirectory.boolValue
             }
-            let kind: Kind = values?.isPackage == true ? .package : isFolder ? .folder : .file
+            let isPackage = values?.isPackage == true || (isFolder && FileType.claimsFolder(named: url.lastPathComponent))
+            let kind: Kind = isPackage ? .package : isFolder ? .folder : .file
             return FileEntry(path: WorkspacePath.join(path, url.lastPathComponent), kind: kind)
         }
         return entries.sorted { a, b in
