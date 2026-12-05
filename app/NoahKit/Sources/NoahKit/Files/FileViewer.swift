@@ -1,0 +1,146 @@
+import SwiftUI
+import PaneKit
+
+/// A way of showing a file in a pane.
+///
+/// A viewer says which files it can show, and draws one when asked. It reads what it needs from the file
+/// itself, so one viewer can take a string and another hand the file's location to the system. To add a
+/// viewer, write a type that conforms and list it in `FileViewers.all`.
+@MainActor
+protocol FileViewer {
+    associatedtype Content: View
+    associatedtype MenuItems: View = EmptyView
+
+    /// Saved with the user's choice of viewer, so it has to stay the same between versions.
+    var id: String { get }
+    /// What "Show As" calls the viewer.
+    var name: String { get }
+    var symbol: String { get }
+    /// Extra words the palette matches the viewer by.
+    var keywords: [String] { get }
+
+    /// How well the viewer suits a file, or nil when it can't show the file at all.
+    func fit(for file: FileInfo) -> FileViewerFit?
+
+    @ViewBuilder func view(for file: OpenFile) -> Content
+
+    /// The viewer's commands, for the palette while the focused pane is showing a file with it.
+    func commands(in state: AppState) -> [PaneCommand]
+
+    /// The viewer's items in the View menu, listed while the focused pane is showing a file with it.
+    @ViewBuilder func menuItems(in state: AppState) -> MenuItems
+}
+
+extension FileViewer {
+    var keywords: [String] { [] }
+
+    func commands(in state: AppState) -> [PaneCommand] { [] }
+
+    func erasedView(for file: OpenFile) -> AnyView {
+        AnyView(view(for: file))
+    }
+
+    func erasedMenuItems(in state: AppState) -> AnyView {
+        AnyView(menuItems(in: state))
+    }
+}
+
+extension FileViewer where MenuItems == EmptyView {
+    func menuItems(in state: AppState) -> EmptyView { EmptyView() }
+}
+
+/// How well a viewer suits a file.
+enum FileViewerFit {
+    /// The viewer is made for files like this one.
+    case natural
+    /// The viewer can show the file, as another way of looking at it.
+    case alternate
+}
+
+/// A file a viewer has been asked to show.
+@MainActor
+struct OpenFile {
+    let files: WorkspaceFiles
+    /// Where the file is in its workspace.
+    let path: String
+    let url: URL
+    let info: FileInfo
+    /// Goes up each time the file may have changed on disk.
+    let revision: Int
+    /// The pane the file is in, for a viewer that navigates.
+    let pane: PaneContext<Route>
+
+    var name: String { WorkspacePath.name(of: path) }
+
+    /// Changes whenever the file should be read again. Give it to `task(id:)`.
+    var version: Version { Version(url: url, revision: revision) }
+
+    struct Version: Hashable {
+        var url: URL
+        var revision: Int
+    }
+}
+
+/// The viewers Noah has.
+@MainActor
+enum FileViewers {
+
+    /// Every viewer. Of the viewers that suit a file equally well, the one listed first shows it.
+    static let all: [any FileViewer] = [MarkdownViewer(), ImageViewer(), TextViewer(), QuickLookViewer()]
+
+    /// The viewers that can show a file, the one that shows it by default first.
+    static func viewers(for file: FileInfo) -> [any FileViewer] {
+        let fits = all.compactMap { viewer in viewer.fit(for: file).map { (viewer: viewer, fit: $0) } }
+        return fits.filter { $0.fit == .natural }.map(\.viewer) + fits.filter { $0.fit == .alternate }.map(\.viewer)
+    }
+}
+
+/// A file in a pane, and the ways there are to show it.
+@MainActor
+struct ShownFile {
+    let path: String
+    let info: FileInfo
+    /// Every viewer that can show the file, the default first.
+    let viewers: [any FileViewer]
+    /// The viewer showing it.
+    let viewer: any FileViewer
+}
+
+extension AppState {
+
+    /// How a file is shown: the viewer the user chose for files of its type, or the first that suits it. Nil
+    /// when no viewer can show it.
+    func shownFile(at path: String, info: FileInfo) -> ShownFile? {
+        let viewers = FileViewers.viewers(for: info)
+        let chosen = viewerChoices[info.type.id].flatMap { id in viewers.first { $0.id == id } }
+        guard let viewer = chosen ?? viewers.first else { return nil }
+        return ShownFile(path: path, info: info, viewers: viewers, viewer: viewer)
+    }
+
+    /// The file in the focused pane. Nil when the pane shows something else, or hasn't looked at its file yet.
+    var focusedFile: ShownFile? {
+        guard case .file(let path) = panes.focusedPane?.route, let info = workspace?.info(for: path) else { return nil }
+        return shownFile(at: path, info: info)
+    }
+
+    /// Shows a file, and every other file of its type, with another of its viewers.
+    func show(_ file: ShownFile, with viewerID: String) {
+        guard file.viewers.contains(where: { $0.id == viewerID }) else { return }
+        // The default needs no record, so a later change to the defaults is followed.
+        viewerChoices[file.info.type.id] = viewerID == file.viewers.first?.id ? nil : viewerID
+    }
+
+    /// What the palette lists for the file in the focused pane: its viewer's own commands, then the other ways
+    /// to show it.
+    func fileCommands(for file: ShownFile) -> [PaneCommand] {
+        let others = file.viewers.filter { $0.id != file.viewer.id }.map { viewer in
+            PaneCommand(
+                id: "file.showAs.\(viewer.id)", title: "Show as \(viewer.name)", icon: .symbol(viewer.symbol),
+                keywords: viewer.keywords
+            ) {
+                self.show(file, with: viewer.id)
+            }
+        }
+        return file.viewer.commands(in: self) + others
+    }
+}

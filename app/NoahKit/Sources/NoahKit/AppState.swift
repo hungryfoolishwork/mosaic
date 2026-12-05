@@ -25,9 +25,10 @@ public final class AppState {
         didSet { defaults?.set(markdownTheme.id, forKey: Self.themeKey) }
     }
 
-    /// Shows Markdown files as they are written, not laid out for reading.
-    public var showsMarkdownSource: Bool {
-        didSet { defaults?.set(showsMarkdownSource, forKey: Self.sourceKey) }
+    /// The viewer the user chose for files of a type, by the type's ID. A type that isn't listed is shown by
+    /// the viewer that suits it best.
+    public var viewerChoices: [String: String] {
+        didSet { defaults?.set(viewerChoices, forKey: Self.viewersKey) }
     }
 
     /// What was open when the app last quit.
@@ -78,7 +79,7 @@ public final class AppState {
         self.defaults = defaults
         self.recentWorkspaces = recents
         self.markdownTheme = .named(defaults?.string(forKey: Self.themeKey))
-        self.showsMarkdownSource = defaults?.bool(forKey: Self.sourceKey) ?? false
+        self.viewerChoices = Self.restoredViewerChoices(from: defaults)
         for folder in folders {
             workspaces[folder.id] = WorkspaceFiles(folder: folder)
         }
@@ -164,6 +165,15 @@ public final class AppState {
         save(recentWorkspaces, forKey: Self.recentsKey)
     }
 
+    /// The saved choices of viewer. Showing Markdown as written used to be a setting of its own, and is read
+    /// as the choice it now is when nothing newer was saved.
+    private static func restoredViewerChoices(from defaults: UserDefaults?) -> [String: String] {
+        if let saved = defaults?.dictionary(forKey: viewersKey) as? [String: String] {
+            return saved
+        }
+        return defaults?.bool(forKey: sourceKey) == true ? [FileType.markdown.id: "text"] : [:]
+    }
+
     private func save(_ value: some Encodable, forKey key: String) {
         guard let defaults, let data = try? JSONEncoder().encode(value) else { return }
         defaults.set(data, forKey: key)
@@ -174,6 +184,7 @@ public final class AppState {
     private static let foldersKey = "workspaces.open"
     private static let recentsKey = "workspaces.recent"
     private static let themeKey = "markdown.theme"
+    private static let viewersKey = "viewers.choices"
     private static let sourceKey = "markdown.showsSource"
     private static let recentsLimit = 8
     private let defaults: UserDefaults?

@@ -1,4 +1,3 @@
-import ImageIO
 import SwiftUI
 
 /// A Markdown file laid out for reading: a column of text no wider than the theme's measure, centered in the
@@ -314,7 +313,7 @@ private struct MarkdownImage: View {
         }
         .task(id: url) {
             guard let url else { return }
-            image = await Self.load(url)
+            image = await LoadedImage.load(url)
             hasLoaded = true
         }
     }
@@ -331,22 +330,5 @@ private struct MarkdownImage: View {
         } else {
             label.foregroundStyle(.secondary)
         }
-    }
-
-    private struct LoadedImage: @unchecked Sendable {
-        let image: CGImage
-    }
-
-    /// Reads a picture at no more than `limit` pixels on its longer side, so a huge one doesn't fill memory.
-    @concurrent
-    private static func load(_ url: URL, limit: Int = 2400) async -> LoadedImage? {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: limit,
-        ]
-        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return LoadedImage(image: image)
     }
 }

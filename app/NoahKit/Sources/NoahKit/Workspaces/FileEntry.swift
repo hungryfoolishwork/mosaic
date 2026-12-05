@@ -116,12 +116,25 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
 public enum FileContents: Hashable, Sendable {
     /// The file's text. When the file is longer than the limit, only the start of it.
     case text(String, isTruncated: Bool)
-    /// Not text, so there is nothing to show yet.
+    /// Not text.
     case unsupported
     case missing
 
     /// The most of a file that is read, in bytes.
     public static let limit = 1 << 20
+
+    /// How much of the start of a file is looked at to tell whether it is text.
+    static let sniffLength = 8192
+
+    /// Whether a file that starts with `bytes` is text. Text has no zero bytes, unless it says up front that
+    /// it is UTF-16. Anything else that has one is some other kind of file.
+    static func isText(_ bytes: Data) -> Bool {
+        hasUTF16Mark(bytes) || !bytes.prefix(sniffLength).contains(0)
+    }
+
+    private static func hasUTF16Mark(_ bytes: Data) -> Bool {
+        bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF])
+    }
 
     public static func read(_ url: URL, limit: Int = FileContents.limit) -> FileContents {
         var isDirectory: ObjCBool = false
@@ -135,11 +148,10 @@ public enum FileContents: Hashable, Sendable {
 
         let isTruncated = data.count > limit
         let bytes = data.prefix(limit)
-        if bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF]) {
+        if hasUTF16Mark(bytes) {
             return String(data: bytes, encoding: .utf16).map { .text($0, isTruncated: isTruncated) } ?? .unsupported
         }
-        // Text has no zero bytes. Anything that does is some other kind of file.
-        guard !bytes.prefix(8192).contains(0) else { return .unsupported }
+        guard isText(bytes) else { return .unsupported }
         // Cutting a file short can split a character, so a truncated file is decoded leniently.
         if !isTruncated, let text = String(data: bytes, encoding: .utf8) {
             return .text(text, isTruncated: false)

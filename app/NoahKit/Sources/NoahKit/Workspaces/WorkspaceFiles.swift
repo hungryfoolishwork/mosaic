@@ -15,6 +15,8 @@ public final class WorkspaceFiles: Identifiable {
     /// What is directly inside the folder, for the command palette to offer.
     public private(set) var topLevel: [FileEntry] = []
 
+    /// What was learned about the files that have been opened, by path.
+    private var infos: [String: FileInfo] = [:]
     private var revisions: [String: Int] = [:]
     private var epoch = 0
 
@@ -80,9 +82,19 @@ public final class WorkspaceFiles: Identifiable {
         return try await Self.list(path, root: root)
     }
 
-    public func loadContents(of path: String) async -> FileContents {
-        guard let url = url(for: path) else { return .missing }
-        return await Self.read(url)
+    /// Looks at a file to find what kind it is, and remembers the answer for `info(for:)`. Nil when the file
+    /// is missing.
+    @discardableResult
+    public func inspect(_ path: String) async -> FileInfo? {
+        let info: FileInfo? = if let url = url(for: path) { await Self.inspect(url) } else { nil }
+        if infos[path] != info { infos[path] = info }
+        return info
+    }
+
+    /// What `inspect` last found for a file, or nil for one that hasn't been looked at. This doesn't read the
+    /// disk, so menus and commands can ask it as often as they like.
+    public func info(for path: String) -> FileInfo? {
+        infos[path]
     }
 
     @concurrent
@@ -91,8 +103,8 @@ public final class WorkspaceFiles: Identifiable {
     }
 
     @concurrent
-    private static func read(_ url: URL) async -> FileContents {
-        FileContents.read(url)
+    private static func inspect(_ url: URL) async -> FileInfo? {
+        FileInfo.inspect(url)
     }
 
     // MARK: Changes

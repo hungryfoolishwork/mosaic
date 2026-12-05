@@ -93,16 +93,6 @@ final class Scratch {
         #expect(throws: (any Error).self) { try FileEntry.list(in: "Nope", root: scratch.url) }
         #expect(throws: (any Error).self) { try FileEntry.list(in: "..", root: scratch.url) }
     }
-
-    @Test func formatsGoByExtension() {
-        #expect(FileFormat(name: "Notes.md") == .prose)
-        #expect(FileFormat(name: "App.SWIFT") == .code)
-        #expect(FileFormat(name: "Package.resolved") == .config)
-        #expect(FileFormat(name: "photo.jpeg") == .image)
-        #expect(FileFormat(name: "Makefile") == .other)
-        #expect(FileFormat(name: "Notes.md").isMonospaced == false)
-        #expect(FileFormat(name: "Makefile").isMonospaced)
-    }
 }
 
 @Suite struct FileContentsTests {
@@ -174,8 +164,8 @@ final class Scratch {
         #expect(!files.exists("Books/Nope.md"))
         #expect(files.entries(in: "Books")?.map(\.name) == ["Notes.md"])
         #expect(await files.loadEntries(in: "Nope") == nil)
-        #expect(await files.loadContents(of: "Books/Notes.md") == .text("Hello", isTruncated: false))
-        #expect(await files.loadContents(of: "../outside.txt") == .missing)
+        #expect(await files.inspect("Books/Notes.md") == FileInfo(type: .markdown, isText: true))
+        #expect(await files.inspect("../outside.txt") == nil)
         #expect(await eventually { files.topLevel.map(\.name) == ["Books"] })
     }
 
@@ -186,7 +176,7 @@ final class Scratch {
 
         #expect(files.root == nil)
         #expect(files.entries(in: "") == nil)
-        #expect(await files.loadContents(of: "a.txt") == .missing)
+        #expect(await files.inspect("a.txt") == nil)
     }
 
     @Test func aFolderThatCantBeReadSaysWhy() async throws {

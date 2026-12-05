@@ -268,13 +268,10 @@ private extension MarkdownBlock {
 
         let first = AppState(restoringFrom: defaults)
         #expect(first.markdownTheme == .modern)
-        #expect(!first.showsMarkdownSource)
         first.markdownTheme = .typewriter
-        first.showsMarkdownSource = true
 
         let second = AppState(restoringFrom: defaults)
         #expect(second.markdownTheme == .typewriter)
-        #expect(second.showsMarkdownSource)
     }
 }
 
@@ -324,8 +321,5 @@ private extension MarkdownBlock {
         #expect(references.path(ofImage: "/shared/jar.png") == "shared/jar.png")
         #expect(references.path(ofImage: "https://example.com/jar.png") == nil)
         #expect(references.path(ofImage: "../../jar.png") == nil)
-        #expect(FileFormat.isMarkdown("Notes.MD"))
-        #expect(FileFormat.isMarkdown("notes.markdown"))
-        #expect(!FileFormat.isMarkdown("notes.txt"))
     }
 }

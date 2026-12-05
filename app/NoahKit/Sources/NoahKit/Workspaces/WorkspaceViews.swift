@@ -19,53 +19,24 @@ extension FileEntry {
     @MainActor static var missingFileIcon: PaneIcon { icon("File/Missing") }
     @MainActor static var workspaceIcon: PaneIcon { icon("Device/Desktop") }
 
-    /// The icon for a file, going by its extension.
+    /// The icon for a file, going by its name.
     @MainActor
     static func fileIcon(for name: String) -> PaneIcon {
-        switch FileFormat(name: name) {
+        switch FileType(name: name).family {
         case .prose: icon("File/Note")
         case .code: icon("File/Code")
         case .config: icon("File/Config")
         case .table: icon("File/Table")
         case .image: icon("File/Image")
         case .audio: icon("File/Audio")
-        case .other: icon("File/File")
+        case .package: icon("Package/Package")
+        case .video, .document, .other: icon("File/File")
         }
     }
 
     @MainActor
     private static func icon(_ name: String) -> PaneIcon {
         .image(Image(name, bundle: .module))
-    }
-}
-
-/// The broad kind of a file, going by its extension. It picks the file's icon and how its text is set.
-enum FileFormat {
-    case prose, code, config, table, image, audio, other
-
-    init(name: String) {
-        self = switch (name as NSString).pathExtension.lowercased() {
-        case "md", "markdown", "txt", "text", "rtf", "org", "rst": .prose
-        case "swift", "c", "h", "m", "mm", "cpp", "hpp", "cc", "go", "rs", "py", "rb", "js", "jsx", "ts", "tsx",
-            "java", "kt", "cs", "php", "lua", "sh", "zsh", "bash", "fish", "sql", "html", "htm", "css", "scss",
-            "xml", "svg", "vue", "zig", "ex", "exs", "hs", "ml", "clj", "dart", "r", "pl", "metal", "glsl":
-            .code
-        case "json", "yaml", "yml", "toml", "plist", "xcconfig", "ini", "cfg", "conf", "env", "lock",
-            "entitlements", "gitignore", "editorconfig", "resolved":
-            .config
-        case "csv", "tsv": .table
-        case "png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "tif", "bmp", "ico", "icns": .image
-        case "mp3", "wav", "aac", "m4a", "flac", "aiff", "aif", "ogg": .audio
-        default: .other
-        }
-    }
-
-    /// Prose reads better in the text font. Everything else lines up in a fixed-width one.
-    var isMonospaced: Bool { self != .prose }
-
-    /// Whether a file is Markdown, going by its extension.
-    static func isMarkdown(_ name: String) -> Bool {
-        ["md", "markdown", "mdown", "mkd"].contains((name as NSString).pathExtension.lowercased())
     }
 }
 
@@ -253,141 +224,4 @@ private struct Load: Hashable {
     var path: String
     var root: URL?
     var revision: Int
-}
-
-// MARK: Files
-
-/// Shows a text file. Markdown is laid out for reading, and other text is shown as it is written. Other kinds
-/// of file say they can't be shown yet.
-struct FileView: View {
-    let files: WorkspaceFiles
-    let path: String
-    let context: PaneContext<Route>
-
-    @Environment(AppState.self) private var state
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var contents: FileContents?
-    /// The file laid out for reading, when it is Markdown.
-    @State private var document: MarkdownDocument?
-
-    var body: some View {
-        let name = WorkspacePath.name(of: path)
-
-        Group {
-            switch contents {
-            case nil:
-                Color.clear
-            case .text(let text, let isTruncated):
-                reader(for: text)
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if isTruncated {
-                            Text("Showing the first \(Int64(FileContents.limit).formatted(.byteCount(style: .file))) of this file.")
-                                .font(.xsmall)
-                                .foregroundStyle(.secondary)
-                                .padding(8)
-                                .frame(maxWidth: .infinity)
-                                .background(.bar)
-                        }
-                    }
-            case .unsupported:
-                ContentUnavailableView(
-                    "Can't Show This File", systemImage: "doc",
-                    description: Text("\(name) isn't text.")
-                )
-            case .missing:
-                ContentUnavailableView(
-                    "File Not Found", systemImage: "questionmark.folder",
-                    description: Text(files.url(for: path)?.path(percentEncoded: false) ?? path)
-                )
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // A change to the file shows up as a change in the folder holding it.
-        .task(id: Load(path: path, root: files.root, revision: files.revision(of: WorkspacePath.parent(of: path) ?? ""))) {
-            let loaded = await files.loadContents(of: path)
-            var parsed: MarkdownDocument?
-            if case .text(let text, _) = loaded, FileFormat.isMarkdown(name) {
-                parsed = await MarkdownDocument.parsing(text)
-            }
-            guard !Task.isCancelled else { return }
-            contents = loaded
-            document = parsed
-        }
-    }
-
-    @ViewBuilder
-    private func reader(for text: String) -> some View {
-        // A phone is held closer than a window is sat from, and has less room to give to margins.
-        let isCompact = horizontalSizeClass == .compact
-        let inset: CGFloat = isCompact ? 20 : 32
-
-        if let document, !state.showsMarkdownSource {
-            MarkdownView(
-                document: document, theme: isCompact ? state.markdownTheme.enlarged(by: 2) : state.markdownTheme,
-                inset: inset, link: link, image: image, open: open
-            )
-        } else {
-            // Markdown shown as written is source, and lines up like any other.
-            let isSource = document != nil
-            FileTextView(
-                text: text, isMonospaced: isSource || FileFormat(name: WorkspacePath.name(of: path)).isMonospaced,
-                inset: inset
-            )
-        }
-    }
-
-    // MARK: Links and pictures
-
-    private var references: FileReferences {
-        FileReferences(folder: WorkspacePath.parent(of: path) ?? WorkspacePath.root)
-    }
-
-    private func link(_ url: URL) -> URL? {
-        references.link(url)
-    }
-
-    /// A link to somewhere in the workspace goes there in this pane. Any other is left to the system.
-    private func open(_ url: URL) -> Bool {
-        guard let target = FileReferences.path(of: url) else { return false }
-        let isFolder = (try? files.url(for: target)?.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-        context.navigate(to: isFolder ? .folder(target) : .file(target))
-        return true
-    }
-
-    private func image(_ source: String) -> URL? {
-        references.path(ofImage: source).flatMap(files.url(for:))
-    }
-}
-
-/// Where the links and pictures written in a file lead.
-struct FileReferences {
-    /// The folder holding the file.
-    let folder: String
-
-    /// Links to somewhere in the workspace use this scheme, with the workspace path as the URL's path.
-    static let scheme = "noah-workspace"
-
-    /// A link with a scheme leads where it says. Any other is a path to something in the workspace, and comes
-    /// back as a URL that `path(of:)` reads. A link to a place in the same file leads nowhere yet.
-    func link(_ url: URL) -> URL? {
-        guard url.scheme == nil else { return url }
-        let reference = url.path(percentEncoded: false)
-        guard !reference.isEmpty, let target = WorkspacePath.resolve(reference, from: folder) else { return nil }
-        var components = URLComponents()
-        components.scheme = Self.scheme
-        components.path = "/" + target
-        return components.url
-    }
-
-    /// The workspace path a URL from `link` leads to, or nil for any other URL.
-    static func path(of url: URL) -> String? {
-        guard url.scheme == scheme else { return nil }
-        return String(url.path(percentEncoded: false).dropFirst())
-    }
-
-    /// The workspace path of a picture, or nil when its source isn't a file in the workspace.
-    func path(ofImage source: String) -> String? {
-        guard let url = URL(string: source), url.scheme == nil else { return nil }
-        return WorkspacePath.resolve(url.path(percentEncoded: false), from: folder)
-    }
 }

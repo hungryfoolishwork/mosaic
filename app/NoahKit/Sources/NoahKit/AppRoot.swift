@@ -54,7 +54,7 @@ public struct AppRoot: View {
             PanesCompactView(
                 state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu,
                 workspaceActions: workspaceActions, commands: { commands() + [settingsSection] },
-                paneActions: { [readingThemeCommand] }, starters: starters,
+                paneActions: { state.focusedFile.map(state.fileCommands) ?? [] }, starters: starters,
                 addWorkspace: { state.isChoosingWorkspace = true }, describe: describe, content: content
             )
         } else {
@@ -173,37 +173,14 @@ public struct AppRoot: View {
         if !state.recentWorkspaces.isEmpty {
             sections.append(PaneCommandSection("Recent Workspaces", commands: recentWorkspaceCommands))
         }
-        sections.append(PaneCommandSection("Markdown", commands: markdownCommands))
+        // What the focused pane's file can do depends on the viewer showing it.
+        if let file = state.focusedFile {
+            let commands = state.fileCommands(for: file)
+            if !commands.isEmpty {
+                sections.append(PaneCommandSection(file.viewer.name, commands: commands))
+            }
+        }
         return sections
-    }
-
-    /// Choosing "Reading Theme" lists the themes, with a tick beside the one in use.
-    private var readingThemeCommand: PaneCommand {
-        PaneCommand(
-            id: "markdown.theme", title: "Reading Theme", icon: .symbol("textformat"),
-            keywords: ["markdown", "font", "appearance"]
-        ) {
-            PaneCommandPrompt(placeholder: "Reading theme", sections: [
-                PaneCommandSection(commands: MarkdownTheme.all.map { theme in
-                    PaneCommand(
-                        id: "markdown.theme.\(theme.id)", title: theme.name,
-                        icon: .symbol(theme == state.markdownTheme ? "checkmark" : "textformat")
-                    ) {
-                        state.markdownTheme = theme
-                    }
-                }),
-            ])
-        }
-    }
-
-    private var markdownCommands: [PaneCommand] {
-        let source = PaneCommand(
-            id: "markdown.source", title: state.showsMarkdownSource ? "Hide Markdown Source" : "Show Markdown Source",
-            icon: .symbol("chevron.left.forwardslash.chevron.right"), keywords: ["raw", "plain", "text"]
-        ) {
-            state.showsMarkdownSource.toggle()
-        }
-        return [readingThemeCommand, source]
     }
 
     /// The switcher's menu, below the open workspaces.
@@ -288,17 +265,20 @@ public struct AppCommands: Commands {
     }
 
     public var body: some Commands {
-        @Bindable var state = state
-
-        // In the View menu.
+        // In the View menu: how the focused pane's file is shown, then what the viewer showing it has to
+        // offer. A submenu can't be dimmed, so these are listed only while they apply.
         CommandGroup(before: .toolbar) {
-            Picker("Reading Theme", selection: $state.markdownTheme) {
-                ForEach(MarkdownTheme.all) { theme in
-                    Text(theme.name).tag(theme)
+            if let file = state.focusedFile {
+                if file.viewers.count > 1 {
+                    Picker("Show As", selection: Binding { file.viewer.id } set: { state.show(file, with: $0) }) {
+                        ForEach(file.viewers, id: \.id) { viewer in
+                            Text(viewer.name).tag(viewer.id)
+                        }
+                    }
                 }
+                file.viewer.erasedMenuItems(in: state)
+                Divider()
             }
-            Toggle("Show Markdown Source", isOn: $state.showsMarkdownSource)
-            Divider()
         }
         CommandGroup(replacing: .newItem) {
             Button("Open Workspace…") { state.isChoosingWorkspace = true }
