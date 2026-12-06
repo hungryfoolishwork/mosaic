@@ -1,5 +1,6 @@
 import SwiftUI
 import NoahEditor
+import NoahProtocol
 
 /// Shows a file's text as it is written, to read and to change. Any file that reads as text can be shown
 /// this way, which makes it the way to see, and edit, the source of a file another viewer lays out.
@@ -76,7 +77,7 @@ private struct TextFileView: View {
         }
         // The workspace's folder was found somewhere else, and the file with it.
         editing?.leave()
-        let opened = FileEditing(url: file.url)
+        let opened = FileEditing(url: file.url, isCopy: !file.files.isLocal)
         #if !os(macOS)
         // Nothing watches the folder here, so this is how another pane showing the file hears of a save.
         let folder = WorkspacePath.parent(of: file.path) ?? WorkspacePath.root
@@ -163,6 +164,8 @@ private struct FileEditorView: View {
             "This file isn’t UTF-8 text, so it can’t be edited here."
         case .locked:
             "This file is read-only."
+        case .copy:
+            "This file is on another device, so it can’t be edited here yet."
         }
     }
 }

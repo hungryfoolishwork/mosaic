@@ -1,4 +1,6 @@
 import SwiftUI
+import NoahCore
+import NoahProtocol
 import PaneKit
 
 // MARK: Icons
@@ -14,6 +16,7 @@ extension FileEntry {
     @MainActor static var missingFolderIcon: PaneIcon { icon("Folder/Missing") }
     @MainActor static var missingFileIcon: PaneIcon { icon("File/Missing") }
     @MainActor static var workspaceIcon: PaneIcon { icon("Device/Desktop") }
+    @MainActor static var unreachableWorkspaceIcon: PaneIcon { .symbol("desktopcomputer.trianglebadge.exclamationmark") }
 
     /// - Parameter isProminent: Draws the icon in white, for a dark place such as a pane showing a film.
     @MainActor
@@ -61,15 +64,23 @@ struct FolderView: View {
     /// The row the keyboard has chosen. Pointing at a row doesn't move it.
     @State private var selection: FolderSelection
 
-    /// Why a folder couldn't be read: it is gone, or the system wouldn't let it be read, in the system's words.
-    private struct ListingError: Error {
-        var isMissing: Bool
-        var reason: String
+    /// Why a folder couldn't be read: it is gone, the host wasn't let read it, or the host couldn't be asked.
+    struct ListingError: Error, Equatable {
+        var isMissing = false
+        var reason = "This folder couldn’t be read."
 
-        init(_ error: any Error) {
-            let code = (error as? CocoaError)?.code
-            isMissing = code == .fileReadNoSuchFile || code == .fileNoSuchFile
-            reason = error.localizedDescription
+        /// - Parameter isLocal: Whether the folder is on this device.
+        init(_ error: any Error, isLocal: Bool) {
+            switch error {
+            case HostError.noSuchFile, HostError.noSuchWorkspace:
+                isMissing = true
+            case HostError.noPermission:
+                reason = "Noah doesn’t have permission to see what is in this folder."
+            case is SessionError:
+                reason = isLocal ? "Noah’s host isn’t running." : "The device this folder is on can’t be reached."
+            default:
+                break
+            }
         }
     }
 
@@ -94,7 +105,7 @@ struct FolderView: View {
                     description: Text(files.url(for: path)?.path(percentEncoded: false) ?? path)
                 )
             case .failure(let error):
-                // The folder is there, so say what the system said about reading it.
+                // The folder is there, or may be, so say why it couldn't be read.
                 ContentUnavailableView(
                     "Can’t Open Folder", systemImage: "folder.badge.questionmark",
                     description: Text(error.reason)
@@ -112,7 +123,7 @@ struct FolderView: View {
             do {
                 loaded = .success(try await files.listEntries(in: path))
             } catch {
-                loaded = .failure(ListingError(error))
+                loaded = .failure(ListingError(error, isLocal: files.isLocal))
             }
             guard !Task.isCancelled else { return }
             // The selection keeps its place in a list that has changed.

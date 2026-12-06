@@ -1,4 +1,5 @@
 import SwiftUI
+import NoahProtocol
 import PaneKit
 
 /// A way of showing a file in a pane.

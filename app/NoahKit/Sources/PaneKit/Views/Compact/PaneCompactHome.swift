@@ -8,6 +8,7 @@ struct PaneCompactHome<Route: PaneRoute, Content: View>: View {
     let search: PaneCompactSearch<Route>
     @Binding var isSearching: Bool
     let addWorkspace: (@MainActor () -> Void)?
+    let showSettings: (@MainActor () -> Void)?
     let run: (PaneCommand) -> Void
     let openTab: (UUID, String) -> Void
     let newTab: (String) -> Void
@@ -27,6 +28,15 @@ struct PaneCompactHome<Route: PaneRoute, Content: View>: View {
         .toolbarVisibility(.hidden, for: .navigationBar)
         .modifier(PaneCompactHomeSearch(search: search, isSearching: $isSearching, isEnabled: showsSearch))
         .toolbar {
+            // The settings are the app's, not a workspace's, so their button is here and not on a tab's screen.
+            if let showSettings {
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Settings", systemImage: "gear", action: showSettings)
+                }
+                if showsSearch {
+                    ToolbarSpacer(.fixed, placement: .bottomBar)
+                }
+            }
             if showsSearch {
                 DefaultToolbarItem(kind: .search, placement: .bottomBar)
                 ToolbarSpacer(.fixed, placement: .bottomBar)

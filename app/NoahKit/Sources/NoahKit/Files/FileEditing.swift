@@ -49,6 +49,8 @@ final class FileEditing {
         case encoding
         /// The file may not be written to.
         case locked
+        /// The file is on another device, and what is here is a copy of it.
+        case copy
     }
 
     /// A file's text as it was read from disk.
@@ -93,13 +95,17 @@ final class FileEditing {
     /// this has moved on by the time it lands: what it read may already be out of date.
     @ObservationIgnored private var epoch = 0
 
+    private let isCopy: Bool
     /// How long typing has to pause before a save.
     private let saveDelay: Duration
     /// How long a failed save waits before trying again.
     static let retryDelay: Duration = .seconds(5)
 
-    init(url: URL, saveDelay: Duration = .seconds(1)) {
+    /// - Parameter isCopy: Whether the file at `url` is a copy of one on another device. A copy is shown and
+    ///   can't be changed: nothing written to it would reach the file it was made from.
+    init(url: URL, isCopy: Bool = false, saveDelay: Duration = .seconds(1)) {
         self.url = url
+        self.isCopy = isCopy
         self.saveDelay = saveDelay
     }
 
@@ -152,10 +158,18 @@ final class FileEditing {
     func reload() {
         saveTask?.cancel()
         epoch += 1
-        show(Self.read(url))
+        show(marked(Self.read(url)))
+    }
+
+    /// What was read, as the editor is to treat it: a copy of a file on another device is never changed.
+    private func marked(_ read: Read) -> Read {
+        guard isCopy, case .file(var disk) = read, disk.readOnly == nil else { return read }
+        disk.readOnly = .copy
+        return .file(disk)
     }
 
     private func take(_ read: Read) {
+        let read = marked(read)
         // With nothing shown yet, whatever is there is what to show.
         guard isLoaded, saved != nil else { return show(read) }
         let disk: Disk?

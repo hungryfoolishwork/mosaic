@@ -1,4 +1,6 @@
 import Foundation
+import NoahCore
+import NoahProtocol
 import PaneKit
 import Testing
 
@@ -63,7 +65,7 @@ import Testing
         let scratch = try Scratch()
         try scratch.write(Self.config, to: "subs/mts.stream/config.json")
         let state = AppState(defaults: nil)
-        state.openWorkspace(at: scratch.url)
+        await state.openWorkspace(at: scratch.url)
         let files = try #require(state.workspace)
 
         state.panes.open(.file("subs/mts.stream"))

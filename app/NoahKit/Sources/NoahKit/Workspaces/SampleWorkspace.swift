@@ -1,4 +1,5 @@
 import Foundation
+import NoahProtocol
 
 /// A small folder of made-up files, written to the temporary directory, so previews and the `-preview` launch
 /// option have a workspace to show without touching anything of the user's.

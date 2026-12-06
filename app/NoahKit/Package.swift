@@ -27,6 +27,8 @@ let package = Package(
             dependencies: [
                 "PaneKit",
                 "NoahEditor",
+                .product(name: "NoahCore", package: "NoahCore"),
+                .product(name: "NoahIroh", package: "NoahCore"),
                 .product(name: "NoahProtocol", package: "NoahCore"),
             ],
             resources: [
@@ -35,7 +37,12 @@ let package = Package(
         ),
         .testTarget(
             name: "NoahKitTests",
-            dependencies: ["NoahKit", "PaneKit"]
+            dependencies: [
+                "NoahKit",
+                "PaneKit",
+                .product(name: "NoahCore", package: "NoahCore"),
+                .product(name: "NoahProtocol", package: "NoahCore"),
+            ]
         ),
         // The window of workspaces, tabs and panes. It knows nothing of Noah, and is its own module to keep it so.
         .target(

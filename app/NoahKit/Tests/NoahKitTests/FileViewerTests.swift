@@ -1,4 +1,6 @@
 import Foundation
+import NoahCore
+import NoahProtocol
 import PaneKit
 import Testing
 
@@ -75,7 +77,7 @@ import Testing
     @Test func aWorkspaceRemembersWhatItFound() async throws {
         let scratch = try Scratch()
         try scratch.write("Hello", to: "a.txt")
-        let files = WorkspaceFiles(folder: WorkspaceFolder(url: scratch.url))
+        let files = try await Opened(scratch.url).files
 
         #expect(files.info(for: "a.txt") == nil)
         await files.inspect("a.txt")
@@ -194,7 +196,7 @@ import Testing
         let scratch = try Scratch()
         try scratch.write("# Hello", to: "a.md")
         let state = AppState(defaults: nil)
-        state.openWorkspace(at: scratch.url)
+        await state.openWorkspace(at: scratch.url)
         let files = try #require(state.workspace)
 
         // A folder has no viewer, and a file has none until it has been looked at.

@@ -449,3 +449,65 @@ public struct PaneTab<Route: PaneRoute>: Identifiable, Hashable, Codable, Sendab
         return best?.id
     }
 }
+
+// MARK: Sharing a tab between clients
+
+extension PaneTab {
+
+    /// The tab as every client has it: its panes and what each shows, how the split divides, and which panes
+    /// float and where.
+    ///
+    /// Left out is how one client is looking at it: the focused pane, an expanded pane, which floating panes
+    /// are minimized, and which of them is in front. Two clients whose tabs have equal `shared` values show
+    /// the same arrangement, however differently each is looking at it.
+    public var shared: PaneTab {
+        var tab = self
+        tab.focusedPaneID = nil
+        tab.expandedPaneID = nil
+        tab.anchorPaneID = nil
+        // Listed in the order the panes were opened, which is the same for every client.
+        tab.floats = panes.compactMap { pane in
+            float(pane.id).map { PaneFloat(id: $0.id, frame: $0.frame) }
+        }
+        return tab
+    }
+
+    /// Takes an arrangement another client made, and keeps how this client was looking at the tab wherever
+    /// that still applies.
+    /// - Parameter arrangement: The other client's tab, as its `shared` gave it.
+    public mutating func adopt(_ arrangement: PaneTab) {
+        let mine = self
+        self = arrangement.shared
+
+        // A floating pane this client already had keeps its place in the pile, and stays put away if it was.
+        // One that is new here goes in front.
+        var pile = mine.floats.compactMap { old -> PaneFloat? in
+            guard var float = float(old.id) else { return nil }
+            float.isMinimized = old.isMinimized
+            return float
+        }
+        for float in floats where mine.float(float.id) == nil {
+            pile.insert(float, at: pile.lastIndex { !$0.isMinimized }.map { $0 + 1 } ?? 0)
+        }
+        floats = pile
+
+        // Focus stays where it was. When that pane is gone, focus goes to the pane before it in the split, or
+        // the one after, which is where closing the pane here would have sent it.
+        if let focused = mine.focusedPaneID, pane(focused) != nil {
+            focusedPaneID = focused
+        } else {
+            let order = mine.orderedPaneIDs
+            let position = mine.focusedPaneID.flatMap(order.firstIndex) ?? 0
+            let tiled = tiledPaneIDs
+            focusedPaneID = order[..<position].last(where: tiled.contains)
+                ?? order[position...].first(where: tiled.contains)
+                ?? tiled.first
+        }
+        if let anchor = mine.anchorPaneID, tiledPaneIDs.contains(anchor) {
+            anchorPaneID = anchor
+        }
+        if let expanded = mine.expandedPaneID, pane(expanded) != nil, canExpand(expanded) {
+            expandedPaneID = expanded
+        }
+    }
+}

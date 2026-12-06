@@ -50,6 +50,32 @@ run-ios:
 run-ios-release:
 	$(MAKE) run-ios CONFIG=Release
 
+# The host: the program that has the open workspaces and how they are arranged, for the Mac app and for paired
+# devices. It is built for release, installed in ~/.local/bin, and kept running by launchd from login on. Run
+# install-host again after a change to NoahCore: the app and the host are two builds of one protocol.
+HOST_LABEL := $(BUNDLE_ID).host
+HOST_PLIST := $(HOME)/Library/LaunchAgents/$(HOST_LABEL).plist
+HOST_BUILD := swift build -c release --package-path app/NoahCore
+
+.PHONY: build-host test-host install-host uninstall-host
+
+build-host:
+	$(HOST_BUILD) --product noah-host
+
+test-host:
+	swift test --package-path app/NoahCore
+
+install-host: build-host
+	install -d $(HOME)/.local/bin $(HOME)/Library/LaunchAgents $(HOME)/Library/Logs
+	install "$$($(HOST_BUILD) --show-bin-path)/noah-host" $(HOME)/.local/bin/noah-host
+	sed -e 's|@LABEL@|$(HOST_LABEL)|' -e 's|@HOME@|$(HOME)|g' scripts/noah-host.plist > $(HOST_PLIST)
+	-launchctl bootout gui/$$(id -u)/$(HOST_LABEL) 2>/dev/null
+	launchctl bootstrap gui/$$(id -u) $(HOST_PLIST)
+
+uninstall-host:
+	-launchctl bootout gui/$$(id -u)/$(HOST_LABEL)
+	rm -f $(HOST_PLIST) $(HOME)/.local/bin/noah-host
+
 # Release builds for App Store Connect. Archive, then upload the archive straight to App Store
 # Connect with the account signed in to Xcode. The build number is APP_VERSION in
 # app/Config/Shared.xcconfig; bump it before archiving a build to upload.

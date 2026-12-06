@@ -8,6 +8,17 @@ public struct SettingsMain: View {
     public init() {}
 
     public var body: some View {
-        Text("Not Implemented")
+        Form {
+            #if os(macOS)
+            DevicesSection()
+            // A Mac shows other Macs' workspaces only once it has been paired with one.
+            if !state.hosts.isEmpty {
+                HostsSection()
+            }
+            #else
+            HostsSection()
+            #endif
+        }
+        .formStyle(.grouped)
     }
 }

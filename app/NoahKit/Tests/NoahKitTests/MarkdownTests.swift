@@ -1,4 +1,5 @@
 import Foundation
+import NoahProtocol
 import Testing
 
 @testable import NoahKit

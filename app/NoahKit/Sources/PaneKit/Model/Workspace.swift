@@ -87,3 +87,34 @@ public struct PaneState<Route: PaneRoute>: Hashable, Codable, Sendable {
         self.selectedWorkspaceID = selectedWorkspaceID ?? workspaces.first?.id
     }
 }
+
+// MARK: Sharing a workspace between clients
+
+extension Workspace {
+
+    /// The workspace as every client has it: its tabs in order, each as its own `shared` gives it. Which tab
+    /// is selected is left out, since each client chooses its own.
+    public var shared: Workspace {
+        var workspace = self
+        workspace.tabs = tabs.map(\.shared)
+        workspace.selectedTabID = nil
+        return workspace
+    }
+
+    /// Takes the tabs another client arranged, and keeps this client's selected tab and how it was looking
+    /// at each tab.
+    /// - Parameter arrangement: The other client's workspace, as its `shared` gave it.
+    public mutating func adopt(_ arrangement: Workspace) {
+        let mine = self
+        tabs = arrangement.tabs.map { incoming in
+            var tab = mine.tab(incoming.id) ?? incoming
+            tab.adopt(incoming)
+            return tab
+        }
+        if let selected = mine.selectedTabID, tab(selected) != nil { return }
+        // The selected tab was closed somewhere else. As when it is closed here, the tab before it is next.
+        let position = mine.tabs.firstIndex { $0.id == mine.selectedTabID } ?? 0
+        let remains: (PaneTab<Route>) -> Bool = { [tabs] old in tabs.contains { $0.id == old.id } }
+        selectedTabID = (mine.tabs[..<position].last(where: remains) ?? mine.tabs[position...].first(where: remains) ?? tabs.first)?.id
+    }
+}

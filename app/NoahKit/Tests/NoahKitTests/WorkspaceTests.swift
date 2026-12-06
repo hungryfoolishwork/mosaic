@@ -1,4 +1,6 @@
 import Foundation
+import NoahCore
+import NoahProtocol
 import PaneKit
 import Testing
 
@@ -64,34 +66,14 @@ final class Scratch {
 
 @Suite struct FileEntryTests {
 
-    @Test func listsFoldersFirstInFinderOrderWithoutHiddenFiles() throws {
+    @Test func aFolderOpensAsAFolderAndAnythingElseAsAFile() throws {
         let scratch = try Scratch()
         try scratch.write("", to: "Chapter 10.md")
-        try scratch.write("", to: "Chapter 2.md")
-        try scratch.write("", to: "apple.txt")
-        try scratch.write("", to: ".hidden")
         try scratch.makeFolder("Zebra")
-        try scratch.makeFolder(".git")
 
         let entries = try FileEntry.list(in: "", root: scratch.url)
-        #expect(entries.map(\.name) == ["Zebra", "apple.txt", "Chapter 2.md", "Chapter 10.md"])
-        #expect(entries.map(\.kind) == [.folder, .file, .file, .file])
         #expect(entries.first?.route == .folder("Zebra"))
         #expect(entries.last?.route == .file("Chapter 10.md"))
-    }
-
-    @Test func entriesInAFolderCarryTheirWholePath() throws {
-        let scratch = try Scratch()
-        try scratch.write("", to: "Books/World Brain/Forward.md")
-
-        #expect(try FileEntry.list(in: "Books", root: scratch.url).map(\.path) == ["Books/World Brain"])
-        #expect(try FileEntry.list(in: "Books/World Brain", root: scratch.url).map(\.path) == ["Books/World Brain/Forward.md"])
-    }
-
-    @Test func aMissingFolderThrows() throws {
-        let scratch = try Scratch()
-        #expect(throws: (any Error).self) { try FileEntry.list(in: "Nope", root: scratch.url) }
-        #expect(throws: (any Error).self) { try FileEntry.list(in: "..", root: scratch.url) }
     }
 }
 
@@ -141,25 +123,51 @@ final class Scratch {
     }
 }
 
+/// A folder open on a host in this process, and its files as a window attached to that host reads them.
 @MainActor
-@Suite struct WorkspaceFilesTests {
+struct Opened {
+    let host: WorkspaceHost
+    let session: HostSession
+    let files: WorkspaceFiles
 
-    /// Waits for something that happens after a hop off the main thread, such as a load or a change on disk.
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<200 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(25))
-        }
-        return condition()
+    /// - Parameters:
+    ///   - role: A guest isn't told where the folder is, as a phone isn't, and reads it from copies.
+    ///   - mirror: Where a guest keeps those copies.
+    init(_ url: URL, as role: Role = .owner, mirror: FileMirror? = nil) async throws {
+        let host = WorkspaceHost(name: "Test Mac")
+        try await host.open(url)
+        let session = HostSession(deviceName: "Test")
+        let (client, server) = PipeTransport.pair()
+        Task { await HostConnection.serve(server, host: host, role: role) }
+        let welcome = try await session.attach(over: client)
+        self.host = host
+        self.session = session
+        self.files = WorkspaceFiles(info: try #require(welcome.workspaces.first), session: session, mirror: mirror)
     }
+}
+
+/// Waits for something that happens after a hop off the main thread, such as a load, a change on disk or
+/// word from a host.
+@MainActor
+func eventually(_ condition: () -> Bool) async -> Bool {
+    for _ in 0..<200 {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(25))
+    }
+    return condition()
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct WorkspaceFilesTests {
 
     @Test func readsTheFolder() async throws {
         let scratch = try Scratch()
         try scratch.write("Hello", to: "Books/Notes.md")
-        let files = WorkspaceFiles(folder: WorkspaceFolder(url: scratch.url))
+        let files = try await Opened(scratch.url).files
 
         #expect(files.root == scratch.url.standardizedFileURL)
         #expect(files.name == "Workspace")
+        #expect(files.isLocal)
         #expect(files.exists("Books/Notes.md"))
         #expect(!files.exists("Books/Nope.md"))
         #expect(files.entries(in: "Books")?.map(\.name) == ["Notes.md"])
@@ -169,14 +177,15 @@ final class Scratch {
         #expect(await eventually { files.topLevel.map(\.name) == ["Books"] })
     }
 
-    @Test func aFolderThatIsGoneHasNoRoot() async throws {
+    @Test func aFolderThatIsGoneReadsAsMissing() async throws {
         let scratch = try Scratch()
-        let folder = WorkspaceFolder(url: scratch.url.appending(path: "Gone", directoryHint: .isDirectory))
-        let files = WorkspaceFiles(folder: folder)
+        let opened = try await Opened(scratch.url)
+        let files = opened.files
+        try FileManager.default.removeItem(at: scratch.url)
 
-        #expect(files.root == nil)
         #expect(files.entries(in: "") == nil)
         #expect(await files.inspect("a.txt") == nil)
+        await #expect(throws: HostError.noSuchFile) { try await files.listEntries(in: "") }
     }
 
     @Test func aFolderThatCantBeReadSaysWhy() async throws {
@@ -187,35 +196,26 @@ final class Scratch {
         defer {
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path(percentEncoded: false))
         }
-        let files = WorkspaceFiles(folder: WorkspaceFolder(url: scratch.url))
+        let opened = try await Opened(scratch.url)
+        let files = opened.files
 
-        // A folder that is there but closed to the app is told apart from one that is gone.
-        await #expect { try await files.listEntries(in: "Locked") } throws: { error in
-            (error as? CocoaError)?.code == .fileReadNoPermission
-        }
-        await #expect { try await files.listEntries(in: "Nope") } throws: { error in
-            (error as? CocoaError)?.code == .fileReadNoSuchFile
-        }
+        // A folder that is there but closed to the host is told apart from one that is gone.
+        await #expect(throws: HostError.noPermission) { try await files.listEntries(in: "Locked") }
+        await #expect(throws: HostError.noSuchFile) { try await files.listEntries(in: "Nope") }
         #expect(await files.loadEntries(in: "Locked") == nil)
+        #expect(!FolderView.ListingError(HostError.noPermission, isLocal: true).isMissing)
+        #expect(FolderView.ListingError(HostError.noSuchFile, isLocal: true).isMissing)
+
+        // And both from a host that can't be asked.
+        opened.session.detach()
+        await #expect(throws: SessionError.self) { try await files.listEntries(in: "") }
+        #expect(FolderView.ListingError(SessionError.detached, isLocal: true).reason == "Noah’s host isn’t running.")
+        #expect(!FolderView.ListingError(SessionError.detached, isLocal: false).isMissing)
     }
 
-    @Test func aPickedFolderIsReadUntilItsWorkspaceCloses() async throws {
+    @Test func aChangeRaisesOnlyTheRevisionOfTheFolderItIsIn() async throws {
         let scratch = try Scratch()
-        try scratch.write("Hello", to: "Notes.md")
-        let files = WorkspaceFiles(folder: WorkspaceFolder(url: scratch.url), access: FolderAccess(scratch.url))
-
-        #expect(files.root == scratch.url.standardizedFileURL)
-        #expect(try await files.listEntries(in: "").map(\.name) == ["Notes.md"])
-        // A rescan that finds the folder where it was keeps reading it.
-        files.noteChanges(in: [], rescan: true)
-        #expect(files.root == scratch.url.standardizedFileURL)
-        #expect(try await files.listEntries(in: "").map(\.name) == ["Notes.md"])
-        files.close()
-    }
-
-    @Test func aChangeRaisesOnlyTheRevisionOfTheFolderItIsIn() throws {
-        let scratch = try Scratch()
-        let files = WorkspaceFiles(folder: WorkspaceFolder(url: scratch.url))
+        let files = try await Opened(scratch.url).files
         let books = files.revision(of: "Books")
         let root = files.revision(of: "")
 
@@ -229,86 +229,90 @@ final class Scratch {
         #expect(files.revision(of: "") == root + 1)
     }
 
-    #if os(macOS)
-    @Test func changesOnDiskAreNoticed() async throws {
+    @Test func aFolderOnAnotherDeviceIsReadFromCopies() async throws {
         let scratch = try Scratch()
-        try scratch.write("One", to: "Books/Notes.md")
-        let files = WorkspaceFiles(folder: WorkspaceFolder(url: scratch.url))
-        // Give the watcher a moment to start, so it sees the writes below.
-        try await Task.sleep(for: .milliseconds(500))
+        try scratch.write("# One", to: "Books/Notes.md")
+        try scratch.write(#"{ "kind": "youtube", "id": "x", "name": "Cams" }"#, to: "cams.stream/config.json")
+        try scratch.write("big", to: "cams.stream/extra.bin")
+        let copies = scratch.url.deletingLastPathComponent().appending(path: "Mirror", directoryHint: .isDirectory)
+        let opened = try await Opened(scratch.url, as: .guest, mirror: FileMirror(root: copies))
+        let files = opened.files
 
-        let books = files.revision(of: "Books")
-        try scratch.write("Two", to: "Books/Notes.md")
-        #expect(await eventually { files.revision(of: "Books") > books })
+        // A guest isn't told where the folder is. What it shows comes from its own copies.
+        #expect(files.info.location == nil)
+        #expect(!files.isLocal)
+        #expect(files.root == copies)
+        // Nothing has been listed, so a title doesn't show as missing, and a menu has nothing to list yet.
+        #expect(files.exists("Books/Notes.md"))
+        #expect(files.entries(in: "Books") == nil)
 
-        let root = files.revision(of: "")
-        try scratch.write("", to: "New.md")
-        #expect(await eventually { files.revision(of: "") > root })
-        #expect(await eventually { files.topLevel.map(\.name) == ["Books", "New.md"] })
+        #expect(await files.inspect("Books/Notes.md") == FileInfo(type: .markdown, isText: true))
+        let copy = try #require(files.url(for: "Books/Notes.md"))
+        #expect(try String(contentsOf: copy, encoding: .utf8) == "# One")
+        #expect(files.entries(in: "Books")?.map(\.name) == ["Notes.md"])
+        #expect(!files.exists("Books/Nope.md"))
+        #expect(await files.inspect("Books/Nope.md") == nil)
+
+        // One of Noah's packages names itself in its config, which is all of it that is copied.
+        #expect(await files.inspect("cams.stream") == FileInfo(type: .stream, isText: false, title: "Cams"))
+        #expect(!FileManager.default.fileExists(atPath: copies.appending(path: "cams.stream/extra.bin").path(percentEncoded: false)))
+
+        // A change on the host puts the copy out of date, and the next look fetches it again.
+        try scratch.write("# Two", to: "Books/Notes.md")
+        files.noteChanges(in: ["Books"], rescan: false)
+        await files.inspect("Books/Notes.md")
+        #expect(try String(contentsOf: copy, encoding: .utf8) == "# Two")
     }
-
-    @Test func aRenamedFolderIsFoundAgain() async throws {
-        let scratch = try Scratch()
-        try scratch.write("One", to: "Notes.md")
-        var folder = WorkspaceFolder(url: scratch.url)
-
-        let moved = scratch.url.deletingLastPathComponent().appending(path: "Renamed", directoryHint: .isDirectory)
-        try FileManager.default.moveItem(at: scratch.url, to: moved)
-
-        #expect(folder.resolve() == moved.standardizedFileURL)
-        #expect(folder.name == "Renamed")
-    }
-    #endif
 }
 
 @MainActor
-@Suite struct AppStateWorkspaceTests {
+@Suite(.timeLimit(.minutes(1))) struct AppStateWorkspaceTests {
 
-    @Test func openingAFolderAddsAWorkspaceShowingIt() throws {
+    @Test func openingAFolderAddsAWorkspaceShowingIt() async throws {
         let scratch = try Scratch()
         let state = AppState(defaults: nil)
         #expect(state.workspace == nil)
         #expect(!state.panes.hasWorkspace)
 
-        state.openWorkspace(at: scratch.url)
+        await state.openWorkspace(at: scratch.url)
         let files = try #require(state.workspace)
         #expect(files.name == "Workspace")
         #expect(state.panes.workspaces.map(\.id) == [files.id])
         #expect(state.panes.focusedPane?.route == .folder(""))
     }
 
-    @Test func openingTheSameFolderAgainSwitchesToIt() throws {
+    @Test func openingTheSameFolderAgainSwitchesToIt() async throws {
         let first = try Scratch()
         let second = try Scratch()
         let state = AppState(defaults: nil)
-        state.openWorkspace(at: first.url)
+        await state.openWorkspace(at: first.url)
         let id = try #require(state.workspace?.id)
-        state.openWorkspace(at: second.url)
+        await state.openWorkspace(at: second.url)
         #expect(state.workspace?.id != id)
 
-        state.openWorkspace(at: first.url)
+        await state.openWorkspace(at: first.url)
         #expect(state.workspace?.id == id)
         #expect(state.panes.workspaces.count == 2)
     }
 
-    @Test func closingAWorkspaceMakesItRecentAndReopeningBringsItBack() throws {
+    @Test func closingAWorkspaceMakesItRecentAndReopeningBringsItBack() async throws {
         let scratch = try Scratch()
         let state = AppState(defaults: nil)
-        state.openWorkspace(at: scratch.url)
+        await state.openWorkspace(at: scratch.url)
         let id = try #require(state.workspace?.id)
 
-        state.closeWorkspace()
+        await state.closeWorkspace()
         #expect(state.workspace == nil)
         #expect(state.panes.workspaces.isEmpty)
         #expect(state.recentWorkspaces.map(\.id) == [id])
 
-        state.reopenWorkspace(state.recentWorkspaces[0])
+        await state.reopenWorkspace(state.recentWorkspaces[0])
         #expect(state.workspace?.id == id)
         #expect(state.recentWorkspaces.isEmpty)
         #expect(state.panes.focusedPane?.route == .folder(""))
     }
 
-    @Test func whatWasOpenComesBackOnTheNextLaunch() throws {
+    @Test func whatWasOpenComesBackOnTheNextLaunch() async throws {
         let suite = "NoahTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -316,19 +320,42 @@ final class Scratch {
         let closed = try Scratch()
 
         let first = AppState(restoringFrom: defaults)
+        await first.ready()
         #expect(first.workspace == nil)
-        first.openWorkspace(at: closed.url)
-        first.closeWorkspace()
-        first.openWorkspace(at: open.url)
+        await first.openWorkspace(at: closed.url)
+        await first.closeWorkspace()
+        await first.openWorkspace(at: open.url)
         first.panes.open(.file("Notes.md"), in: .split(.right))
         first.savePanesNow()
 
         let second = AppState(restoringFrom: defaults)
+        // It is listed as it was left before the host has said anything.
+        #expect(second.workspace?.root == open.url.standardizedFileURL)
+        #expect(second.panes.state == first.panes.state)
+        await second.ready()
         #expect(second.workspace?.root == open.url.standardizedFileURL)
         #expect(second.workspace?.id == first.workspace?.id)
         #expect(second.panes.state == first.panes.state)
         #expect(second.panes.tab?.panes.map(\.route) == [.folder(""), .file("Notes.md")])
-        #expect(second.recentWorkspaces.map(\.url) == [closed.url.standardizedFileURL])
+        #expect(second.recentWorkspaces.map(\.location) == [closed.url.path(percentEncoded: false)])
+    }
+
+    @Test func aBuildFromBeforeTheHostLeavesItsWorkspacesToThisOne() async throws {
+        let suite = "NoahTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scratch = try Scratch()
+        // As that build saved them: the folders under one key, and a layout that names them under another.
+        let folder = WorkspaceFolder(url: scratch.url)
+        let saved = PaneState<Route>(workspaces: [Workspace(id: folder.id, tabs: [PaneTab(route: .file("Notes.md"))])])
+        defaults.set(try JSONEncoder().encode([folder]), forKey: "workspaces.open")
+        defaults.set(try JSONEncoder().encode(saved), forKey: "panes.state")
+
+        let state = AppState(restoringFrom: defaults)
+        await state.ready()
+        #expect(state.workspace?.id == folder.id)
+        #expect(state.workspace?.root == scratch.url.standardizedFileURL)
+        #expect(state.panes.tab?.panes.map(\.route) == [.file("Notes.md")])
     }
 
     @Test func theTitleBarsPartsComeBackOnTheNextLaunch() throws {
@@ -366,14 +393,166 @@ final class Scratch {
         #expect(AppState(restoringFrom: defaults).panes.titleBarParts.hidden == [PaneTitleBarPart(rawValue: "pin")])
     }
 
-    @Test func aSavedLayoutKeepsOnlyWorkspacesThatHaveAFolder() throws {
+    @Test func aSavedLayoutKeepsOnlyWorkspacesTheHostHasOpen() async throws {
         let scratch = try Scratch()
-        let folder = WorkspaceFolder(url: scratch.url)
-        // A layout from before workspaces were folders, plus a folder the layout doesn't know yet.
-        let saved = PaneState<Route>(workspaces: [Workspace(id: "nathan.run"), Workspace(id: "studio.local")])
-        let state = AppState(panes: saved, folders: [folder], defaults: nil)
+        let gone = try Scratch()
+        let host = WorkspaceHost(name: "Test Mac")
+        let open = try await host.open(scratch.url)
+        // A layout from before workspaces were folders, one for a workspace that was closed while this
+        // window wasn't looking, and a folder the layout doesn't know yet.
+        let closed = WorkspaceInfo(id: "closed", name: "Gone", location: gone.url.path(percentEncoded: false))
+        let saved = PaneState<Route>(workspaces: [Workspace(id: "nathan.run"), Workspace(id: closed.id)])
+        let known = [closed.id: AppState.KnownWorkspace(host: HostLink.homeID, info: closed)]
+        let state = AppState(panes: saved, known: known, defaults: nil, home: .shared(host))
 
-        #expect(state.panes.workspaces.map(\.id) == [folder.id])
-        #expect(state.workspace?.id == folder.id)
+        // What this device was showing is listed until the host says otherwise.
+        #expect(state.panes.workspaces.map(\.id) == [closed.id])
+        #expect(state.workspace?.name == "Gone")
+        await state.ready()
+        #expect(state.panes.workspaces.map(\.id) == [open.id])
+        #expect(state.workspace?.id == open.id)
+    }
+
+    #if os(macOS)
+    @Test func changesOnDiskAreNoticed() async throws {
+        let scratch = try Scratch()
+        try scratch.write("One", to: "Books/Notes.md")
+        let state = AppState(defaults: nil)
+        await state.openWorkspace(at: scratch.url)
+        let files = try #require(state.workspace)
+        // Give the watcher a moment to start, so it sees the writes below.
+        try await Task.sleep(for: .milliseconds(500))
+
+        let books = files.revision(of: "Books")
+        try scratch.write("Two", to: "Books/Notes.md")
+        #expect(await eventually { files.revision(of: "Books") > books })
+
+        let root = files.revision(of: "")
+        try scratch.write("", to: "New.md")
+        #expect(await eventually { files.revision(of: "") > root })
+        #expect(await eventually { files.topLevel.map(\.name) == ["Books", "New.md"] })
+    }
+
+    @Test func aRenamedFolderIsFoundAgain() async throws {
+        let scratch = try Scratch()
+        try scratch.write("One", to: "Notes.md")
+        let state = AppState(defaults: nil)
+        await state.openWorkspace(at: scratch.url)
+        let files = try #require(state.workspace)
+        try await Task.sleep(for: .milliseconds(500))
+
+        let moved = scratch.url.deletingLastPathComponent().appending(path: "Renamed", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: scratch.url, to: moved)
+
+        #expect(await eventually { files.root == moved.standardizedFileURL })
+        #expect(files.name == "Renamed")
+        #expect(try await files.listEntries(in: "").map(\.name) == ["Notes.md"])
+    }
+    #endif
+}
+
+/// Two windows on one host, as the Mac and a phone are: one arrangement, and each its own way of looking.
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct SharedLayoutTests {
+
+    private func shared(_ state: AppState) -> [Workspace<Route>] {
+        state.panes.workspaces.map(\.shared)
+    }
+
+    @Test func whatOneWindowArrangesTheOtherShows() async throws {
+        let scratch = try Scratch()
+        try scratch.write("", to: "a.md")
+        try scratch.write("", to: "b.md")
+        let host = WorkspaceHost(name: "Test Mac")
+        let mac = AppState(defaults: nil, home: .shared(host))
+        let phone = AppState(defaults: nil, home: .shared(host))
+        await mac.ready()
+        await phone.ready()
+
+        // Opened in one window, a workspace appears in the other with the tab it was given.
+        let id = try #require(await mac.openWorkspace(at: scratch.url))
+        #expect(await eventually { phone.panes.tab?.panes.map(\.route) == [.folder("")] })
+        #expect(phone.workspace?.id == id)
+
+        mac.panes.open(.file("a.md"), in: .split(.right))
+        mac.panes.open(.file("b.md"), in: .newTab)
+        #expect(await eventually { self.shared(phone) == self.shared(mac) })
+        #expect(phone.panes.workspace?.tabs.count == 2)
+        // The phone is still on the tab it was on, with a pane of its own in focus.
+        #expect(phone.panes.tab?.panes.map(\.route) == [.folder(""), .file("a.md")])
+        #expect(phone.panes.tab?.id != mac.panes.tab?.id)
+
+        // Looking around in one window moves nothing in the other, and tells the host nothing.
+        let revision = await host.attach(as: .guest).welcome.layouts[id]?.revision
+        let macFocus = mac.panes.focusedPane?.id
+        phone.panes.focusNeighbor(.right)
+        phone.panes.toggleExpanded()
+        #expect(phone.panes.focusedPane?.route == .file("a.md"))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(mac.panes.focusedPane?.id == macFocus)
+        #expect(mac.panes.tab?.expandedPaneID == nil)
+        #expect(await host.attach(as: .guest).welcome.layouts[id]?.revision == revision)
+
+        // What the phone rearranges, the Mac follows, each still looking at its own tab.
+        phone.panes.closePane()
+        #expect(await eventually { self.shared(mac) == self.shared(phone) })
+        #expect(mac.panes.workspace?.tabs.first?.panes.map(\.route) == [.folder("")])
+        #expect(mac.panes.tab?.panes.map(\.route) == [.file("b.md")])
+
+        // Closed from either, it is gone from both.
+        await phone.closeWorkspace(id)
+        #expect(await eventually { mac.panes.workspaces.isEmpty })
+        #expect(mac.recentWorkspaces.map(\.id) == [id])
+    }
+
+    @Test func aWindowAttachesToAHostInAnotherProcessAndAgainWhenItComesBack() async throws {
+        let scratch = try Scratch()
+        try scratch.write("", to: "a.md")
+        // Short on purpose: the temporary directory's own path can push a socket's past its limit.
+        let path = "/tmp/noah-test-\(UUID().uuidString.prefix(8)).sock"
+        let host = WorkspaceHost(name: "Test Mac")
+        let connections = Connections()
+        func listen() async throws -> SocketListener {
+            try await SocketListener(path: path) { transport in
+                Task {
+                    await connections.add(transport)
+                    await HostConnection.serve(transport, host: host, role: .owner)
+                }
+            }
+        }
+        var listener = try await listen()
+        let other = AppState(defaults: nil, home: .shared(host))
+
+        let state = AppState(defaults: nil, home: .socket(path))
+        await state.ready()
+        let id = try #require(await state.openWorkspace(at: scratch.url))
+        #expect(state.workspace?.root == scratch.url.standardizedFileURL)
+        #expect(await eventually { other.panes.tab?.panes.map(\.route) == [.folder("")] })
+
+        // The host goes away. The window keeps what it had, and what is rearranged meanwhile is kept too,
+        // since nobody else rearranges the workspace before the host is back.
+        listener.stop()
+        await connections.closeAll()
+        #expect(await eventually { state.session.status != .attached })
+        #expect(state.workspace?.id == id)
+        state.panes.open(.file("a.md"), in: .split(.right))
+
+        listener = try await listen()
+        #expect(await eventually { state.session.status == .attached })
+        #expect(await eventually { other.panes.tab?.panes.map(\.route) == [.folder(""), .file("a.md")] })
+        #expect(state.panes.tab?.panes.map(\.route) == [.folder(""), .file("a.md")])
+        listener.stop()
+    }
+}
+
+/// The connections a listener has accepted, so a test can drop them as a host that quit would.
+actor Connections {
+    private var transports: [any Transport] = []
+
+    func add(_ transport: any Transport) { transports.append(transport) }
+
+    func closeAll() async {
+        for transport in transports { await transport.close() }
+        transports = []
     }
 }

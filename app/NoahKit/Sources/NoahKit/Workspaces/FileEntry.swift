@@ -1,83 +1,7 @@
 import Foundation
+import NoahProtocol
 
-/// Paths inside a workspace. They are relative to the workspace's folder and separated by "/", and the folder
-/// itself is the empty path.
-public enum WorkspacePath {
-
-    public static let root = ""
-
-    public static func name(of path: String) -> String {
-        path.split(separator: "/").last.map(String.init) ?? ""
-    }
-
-    /// The folder holding `path`, or nil for the workspace's own folder.
-    public static func parent(of path: String) -> String? {
-        let parts = path.split(separator: "/")
-        guard !parts.isEmpty else { return nil }
-        return parts.dropLast().joined(separator: "/")
-    }
-
-    /// The folders leading to `path`, outermost first. The workspace's folder and `path` itself are left out.
-    public static func ancestors(of path: String) -> [String] {
-        let parts = path.split(separator: "/")
-        return (1..<max(parts.count, 1)).map { parts.prefix($0).joined(separator: "/") }
-    }
-
-    public static func join(_ folder: String, _ name: String) -> String {
-        folder.isEmpty ? name : "\(folder)/\(name)"
-    }
-
-    /// The item directly inside `folder` that is `path` or holds it, or nil when `path` isn't inside `folder`.
-    public static func child(of folder: String, containing path: String) -> String? {
-        let parts = path.split(separator: "/")
-        let depth = folder.split(separator: "/").count
-        guard parts.count > depth else { return nil }
-        let child = parts.prefix(depth + 1).joined(separator: "/")
-        return parent(of: child) == folder ? child : nil
-    }
-
-    /// The path a reference written in a file leads to, such as a link or a picture's source. A reference is
-    /// relative to the `folder` holding the file, or to the top of the workspace when it starts with "/".
-    /// Nil when it would leave the workspace.
-    public static func resolve(_ reference: String, from folder: String) -> String? {
-        var parts = reference.hasPrefix("/") ? [] : folder.split(separator: "/").map(String.init)
-        for part in reference.split(separator: "/") {
-            switch part {
-            case ".":
-                continue
-            case "..":
-                guard !parts.isEmpty else { return nil }
-                parts.removeLast()
-            default:
-                parts.append(String(part))
-            }
-        }
-        return parts.joined(separator: "/")
-    }
-
-    /// Where `path` is on disk, or nil for a path that would leave the workspace's folder.
-    public static func url(for path: String, in root: URL) -> URL? {
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard !path.hasPrefix("/"), !parts.contains(".."), !parts.contains(".") else { return nil }
-        return path.isEmpty ? root : root.appending(path: path)
-    }
-}
-
-/// A file or folder in a workspace.
-public struct FileEntry: Identifiable, Hashable, Sendable {
-
-    public enum Kind: Sendable {
-        case folder
-        case file
-        /// A folder presented as one file, such as an app or one of Noah's own kinds of package.
-        case package
-    }
-
-    public let path: String
-    public let kind: Kind
-
-    public var id: String { path }
-    public var name: String { WorkspacePath.name(of: path) }
+extension FileEntry {
 
     public var route: Route {
         kind == .folder ? .folder(path) : .file(path)
@@ -86,35 +10,6 @@ public struct FileEntry: Identifiable, Hashable, Sendable {
     /// What kind of file this is, going by its name.
     public var type: FileType {
         FileType(name: name, isDirectory: kind != .file)
-    }
-
-    /// What is directly inside a folder: folders first, then files, each in the order Finder would list them.
-    /// Hidden files are left out. Throws when the folder can't be read.
-    public static func list(in path: String, root: URL) throws -> [FileEntry] {
-        guard let url = WorkspacePath.url(for: path, in: root) else {
-            throw CocoaError(.fileReadInvalidFileName)
-        }
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]
-        let urls = try FileManager.default.contentsOfDirectory(
-            at: url, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]
-        )
-        let entries = urls.map { url in
-            let values = try? url.resourceValues(forKeys: keys)
-            var isFolder = values?.isDirectory == true
-            if values?.isSymbolicLink == true {
-                // A link to a folder is browsed like one.
-                var isDirectory: ObjCBool = false
-                FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
-                isFolder = isDirectory.boolValue
-            }
-            let isPackage = values?.isPackage == true || (isFolder && FileType.claimsFolder(named: url.lastPathComponent))
-            let kind: Kind = isPackage ? .package : isFolder ? .folder : .file
-            return FileEntry(path: WorkspacePath.join(path, url.lastPathComponent), kind: kind)
-        }
-        return entries.sorted { a, b in
-            if (a.kind == .folder) != (b.kind == .folder) { return a.kind == .folder }
-            return a.name.localizedStandardCompare(b.name) == .orderedAscending
-        }
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import NoahProtocol
 import Synchronization
 import UniformTypeIdentifiers
 
@@ -114,7 +115,8 @@ public struct FileType: Hashable, Sendable {
     /// Whether a folder with this name is one of Noah's own kinds of package. It is shown as one file whatever
     /// the system makes of it.
     public static func claimsFolder(named name: String) -> Bool {
-        byExtension[(name as NSString).pathExtension.lowercased()]?.family == .package
+        // The host lists a folder's contents, so it is the one that has to know which folders these are.
+        FileEntry.isPackage(folderNamed: name)
     }
 
     /// Whether the type is one of Noah's own kinds of package, which has a viewer made for it.

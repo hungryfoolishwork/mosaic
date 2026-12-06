@@ -1,4 +1,5 @@
 import SwiftUI
+import NoahProtocol
 import PaneKit
 
 /// Lays a Markdown file out for reading.

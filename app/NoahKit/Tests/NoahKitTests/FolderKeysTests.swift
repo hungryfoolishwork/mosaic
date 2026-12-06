@@ -1,4 +1,6 @@
 import Foundation
+import NoahCore
+import NoahProtocol
 import PaneKit
 import SwiftUI
 import Testing
@@ -298,7 +300,7 @@ import AppKit
         try scratch.write("", to: "Notes.md")
 
         let state = AppState(defaults: nil)
-        state.openWorkspace(at: scratch.url)
+        await state.openWorkspace(at: scratch.url)
         let window = QuietWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false

@@ -1,57 +1,66 @@
 import Foundation
+import NoahCore
+import NoahProtocol
 import Observation
 
-/// An open workspace's folder: where it is, what is in it, and what has changed since it was read.
+/// An open workspace's folder, as this device sees it: what is in it, and what has changed since it was read.
 ///
-/// Reading is read-only. Views that show a folder or file read `revision(of:)` so they load again when that
-/// folder changes on disk.
+/// The folder belongs to a host, and what is in it is asked of the host through a session. Where the host is
+/// on this device the files are read where they are. Where it is another device they are copied into a mirror
+/// as they are opened, and shown from there.
+///
+/// Views that show a folder or file read `revision(of:)` so they load again when that folder changes.
 @MainActor
 @Observable
 public final class WorkspaceFiles: Identifiable {
     public nonisolated let id: String
-    public private(set) var folder: WorkspaceFolder
-    /// The folder's location, or nil when it can't be found.
-    public private(set) var root: URL?
+    /// What the host says about the workspace.
+    public private(set) var info: WorkspaceInfo
     /// What is directly inside the folder, for the command palette to offer.
     public private(set) var topLevel: [FileEntry] = []
 
+    @ObservationIgnored private let session: any Session
+    /// Where copies of another device's files are kept. Nil for a folder on this device.
+    @ObservationIgnored private let mirror: FileMirror?
+    /// What the host last said is in each folder that was asked about, by path.
+    private var listings: [String: [FileEntry]] = [:]
     /// What was learned about the files that have been opened, by path.
     private var infos: [String: FileInfo] = [:]
     private var revisions: [String: Int] = [:]
     private var epoch = 0
+    /// Forgetting copies that are out of date. A fetch waits for it, so it never finds one about to go.
+    @ObservationIgnored private var forgetting: Task<Void, Never>?
 
-    /// Access to the folder where it was last found.
-    @ObservationIgnored private var access: FolderAccess?
-    /// The access a folder came with from the picker, kept until the workspace closes. A network folder may
-    /// give no other: its bookmark can find it again without being able to open it.
-    @ObservationIgnored private var pickedAccess: FolderAccess?
-    #if os(macOS)
-    @ObservationIgnored private var watcher: FolderWatcher?
-    #endif
+    public var name: String { info.name }
 
-    public var name: String { folder.name }
+    /// Whether the folder is on this device. A file in one is read and written where it is. Any other is a
+    /// copy, which is only read.
+    public var isLocal: Bool { mirror == nil }
 
-    public init(folder: WorkspaceFolder) {
-        self.id = folder.id
-        self.folder = folder
-        locate()
+    /// Where the workspace's files are on this device: the folder itself, or the mirror of a folder on
+    /// another device. Nil when the host hasn't said where its folder is.
+    public var root: URL? {
+        if let mirror { return mirror.root }
+        return info.location.map { URL(filePath: $0, directoryHint: .isDirectory) }
     }
 
-    /// A folder that has just been chosen in the picker, with the access the picker gave.
-    init(folder: WorkspaceFolder, access: FolderAccess) {
-        self.id = folder.id
-        self.folder = folder
-        self.pickedAccess = access
-        locate()
+    /// - Parameters:
+    ///   - session: The session with the host that has the folder.
+    ///   - mirror: Where to keep copies of the files. Nil for a host on this device.
+    public init(info: WorkspaceInfo, session: any Session, mirror: FileMirror? = nil) {
+        self.id = info.id
+        self.info = info
+        self.session = session
+        self.mirror = mirror
+        loadTopLevel()
     }
 
-    /// Stops watching the folder and gives up access to it. Call when the workspace closes.
-    public func close() {
-        #if os(macOS)
-        watcher = nil
-        #endif
-        access = nil
-        pickedAccess = nil
+    /// Takes what the host now says about the workspace. A folder that has moved is read afresh.
+    func update(_ info: WorkspaceInfo) {
+        guard info != self.info else { return }
+        let moved = info.location != self.info.location
+        self.info = info
+        if moved { noteChanges(in: [], rescan: true) }
     }
 
     // MARK: Reading
@@ -60,33 +69,84 @@ public final class WorkspaceFiles: Identifiable {
         root.flatMap { WorkspacePath.url(for: path, in: $0) }
     }
 
+    /// Whether something is at a path. For a folder on another device this goes by what the host last listed,
+    /// and says yes for a folder that hasn't been listed, so a title doesn't show as missing while it loads.
     public func exists(_ path: String) -> Bool {
-        guard let url = url(for: path) else { return false }
-        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+        if isLocal {
+            guard let url = url(for: path) else { return false }
+            return FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+        }
+        guard let parent = WorkspacePath.parent(of: path) else { return true }
+        return listings[parent]?.contains { $0.path == path } ?? true
     }
 
-    /// What is directly inside a folder, or nil when the folder can't be read. This reads the disk on the
-    /// calling thread, which suits a menu that is about to open. Views use `loadEntries(in:)`.
+    /// What is directly inside a folder, or nil when that isn't known. For a folder on this device this reads
+    /// the disk on the calling thread, which suits a menu that is about to open. For one on another device it
+    /// is what the host last listed, and asking for a folder that hasn't been listed starts the listing, so
+    /// the next opening of the menu has it. Views use `loadEntries(in:)`.
     public func entries(in path: String) -> [FileEntry]? {
-        root.flatMap { try? FileEntry.list(in: path, root: $0) }
+        if isLocal {
+            return root.flatMap { try? FileEntry.list(in: path, root: $0) }
+        }
+        if let listed = listings[path] { return listed }
+        Task { _ = await loadEntries(in: path) }
+        return nil
     }
 
-    /// `entries(in:)`, read off the main thread.
+    /// What is directly inside a folder, as the host lists it, or nil when it can't be read.
     public func loadEntries(in path: String) async -> [FileEntry]? {
         try? await listEntries(in: path)
     }
 
-    /// `loadEntries(in:)`, throwing the reason when the folder can't be read.
+    /// `loadEntries(in:)`, throwing the reason when the folder can't be read: a `HostError` from the host, or
+    /// a `SessionError` when the host can't be reached.
     public func listEntries(in path: String) async throws -> [FileEntry] {
-        guard let root else { throw CocoaError(.fileReadNoSuchFile) }
-        return try await Self.list(path, root: root)
+        let epoch = epoch
+        let entries = try await session.list(path, in: id)
+        // A listing that was asked for before everything changed isn't kept.
+        if epoch == self.epoch, listings[path] != entries { listings[path] = entries }
+        return entries
+    }
+
+    /// Makes sure a file is on this device, and says where. A file in a folder on this device is where it
+    /// is. One on another device is copied into the mirror the first time it is asked for. Nil when nothing
+    /// is at the path, or the host can't be reached to copy it.
+    public func materialize(_ path: String) async -> URL? {
+        guard let mirror else { return url(for: path) }
+        await forgetting?.value
+        guard let parent = WorkspacePath.parent(of: path) else { return mirror.root }
+        // What kind of thing it is comes from the listing of the folder it is in.
+        var listed = listings[parent]
+        if listed == nil { listed = try? await listEntries(in: parent) }
+        guard let entry = listed?.first(where: { $0.path == path }) else { return nil }
+        switch entry.kind {
+        case .file:
+            return try? await fetch(path, into: mirror)
+        case .folder, .package:
+            // A folder is its place in the mirror. One of Noah's packages says what it is in its config,
+            // which is all of it that is read here.
+            guard let url = mirror.url(for: path) else { return nil }
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            if FileEntry.isPackage(folderNamed: entry.name) {
+                _ = try? await fetch(WorkspacePath.join(path, PackageConfig.fileName), into: mirror)
+            }
+            return url
+        }
+    }
+
+    private func fetch(_ path: String, into mirror: FileMirror) async throws -> URL {
+        let session = session
+        let id = id
+        return try await mirror.fetch(path) { offset, length in
+            try await session.read(path, in: id, offset: offset, length: length)
+        }
     }
 
     /// Looks at a file to find what kind it is, and remembers the answer for `info(for:)`. Nil when the file
     /// is missing.
     @discardableResult
     public func inspect(_ path: String) async -> FileInfo? {
-        let info: FileInfo? = if let url = url(for: path) { await Self.inspect(url) } else { nil }
+        let info: FileInfo? = if let url = await materialize(path) { await Self.inspect(url) } else { nil }
         if infos[path] != info { infos[path] = info }
         return info
     }
@@ -98,59 +158,47 @@ public final class WorkspaceFiles: Identifiable {
     }
 
     @concurrent
-    private static func list(_ path: String, root: URL) async throws -> [FileEntry] {
-        try FileEntry.list(in: path, root: root)
-    }
-
-    @concurrent
     private static func inspect(_ url: URL) async -> FileInfo? {
         FileInfo.inspect(url)
     }
 
     // MARK: Changes
 
-    /// A number that goes up each time something directly inside a folder changes on disk.
+    /// A number that goes up each time something directly inside a folder changes.
     public func revision(of path: String) -> Int {
         epoch + revisions[path, default: 0]
     }
 
-    /// Records changes found on disk. `rescan` means anything may have changed, the folder's location included.
+    /// Records changes the host reported. `rescan` means anything may have changed.
     func noteChanges(in folders: Set<String>, rescan: Bool) {
         for path in folders {
             revisions[path, default: 0] += 1
+            listings[path] = nil
         }
         if rescan {
             epoch += 1
-            locate()
-        } else if folders.contains(WorkspacePath.root) {
+            listings = [:]
+        }
+        if let mirror {
+            // Copies of what changed are out of date. They are fetched again when next asked for.
+            forgetting = Task { [forgetting] in
+                await forgetting?.value
+                if rescan {
+                    await mirror.forgetAll()
+                } else {
+                    for path in folders { await mirror.forget(directlyIn: path) }
+                }
+            }
+        }
+        if rescan || folders.contains(WorkspacePath.root) {
             loadTopLevel()
         }
     }
 
-    /// Finds the folder, opens access to it and starts watching it.
-    private func locate() {
-        var folder = folder
-        let found = folder.open()
-        if folder != self.folder { self.folder = folder }
-
-        // Found where it already was, the access already open is the one to keep.
-        if found?.url != root {
-            root = found?.url
-            access = found
-            #if os(macOS)
-            watcher = root.flatMap { root in
-                FolderWatcher(url: root) { [weak self] folders, rescan in
-                    Task { @MainActor in self?.noteChanges(in: folders, rescan: rescan) }
-                }
-            }
-            #endif
-        }
-        loadTopLevel()
-    }
-
     private func loadTopLevel() {
         Task {
-            topLevel = await loadEntries(in: WorkspacePath.root) ?? []
+            let entries = await loadEntries(in: WorkspacePath.root) ?? []
+            if topLevel != entries { topLevel = entries }
         }
     }
 }

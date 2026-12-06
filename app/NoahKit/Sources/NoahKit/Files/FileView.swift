@@ -1,4 +1,5 @@
 import SwiftUI
+import NoahProtocol
 import PaneKit
 
 /// Shows a file with whichever viewer suits it. This looks at the file to find what kind it is and leaves the

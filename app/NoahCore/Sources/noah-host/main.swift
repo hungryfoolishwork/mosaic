@@ -1,0 +1,98 @@
+import Foundation
+import NoahCore
+import NoahIroh
+import NoahProtocol
+
+// A client that goes away in the middle of a write must not take the host with it.
+signal(SIGPIPE, SIG_IGN)
+setlinebuf(stdout)
+
+let socket = NoahPaths.hostSocket
+let arguments = Array(CommandLine.arguments.dropFirst())
+
+do {
+    switch (arguments.first, arguments.count) {
+    case (nil, _):
+        try await serve()
+    case ("status", 1):
+        let (_, welcome) = try await attach()
+        print(welcome.hostName)
+        for workspace in welcome.workspaces {
+            print("  open    \(workspace.name)  \(workspace.location ?? "")  layout \(welcome.layouts[workspace.id]?.revision ?? 0)")
+        }
+        for workspace in welcome.recents {
+            print("  recent  \(workspace.name)  \(workspace.location ?? "")")
+        }
+    case ("open", 2):
+        let (session, _) = try await attach()
+        let folder = URL(filePath: arguments[1], directoryHint: .isDirectory).standardizedFileURL
+        print("opened \(try await session.open(folder.path(percentEncoded: false)).name)")
+    case ("watch", 1):
+        let (session, _) = try await attach()
+        for await event in session.events {
+            switch event {
+            case .workspaces(let workspaces): print("workspaces: \(workspaces.map(\.name))")
+            case .recents(let workspaces): print("recents: \(workspaces.map(\.name))")
+            case .changed(_, let folders, let rescan): print("changed: \(rescan ? ["everything"] : folders)")
+            case .layout(let workspace, let layout): print("layout: \(workspace.prefix(8)) revision \(layout.revision), \(layout.data.count) bytes")
+            case .devices(let devices): print("devices: \(devices.map(\.name))")
+            }
+        }
+    default:
+        fail("usage: noah-host [status | open <folder> | watch]", code: 64)
+    }
+} catch {
+    fail("noah-host: \(error)")
+}
+
+func fail(_ message: String, code: Int32 = 1) -> Never {
+    FileHandle.standardError.write(Data("\(message)\n".utf8))
+    exit(code)
+}
+
+/// Runs the host until it is told to stop.
+@MainActor
+func serve() async throws {
+    // Starting a second host would take the socket from the first.
+    if let running = try? await SocketTransport.connect(to: socket) {
+        await running.close()
+        fail("noah-host: already running")
+    }
+
+    let name = Host.current().localizedName ?? "Mac"
+    let host = WorkspaceHost(
+        name: name, defaults: UserDefaults(suiteName: NoahPaths.defaultsSuite), layouts: LayoutStore(directory: NoahPaths.layouts)
+    )
+    let listener = try await SocketListener(path: socket) { transport in
+        // The socket's permissions let in this Mac's user and nobody else, so whoever connects is the owner.
+        Task { await HostConnection.serve(transport, host: host, role: .owner) }
+    }
+
+    let desk = PairingDesk(defaults: UserDefaults(suiteName: NoahPaths.defaultsSuite))
+    let sharing = HostSharing(host: host, desk: desk, keyFile: NoahPaths.support.appending(path: "host.key"))
+    await host.share(through: sharing)
+    await sharing.resume()
+
+    // launchd stops a job with SIGTERM.
+    signal(SIGTERM, SIG_IGN)
+    let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+    stop.setEventHandler {
+        listener.stop()
+        exit(0)
+    }
+    stop.resume()
+    print("noah-host: \(name), listening on \(socket)")
+    while true {
+        try await Task.sleep(for: .seconds(3600))
+    }
+}
+
+/// Attaches to the host that is running, as any client on this Mac would.
+@MainActor
+func attach() async throws -> (session: HostSession, welcome: Welcome) {
+    guard let transport = try? await SocketTransport.connect(to: socket) else {
+        fail("noah-host: no host is running")
+    }
+    let session = HostSession(deviceName: "noah-host")
+    return (session, try await session.attach(over: transport))
+}

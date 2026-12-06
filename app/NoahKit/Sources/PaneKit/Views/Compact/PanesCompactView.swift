@@ -24,6 +24,7 @@ import SwiftUI
 public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
     private let chrome: PaneCompactChrome<Route, Content>
     private let addWorkspace: (@MainActor () -> Void)?
+    private let showSettings: (@MainActor () -> Void)?
 
     /// Whether a tab is showing over the list of workspaces.
     @State private var isShowingTab: Bool
@@ -47,6 +48,8 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
     ///   - starters: What a new tab can start from, such as the files at the top of a workspace. Listed below
     ///     the tabs in the tab overview, where choosing one opens it in a new tab.
     ///   - addWorkspace: Called by the "+" button below the list of workspaces. Without it there is no button.
+    ///   - showSettings: Called by the gear button below the list of workspaces, for an app that has settings
+    ///     to show. Without it there is no button.
     ///   - describe: The title, icon and breadcrumb for a route.
     ///   - content: The view for a pane.
     public init(
@@ -58,6 +61,7 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
         paneActions: @escaping () -> [PaneCommand] = { [] },
         starters: @escaping () -> [PaneMenuItem<Route>] = { [] },
         addWorkspace: (@MainActor () -> Void)? = nil,
+        showSettings: (@MainActor () -> Void)? = nil,
         describe: @escaping (Route) -> PaneDescription<Route>,
         @ViewBuilder content: @escaping (PaneContext<Route>) -> Content
     ) {
@@ -67,6 +71,7 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
             describe: describe, content: content
         )
         self.addWorkspace = addWorkspace
+        self.showSettings = showSettings
         // Opens where the app was left: on the selected tab when there is one.
         _isShowingTab = State(initialValue: store.tab != nil)
     }
@@ -78,6 +83,7 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
         NavigationStack {
             PaneCompactHome(
                 chrome: chrome, search: search, isSearching: isSearchingWorkspaces, addWorkspace: addWorkspace,
+                showSettings: showSettings,
                 run: run, openTab: openTab, newTab: newTab
             )
             .navigationDestination(isPresented: $isShowingTab) {

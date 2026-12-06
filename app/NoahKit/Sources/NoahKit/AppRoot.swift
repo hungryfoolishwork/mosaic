@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import NoahEditor
+import NoahProtocol
 import PaneKit
 
 public struct AppRoot: View {
@@ -9,6 +10,9 @@ public struct AppRoot: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var isShowingSettings = false
     #endif
+    /// Whether the host has had long enough to answer that its not answering is worth saying.
+    @State private var hasWaitedForHost = false
+    @Environment(\.scenePhase) private var scenePhase
 
     public init() {}
 
@@ -30,20 +34,37 @@ public struct AppRoot: View {
             }
         }
         #endif
+        .overlay(alignment: .bottom) {
+            if hasWaitedForHost, state.session.status != .attached {
+                HostNotice()
+            }
+        }
         .task {
             // Reading a grammar takes about a second the first time, which the first file opened in the
             // editor would otherwise wait for.
             EditorConfig.warmUp()
         }
-        .onChange(of: state.panes.state) {
-            state.savePanes()
+        .task {
+            try? await Task.sleep(for: .seconds(2))
+            hasWaitedForHost = true
         }
         .onChange(of: state.panes.titleBarParts) {
             state.saveTitleBarParts()
         }
+        .modifier(PairingPrompt())
+        #if os(iOS)
+        // The system drops an app's connections soon after it leaves the screen.
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active: state.resumeHosts()
+            case .background: state.pauseHosts()
+            default: break
+            }
+        }
+        #endif
         .fileImporter(isPresented: $state.isChoosingWorkspace, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
-                state.openWorkspace(at: url)
+                Task { await state.openWorkspace(at: url) }
             }
         }
         .fileDialogMessage("Choose a folder to open as a workspace.")
@@ -61,7 +82,8 @@ public struct AppRoot: View {
                 state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu,
                 workspaceActions: workspaceActions, commands: { commands() + [settingsSection] },
                 paneActions: { state.focusedFile.map(state.fileCommands) ?? [] }, starters: starters,
-                addWorkspace: { state.isChoosingWorkspace = true }, describe: describe, content: content
+                addWorkspace: { state.isChoosingWorkspace = true }, showSettings: { isShowingSettings = true },
+                describe: describe, content: content
             )
         } else {
             window
@@ -72,10 +94,19 @@ public struct AppRoot: View {
     }
 
     private var window: some View {
+        #if os(iOS)
+        // An iPad has no menu bar until a keyboard is attached, so the switcher's menu and the palette list
+        // the settings.
+        PanesView(
+            state.panes, workspaceLabel: workspaceLabel, workspaceMenu: { workspaceMenu() + [settingsSection] },
+            commands: { commands() + [settingsSection] }, describe: describe, content: content
+        )
+        #else
         PanesView(
             state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu, commands: commands,
             describe: describe, content: content
         )
+        #endif
     }
 
     @ViewBuilder
@@ -100,7 +131,9 @@ public struct AppRoot: View {
     // MARK: Describing routes
 
     private func workspaceLabel(_ id: String) -> PaneLabel {
-        PaneLabel(state.workspaces[id]?.name ?? id, icon: FileEntry.workspaceIcon)
+        // A workspace whose host can't be reached is still listed, as it was left.
+        let icon = state.isAvailable(id) || !hasWaitedForHost ? FileEntry.workspaceIcon : FileEntry.unreachableWorkspaceIcon
+        return PaneLabel(state.workspaces[id]?.name ?? id, icon: icon)
     }
 
     private func describe(_ route: Route) -> PaneDescription<Route> {
@@ -217,12 +250,13 @@ public struct AppRoot: View {
     /// What the phone lists behind the "•••" beside a workspace's name.
     private func workspaceActions(_ id: String) -> [PaneCommand] {
         [PaneCommand(id: "workspace.close.\(id)", title: "Close Workspace", icon: .symbol("xmark")) {
-            state.closeWorkspace(id)
+            Task { await state.closeWorkspace(id) }
         }]
     }
 
     #if os(iOS)
-    /// A phone has no menu bar to open the settings from, so its search lists them.
+    /// A phone has no menu bar to open the settings from. Its list of workspaces has a button for them, and
+    /// its search lists them too.
     private var settingsSection: PaneCommandSection {
         PaneCommandSection("Noah", commands: [
             PaneCommand(id: "app.settings", title: "Settings", icon: .symbol("gear"), keywords: ["preferences"]) {
@@ -250,7 +284,7 @@ public struct AppRoot: View {
 
     private var closeWorkspaceCommand: PaneCommand {
         PaneCommand(id: "workspace.close", title: "Close Workspace", icon: FileEntry.workspaceIcon) {
-            state.closeWorkspace()
+            Task { await state.closeWorkspace() }
         }
     }
 
@@ -260,7 +294,7 @@ public struct AppRoot: View {
                 id: "workspace.recent.\(folder.id)", title: folder.name, icon: FileEntry.workspaceIcon,
                 keywords: ["open", "workspace"], isSuggested: state.workspace == nil
             ) {
-                state.reopenWorkspace(folder)
+                Task { await state.reopenWorkspace(folder) }
             }
         }
     }
@@ -275,6 +309,28 @@ public struct AppRoot: View {
 
     /// The most top-level items the palette lists. A folder with more is browsed instead.
     private static let suggestionLimit = 100
+}
+
+/// Says that this device's host can't be reached. The window still shows what it last had, and nothing in it
+/// can be listed or rearranged for good until the host is back.
+private struct HostNotice: View {
+    var body: some View {
+        VStack(spacing: 2) {
+            Text("Noah’s host isn’t running")
+                .fontWeight(.medium)
+            #if os(macOS)
+            Text("Start it with “make install-host”. Workspaces come back when it is running.")
+                .foregroundStyle(.secondary)
+            #endif
+        }
+        .font(.callout)
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: .rect(cornerRadius: 12))
+        .padding(16)
+        .accessibilityElement(children: .combine)
+    }
 }
 
 /// Noah's menu bar commands for the main window.
@@ -304,12 +360,12 @@ public struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open Workspace…") { state.isChoosingWorkspace = true }
                 .keyboardShortcut("o", modifiers: .command)
-            Button("Close Workspace") { state.closeWorkspace() }
+            Button("Close Workspace") { Task { await state.closeWorkspace() } }
                 .disabled(state.workspace == nil)
             if !state.recentWorkspaces.isEmpty {
                 Menu("Open Recent") {
                     ForEach(state.recentWorkspaces) { folder in
-                        Button(folder.name) { state.reopenWorkspace(folder) }
+                        Button(folder.name) { Task { await state.reopenWorkspace(folder) } }
                     }
                 }
             }

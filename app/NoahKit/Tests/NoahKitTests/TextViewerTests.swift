@@ -1,5 +1,7 @@
 #if os(macOS)
 import AppKit
+import NoahCore
+import NoahProtocol
 import PaneKit
 import SwiftUI
 import Testing
@@ -78,7 +80,7 @@ import Testing
         try scratch.write("# Title\n", to: "README.md")
 
         let state = AppState(defaults: nil)
-        state.openWorkspace(at: scratch.url)
+        await state.openWorkspace(at: scratch.url)
         state.panes.open(.file("notes.txt"))
         let window = FolderKeyRoutingTests.QuietWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
