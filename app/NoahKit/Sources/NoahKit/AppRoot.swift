@@ -223,6 +223,7 @@ public struct AppRoot: View {
     private func commands() -> [PaneCommandSection] {
         let files = state.workspace
         var general = [openWorkspaceCommand]
+        let agents = agentCommands
         if files != nil {
             let enclosing = state.panes.focusedPane?.route.flatMap(enclosingFolder)
             general.append(PaneCommand(
@@ -230,11 +231,15 @@ public struct AppRoot: View {
                 shortcut: KeyboardShortcut(.upArrow, modifiers: .command), isEnabled: enclosing != nil,
                 action: { if let enclosing { state.panes.open(enclosing) } }
             ))
-            general.append(talkToAgentCommand)
+            // With no agent to list, the command is still there to be found, and can't be run.
+            if agents.isEmpty { general.append(talkToAgentCommand) }
             general.append(closeWorkspaceCommand)
         }
 
         var sections = [PaneCommandSection(commands: general)]
+        if !agents.isEmpty {
+            sections.append(PaneCommandSection("Agents", commands: agents))
+        }
         if let files, !files.topLevel.isEmpty {
             let entries = files.topLevel.prefix(Self.suggestionLimit).map { entry in
                 PaneCommand(id: "open.\(entry.path)", title: entry.name, icon: entry.icon, isSuggested: true) {
@@ -316,6 +321,19 @@ public struct AppRoot: View {
             icon: FileEntry.chatIcon, keywords: ["agent", "chat", "message", "claude"], isEnabled: folder != nil,
             action: { if let folder { state.talkToAgent(in: folder) } }
         )
+    }
+
+    /// Opens the conversation with each agent in the workspace, whatever the focused pane shows: the agent of
+    /// the folder it is in first, then the rest. An empty tab suggests them, since a conversation is
+    /// something to start one from.
+    private var agentCommands: [PaneCommand] {
+        state.agentFolders(from: state.panes.focusedPane?.route).map { folder in
+            PaneCommand(
+                id: "agent.talk.\(folder)", title: "Talk to \(state.agentName(in: folder))", icon: FileEntry.chatIcon,
+                keywords: ["agent", "chat", "message", "claude", folder], isSuggested: true,
+                action: { state.talkToAgent(in: folder) }
+            )
+        }
     }
 
     private var closeWorkspaceCommand: PaneCommand {

@@ -17,6 +17,10 @@ public enum PaneBuiltInCommand: String, CaseIterable, Sendable {
     case focusRight
     case focusUp
     case focusDown
+    /// Gives the focus to the pane after the focused one in the tab, going around at the end.
+    case nextPane
+    /// Gives the focus to the pane before the focused one in the tab, going around at the start.
+    case previousPane
     case movePaneLeft
     case movePaneRight
     case movePaneUp
@@ -61,8 +65,10 @@ public struct PaneKeymap: Sendable {
             .movePaneRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .control]),
             .movePaneUp: KeyboardShortcut(.upArrow, modifiers: [.command, .control]),
             .movePaneDown: KeyboardShortcut(.downArrow, modifiers: [.command, .control]),
-            .back: KeyboardShortcut("[", modifiers: .command),
-            .forward: KeyboardShortcut("]", modifiers: .command),
+            .nextPane: KeyboardShortcut("]", modifiers: .command),
+            .previousPane: KeyboardShortcut("[", modifiers: .command),
+            .back: KeyboardShortcut("[", modifiers: [.command, .option]),
+            .forward: KeyboardShortcut("]", modifiers: [.command, .option]),
             .newTab: KeyboardShortcut("t", modifiers: .command),
             .closeTab: KeyboardShortcut("w", modifiers: [.command, .shift]),
             .nextTab: KeyboardShortcut("]", modifiers: [.command, .shift]),
@@ -94,7 +100,7 @@ extension PaneStore {
         let groups: [[PaneBuiltInCommand]] = [
             [.commandPalette],
             [.splitLeft, .splitRight, .splitUp, .splitDown, .expandPane, .floatPane, .minimizePane, .closePane],
-            [.focusLeft, .focusRight, .focusUp, .focusDown],
+            [.focusLeft, .focusRight, .focusUp, .focusDown, .nextPane, .previousPane],
             [.movePaneLeft, .movePaneRight, .movePaneUp, .movePaneDown],
             [.back, .forward],
             [.newTab, .closeTab, .nextTab, .previousTab, .renameTab],
@@ -178,6 +184,13 @@ extension PaneStore {
             return make(title, enabled: focusNeighborID(direction) != nil) {
                 self.focusNeighbor(direction)
             }
+
+        case .nextPane, .previousPane:
+            guard configuration.allowsSplits else { return nil }
+            let hasOthers = (tab?.focusOrder.count ?? 0) > 1
+            return kind == .nextPane
+                ? make("Next Pane", enabled: hasOthers) { self.focusNextPane() }
+                : make("Previous Pane", enabled: hasOthers) { self.focusPreviousPane() }
 
         case .movePaneLeft, .movePaneRight, .movePaneUp, .movePaneDown:
             guard configuration.allowsSplits else { return nil }

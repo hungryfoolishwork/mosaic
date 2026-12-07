@@ -512,6 +512,18 @@ public final class AppState {
         }
     }
 
+    /// The folders of the agents that can be talked to from wherever the focus is, in the workspace that is
+    /// showing: the one for what a route shows, when it has one, then every one the host lists, those with a
+    /// session running before those without.
+    public func agentFolders(from route: Route?) -> [String] {
+        guard let files = workspace else { return [] }
+        let listed = agents(in: files.id)
+        let folders = [route.flatMap(agentFolder)].compactMap { $0 }
+            + listed.filter(\.isRunning).map(\.path) + listed.filter { !$0.isRunning }.map(\.path)
+        var seen = Set<String>()
+        return folders.filter { seen.insert($0).inserted }
+    }
+
     /// What the agent in a folder is called: its folder's name, as a name is written.
     public func agentName(in folder: String) -> String {
         let name = folder.isEmpty ? workspace?.name ?? "Agent" : WorkspacePath.name(of: folder)

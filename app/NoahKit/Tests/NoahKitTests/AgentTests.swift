@@ -79,6 +79,39 @@ private final class Helper: Sendable {
         #expect(mac.agentName(in: "") == "Workspace")
     }
 
+    @Test func everyAgentCanBeTalkedToFromAnywhere() async throws {
+        let office = try await Office()
+        try office.folder.write("Sketches", to: "designer/sketch.md")
+        let mac = AppState(defaults: nil, home: .shared(office.host))
+        await mac.ready()
+        mac.panes.selectWorkspace(office.workspace.id)
+
+        // With no session anywhere, the only agent in reach is the one whose folder is being looked at.
+        #expect(mac.agentFolders(from: nil).isEmpty)
+        #expect(mac.agentFolders(from: .file("readme.md")).isEmpty)
+        #expect(mac.agentFolders(from: .file("researcher/notes.md")) == ["researcher"])
+
+        // An agent the host lists is in reach from an empty pane, and from a pane showing something else.
+        let designer = Helper(), researcher = Helper()
+        let folder = ChatStore.key(for: office.folder.url.appending(path: "designer"))
+        #expect(await office.host.agentConnected(designer.link, folder: folder))
+        #expect(await office.host.agentConnected(researcher.link, folder: office.researcher))
+        #expect(await eventually { mac.agents(in: office.workspace.id).count == 2 })
+        #expect(mac.agentFolders(from: nil) == ["designer", "researcher"])
+        #expect(mac.agentFolders(from: .file("readme.md")) == ["designer", "researcher"])
+
+        // The one for what is being looked at comes first, and is listed once.
+        #expect(mac.agentFolders(from: .file("researcher/notes.md")) == ["researcher", "designer"])
+
+        // One whose session has ended is still listed, after those that are running.
+        await office.host.agentDisconnected(designer.link, folder: folder)
+        #expect(await eventually { mac.agentFolders(from: nil) == ["researcher", "designer"] })
+
+        // From an empty pane, the conversation fills it.
+        mac.talkToAgent(in: "designer")
+        #expect(mac.panes.tab?.panes.map(\.route) == [.agent("designer")])
+    }
+
     @Test func aConversationShowsWhatTheHostReports() async throws {
         let office = try await Office()
         let mac = AppState(defaults: nil, home: .shared(office.host))

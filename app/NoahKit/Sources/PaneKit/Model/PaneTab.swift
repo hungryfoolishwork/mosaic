@@ -231,6 +231,25 @@ public struct PaneTab<Route: PaneRoute>: Identifiable, Hashable, Codable, Sendab
         return true
     }
 
+    /// The panes focus steps through: those in the split in reading order, then the floating ones that are
+    /// out, in the order they were opened. Focusing a floating pane brings it to the front, so the order of
+    /// `floats` changes as focus moves and can't be what is stepped through.
+    public var focusOrder: [UUID] {
+        tiledPaneIDs + panes.map(\.id).filter { float($0)?.isMinimized == false }
+    }
+
+    /// Moves focus along `focusOrder` by a number of panes, going around at the ends. Returns false when
+    /// there is no other pane to go to.
+    @discardableResult
+    public mutating func focusPane(offsetBy offset: Int) -> Bool {
+        let order = focusOrder
+        guard order.count > 1, let focusedPaneID, let index = order.firstIndex(of: focusedPaneID) else { return false }
+        let next = ((index + offset) % order.count + order.count) % order.count
+        guard next != index else { return false }
+        focus(order[next])
+        return true
+    }
+
     /// Expands a pane to fill the tab, or restores the others if it is already expanded.
     public mutating func toggleExpanded(_ id: UUID) {
         guard pane(id) != nil else { return }

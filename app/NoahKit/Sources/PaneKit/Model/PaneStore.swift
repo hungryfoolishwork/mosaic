@@ -268,6 +268,16 @@ public final class PaneStore<Route: PaneRoute> {
         updatePane(nil) { tab, _ in tab.focusNeighbor(direction, in: bounds, spacing: PaneMetrics.gutter) }
     }
 
+    /// Gives the focus to the pane after the focused one in the tab, going around at the end.
+    public func focusNextPane() {
+        updatePane(nil) { tab, _ in tab.focusPane(offsetBy: 1) }
+    }
+
+    /// Gives the focus to the pane before the focused one in the tab, going around at the start.
+    public func focusPreviousPane() {
+        updatePane(nil) { tab, _ in tab.focusPane(offsetBy: -1) }
+    }
+
     /// The pane focus would go to from the focused one in a direction, floating panes included.
     func focusNeighborID(_ direction: SplitDirection) -> UUID? {
         guard let tab, let id = tab.focusedPaneID else { return nil }

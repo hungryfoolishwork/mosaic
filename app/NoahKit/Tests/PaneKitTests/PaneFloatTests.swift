@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import PaneKit
@@ -279,6 +280,51 @@ import Testing
         #expect(store.command(.focusRight)?.isEnabled == false)
         store.focusNeighbor(.left)
         #expect(store.focusedPane?.id == b)
+    }
+
+    @Test func focusStepsThroughThePanesAndGoesAround() throws {
+        let store = threePanes()
+        let a = try id("a", in: store), b = try id("b", in: store), c = try id("c", in: store)
+        store.toggleFloating()
+        store.open("d", in: .split(.down), from: c)
+        let d = try id("d", in: store)
+        store.toggleFloating(d)
+
+        // The split's panes come first, then the floating ones in the order they were opened. Coming to the
+        // front, as a floating pane does when it has the focus, doesn't change its place.
+        store.focus(a)
+        var visited: [UUID] = []
+        for _ in 0..<5 {
+            store.focusNextPane()
+            visited.append(try #require(store.focusedPane?.id))
+        }
+        #expect(visited == [b, c, d, a, b])
+        visited = []
+        for _ in 0..<5 {
+            store.focusPreviousPane()
+            visited.append(try #require(store.focusedPane?.id))
+        }
+        #expect(visited == [a, d, c, b, a])
+
+        // A pane that is put away is passed over, and stays put away.
+        store.minimize(c)
+        store.focus(b)
+        store.focusNextPane()
+        #expect(store.focusedPane?.id == d)
+        store.focusNextPane()
+        #expect(store.focusedPane?.id == a)
+        #expect(store.tab?.float(c)?.isMinimized == true)
+
+        // The brackets step through panes, and with Option go through a pane's history.
+        #expect(store.command(.nextPane)?.shortcut == KeyboardShortcut("]", modifiers: .command))
+        #expect(store.command(.previousPane)?.shortcut == KeyboardShortcut("[", modifiers: .command))
+        #expect(store.command(.back)?.shortcut == KeyboardShortcut("[", modifiers: [.command, .option]))
+        #expect(store.command(.forward)?.shortcut == KeyboardShortcut("]", modifiers: [.command, .option]))
+
+        // A pane on its own has nowhere to step to.
+        let alone = PaneStore<String>()
+        alone.open("a")
+        #expect(alone.command(.nextPane)?.isEnabled == false && alone.command(.previousPane)?.isEnabled == false)
     }
 
     // MARK: Saving
