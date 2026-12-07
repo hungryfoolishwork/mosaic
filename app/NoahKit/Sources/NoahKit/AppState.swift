@@ -312,6 +312,7 @@ public final class AppState {
         known[id] = nil
         workspaces[id] = nil
         settled[id] = nil
+        chats = chats.filter { $0.value.workspace != id }
         panes.removeWorkspace(id)
     }
 
@@ -328,6 +329,10 @@ public final class AppState {
         let early = link.early
         link.early = []
         for event in early { handle(event, from: link) }
+        // A conversation may have gone on while this device was away.
+        for chat in chats.values where known[chat.workspace]?.host == link.id {
+            Task { await chat.load() }
+        }
         // Offers what the host has no layout for, and what changed here while it couldn't be reached.
         panesChanged()
         checkWaiters()
@@ -358,6 +363,13 @@ public final class AppState {
             break
         case .devices(let devices):
             pairedDevices = devices
+        case .agents:
+            // The session keeps these itself.
+            break
+        case .message(let workspace, let path, let message):
+            // A workspace is one host's, and only that host speaks for the agents in it.
+            guard known[workspace]?.host == link.id else { break }
+            chats[AgentChat.id(workspace: workspace, path: path)]?.note(message)
         }
         checkWaiters()
     }
@@ -461,6 +473,77 @@ public final class AppState {
                 waiters.append(waiter)
             }
         }
+    }
+
+    // MARK: Agents
+
+    /// The agents a workspace's host lists in it: every folder a session speaks for, or has spoken for.
+    public func agents(in workspace: String) -> [AgentInfo] {
+        link(for: workspace)?.session.agents.filter { $0.workspace == workspace } ?? []
+    }
+
+    /// The conversation with the agent in a folder, which stays the same one for as long as its workspace is
+    /// showing. Nil for a workspace that isn't.
+    public func chat(at path: String, in workspace: String) -> AgentChat? {
+        let id = AgentChat.id(workspace: workspace, path: path)
+        if let chat = chats[id] { return chat }
+        guard let link = link(for: workspace) else { return nil }
+        let chat = AgentChat(workspace: workspace, path: path, session: link.session)
+        chats[id] = chat
+        Task { await chat.load() }
+        return chat
+    }
+
+    /// The folder of the agent to talk to from a route, in the workspace that is showing: the nearest folder
+    /// at or above what the route shows that has an agent, running or not. A folder has one when a session
+    /// has spoken for it, or when it holds an `AGENTS.md` and so could have one.
+    public func agentFolder(for route: Route) -> String? {
+        if case .agent(let folder) = route { return folder }
+        guard let files = workspace, var folder = route.workspacePath else { return nil }
+        if case .file = route { folder = WorkspacePath.parent(of: folder) ?? WorkspacePath.root }
+        let agents = agents(in: files.id)
+        // Sessions run on Macs, so a folder on a phone or a tablet is no agent's whatever it holds.
+        let hostsSessions = Self.isMac || known[files.id]?.host != HostLink.homeID
+        while true {
+            if agents.contains(where: { $0.path == folder }) { return folder }
+            if hostsSessions, files.holdsAgentFile(in: folder) { return folder }
+            guard let parent = WorkspacePath.parent(of: folder) else { return nil }
+            folder = parent
+        }
+    }
+
+    /// What the agent in a folder is called: its folder's name, as a name is written.
+    public func agentName(in folder: String) -> String {
+        let name = folder.isEmpty ? workspace?.name ?? "Agent" : WorkspacePath.name(of: folder)
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    /// Shows the conversation with a folder's agent, floating over the tab's other panes. One that is already
+    /// in the tab is brought forward instead.
+    public func talkToAgent(in folder: String) {
+        let route = Route.agent(folder)
+        if let open = panes.tab?.panes.first(where: { $0.route == route }) {
+            panes.focus(open.id)
+            return
+        }
+        // An empty pane is filled. Anything else keeps what it shows, and the conversation goes over it.
+        guard panes.focusedPane?.isEmpty == false else {
+            panes.open(route)
+            return
+        }
+        panes.open(route, in: .split(.right))
+        // A pane that is alone in its tab can't float, so there the conversation stays as the split.
+        if panes.focusedPane?.route == route {
+            panes.toggleFloating()
+        }
+    }
+
+    private static var isMac: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
     }
 
     // MARK: Layout
@@ -568,6 +651,8 @@ public final class AppState {
     @ObservationIgnored private var known: [String: KnownWorkspace]
     /// Each workspace's arrangement as it was last offered to its host or adopted from it.
     @ObservationIgnored private var settled: [String: Workspace<Route>] = [:]
+    /// The conversations with agents that panes have asked for, by `AgentChat.id`.
+    @ObservationIgnored private var chats: [String: AgentChat] = [:]
     @ObservationIgnored private var waiters: [(condition: @MainActor () -> Bool, continuation: CheckedContinuation<Void, Never>)] = []
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
 }

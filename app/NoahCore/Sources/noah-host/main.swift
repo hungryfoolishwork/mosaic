@@ -36,6 +36,8 @@ do {
             case .changed(_, let folders, let rescan): print("changed: \(rescan ? ["everything"] : folders)")
             case .layout(let workspace, let layout): print("layout: \(workspace.prefix(8)) revision \(layout.revision), \(layout.data.count) bytes")
             case .devices(let devices): print("devices: \(devices.map(\.name))")
+            case .agents(let agents): print("agents: \(agents.map { "\($0.name) \($0.isRunning ? $0.activity ?? "running" : "not running")" })")
+            case .message(_, let path, let message): print("message: [\(path)] \(message.author.rawValue): \(message.text)")
             }
         }
     default:
@@ -61,11 +63,16 @@ func serve() async throws {
 
     let name = Host.current().localizedName ?? "Mac"
     let host = WorkspaceHost(
-        name: name, defaults: UserDefaults(suiteName: NoahPaths.defaultsSuite), layouts: LayoutStore(directory: NoahPaths.layouts)
+        name: name, defaults: UserDefaults(suiteName: NoahPaths.defaultsSuite), layouts: LayoutStore(directory: NoahPaths.layouts),
+        chats: ChatStore(directory: NoahPaths.chats)
     )
     let listener = try await SocketListener(path: socket) { transport in
         // The socket's permissions let in this Mac's user and nobody else, so whoever connects is the owner.
         Task { await HostConnection.serve(transport, host: host, role: .owner) }
+    }
+    // Sessions' helpers come in by a socket of their own: what a peer is, is settled by the door it used.
+    let agents = try await SocketListener(path: NoahPaths.agentSocket) { transport in
+        Task { await AgentConnection.serve(transport, host: host) }
     }
 
     let desk = PairingDesk(defaults: UserDefaults(suiteName: NoahPaths.defaultsSuite))
@@ -78,6 +85,7 @@ func serve() async throws {
     let stop = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
     stop.setEventHandler {
         listener.stop()
+        agents.stop()
         exit(0)
     }
     stop.resume()

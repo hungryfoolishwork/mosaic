@@ -2,7 +2,7 @@ import Foundation
 
 public enum NoahWire {
     /// Goes up whenever a message is added or changed.
-    public static let version = 1
+    public static let version = 2
     /// The largest frame either side accepts.
     public static let maxFrameBytes = 8 << 20
     /// The most of a file one read returns.
@@ -60,12 +60,18 @@ public struct Welcome: Codable, Sendable {
     public var recents: [WorkspaceInfo]
     /// The layout of each open workspace that has one, by workspace ID.
     public var layouts: [String: Layout]
+    /// The agents whose folders are in the open workspaces.
+    public var agents: [AgentInfo]
 
-    public init(hostName: String, workspaces: [WorkspaceInfo], recents: [WorkspaceInfo] = [], layouts: [String: Layout] = [:]) {
+    public init(
+        hostName: String, workspaces: [WorkspaceInfo], recents: [WorkspaceInfo] = [], layouts: [String: Layout] = [:],
+        agents: [AgentInfo] = []
+    ) {
         self.hostName = hostName
         self.workspaces = workspaces
         self.recents = recents
         self.layouts = layouts
+        self.agents = agents
     }
 }
 
@@ -84,6 +90,11 @@ public enum Request: Codable, Sendable {
     case offerPairing
     case devices
     case forget(device: String)
+    /// The conversation with the agent in a folder, oldest first: the last `limit` messages before `before`.
+    case history(workspace: String, path: String, before: String?, limit: Int)
+    case say(workspace: String, path: String, text: String)
+    /// Answers an approval, which is the message with this ID.
+    case decide(workspace: String, path: String, message: String, allow: Bool)
 }
 
 /// Part of a file.
@@ -107,6 +118,8 @@ public enum Response: Codable, Sendable {
     case layout(Layout, accepted: Bool)
     case pairing(PairingOffer)
     case devices([PairedDevice])
+    case messages([ChatMessage])
+    case message(ChatMessage)
     /// The request was carried out, and there is nothing to send back.
     case done
     case failure(HostError)
@@ -124,6 +137,10 @@ public enum HostError: Error, Hashable, Codable, Sendable {
     case tooLarge
     /// The request is one only an owner may make, or one this host can't carry out.
     case notAllowed
+    /// No agent has a conversation in the folder, and no session speaks for it.
+    case noSuchAgent
+    /// The folder's agent has no session to hand the message to.
+    case agentNotRunning
     case unexpected
 }
 
@@ -138,6 +155,10 @@ public enum Event: Codable, Sendable {
     case layout(workspace: String, Layout)
     /// The paired devices, in full, whenever one is added or removed. Only owners are sent this.
     case devices([PairedDevice])
+    /// The agents in the open workspaces, in full, whenever one starts, stops or changes what it is doing.
+    case agents([AgentInfo])
+    /// A message that is new, or one that changed: the same `id` replaces what was there.
+    case message(workspace: String, path: String, ChatMessage)
 }
 
 public enum Frame: Codable, Sendable {

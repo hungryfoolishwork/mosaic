@@ -93,6 +93,17 @@ public final class WorkspaceFiles: Identifiable {
         return nil
     }
 
+    /// Whether a folder holds an `AGENTS.md`, the file that says the folder is an agent's. For a folder on
+    /// another device this goes by what the host last listed, and says no until it has listed the folder.
+    public func holdsAgentFile(in folder: String) -> Bool {
+        if isLocal {
+            return exists(WorkspacePath.join(folder, Self.agentFile))
+        }
+        return entries(in: folder)?.contains { $0.name == Self.agentFile } ?? false
+    }
+
+    static let agentFile = "AGENTS.md"
+
     /// What is directly inside a folder, as the host lists it, or nil when it can't be read.
     public func loadEntries(in path: String) async -> [FileEntry]? {
         try? await listEntries(in: path)

@@ -30,4 +30,14 @@ public enum NoahPaths {
     public static var layouts: URL {
         support.appending(path: "layouts", directoryHint: .isDirectory)
     }
+
+    /// The socket agents' helpers connect to.
+    public static var agentSocket: String {
+        support.appending(path: "agent.sock").path(percentEncoded: false)
+    }
+
+    /// Where the conversations with agents are kept.
+    public static var chats: URL {
+        support.appending(path: "agents", directoryHint: .isDirectory)
+    }
 }

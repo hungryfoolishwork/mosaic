@@ -16,6 +16,8 @@ extension FileEntry {
     @MainActor static var missingFolderIcon: PaneIcon { icon("Folder/Missing") }
     @MainActor static var missingFileIcon: PaneIcon { icon("File/Missing") }
     @MainActor static var workspaceIcon: PaneIcon { icon("Device/Desktop") }
+    /// The icon of a conversation with a folder's agent.
+    @MainActor static var chatIcon: PaneIcon { icon("Feature/Chat") }
     @MainActor static var unreachableWorkspaceIcon: PaneIcon { .symbol("desktopcomputer.trianglebadge.exclamationmark") }
 
     /// - Parameter isProminent: Draws the icon in white, for a dark place such as a pane showing a film.

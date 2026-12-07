@@ -76,6 +76,16 @@ uninstall-host:
 	-launchctl bootout gui/$$(id -u)/$(HOST_LABEL)
 	rm -f $(HOST_PLIST) $(HOME)/.local/bin/noah-host
 
+# The helper that makes a Claude Code session a folder's agent, and the launcher that starts Claude Code with
+# it. Run install-agent whenever install-host is run: the helper and the host are two builds of one protocol.
+.PHONY: install-agent
+
+install-agent:
+	$(HOST_BUILD) --product noah-agent
+	install -d $(HOME)/.local/bin
+	install "$$($(HOST_BUILD) --show-bin-path)/noah-agent" $(HOME)/.local/bin/noah-agent
+	install scripts/noah-claude $(HOME)/.local/bin/noah-claude
+
 # Release builds for App Store Connect. Archive, then upload the archive straight to App Store
 # Connect with the account signed in to Xcode. The build number is APP_VERSION in
 # app/Config/Shared.xcconfig; bump it before archiving a build to upload.

@@ -81,7 +81,7 @@ public struct AppRoot: View {
             PanesCompactView(
                 state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu,
                 workspaceActions: workspaceActions, commands: { commands() + [settingsSection] },
-                paneActions: { state.focusedFile.map(state.fileCommands) ?? [] }, starters: starters,
+                paneActions: paneActions, starters: starters,
                 addWorkspace: { state.isChoosingWorkspace = true }, showSettings: { isShowingSettings = true },
                 describe: describe, content: content
             )
@@ -125,6 +125,11 @@ public struct AppRoot: View {
                 FileView(files: files, path: path, context: context)
                     .id(path)
             }
+        case .agent(let folder):
+            if let files = state.workspace, let chat = state.chat(at: folder, in: files.id) {
+                AgentChatView(chat: chat, name: state.agentName(in: folder), context: context)
+                    .id(folder)
+            }
         }
     }
 
@@ -140,6 +145,19 @@ public struct AppRoot: View {
         switch route {
         case .settings:
             return PaneDescription("Settings", icon: .symbol("gear"), symbol: "gear")
+        case .agent(let folder):
+            let name = state.agentName(in: folder)
+            let icon = FileEntry.chatIcon
+            guard let files = state.workspace, !folder.isEmpty else {
+                return PaneDescription(name, icon: icon)
+            }
+            // The trail is the agent's folder and the folders it is in, as for a file in that folder.
+            let ancestors = (WorkspacePath.ancestors(of: folder) + [folder]).map { ancestor in
+                PaneCrumb(WorkspacePath.name(of: ancestor), icon: FileEntry.folderIcon, route: Route.folder(ancestor)) {
+                    menuItems(beside: ancestor, in: files)
+                }
+            }
+            return PaneDescription(name, icon: icon, ancestors: ancestors)
         case .folder(let path), .file(let path):
             let isFolder = if case .folder = route { true } else { false }
             let name = WorkspacePath.name(of: path)
@@ -212,6 +230,7 @@ public struct AppRoot: View {
                 shortcut: KeyboardShortcut(.upArrow, modifiers: .command), isEnabled: enclosing != nil,
                 action: { if let enclosing { state.panes.open(enclosing) } }
             ))
+            general.append(talkToAgentCommand)
             general.append(closeWorkspaceCommand)
         }
 
@@ -254,6 +273,13 @@ public struct AppRoot: View {
         }]
     }
 
+    /// What the phone lists behind the "•••" of the pane that is showing: what its file can do, and the
+    /// conversation with its folder's agent, when it has one.
+    private func paneActions() -> [PaneCommand] {
+        let talk = talkToAgentCommand
+        return (state.focusedFile.map(state.fileCommands) ?? []) + (talk.isEnabled ? [talk] : [])
+    }
+
     #if os(iOS)
     /// A phone has no menu bar to open the settings from. Its list of workspaces has a button for them, and
     /// its search lists them too.
@@ -282,6 +308,16 @@ public struct AppRoot: View {
         }
     }
 
+    /// Opens the conversation with the agent of the folder the focused pane is in.
+    private var talkToAgentCommand: PaneCommand {
+        let folder = state.panes.focusedPane?.route.flatMap(state.agentFolder)
+        return PaneCommand(
+            id: "agent.talk", title: folder.map { "Talk to \(state.agentName(in: $0))" } ?? "Talk to Agent",
+            icon: FileEntry.chatIcon, keywords: ["agent", "chat", "message", "claude"], isEnabled: folder != nil,
+            action: { if let folder { state.talkToAgent(in: folder) } }
+        )
+    }
+
     private var closeWorkspaceCommand: PaneCommand {
         PaneCommand(id: "workspace.close", title: "Close Workspace", icon: FileEntry.workspaceIcon) {
             Task { await state.closeWorkspace() }
@@ -304,6 +340,8 @@ public struct AppRoot: View {
         switch route {
         case .settings: nil
         case .folder(let path), .file(let path): WorkspacePath.parent(of: path).map { .folder($0) }
+        // The conversation is held in the agent's folder.
+        case .agent(let folder): .folder(folder)
         }
     }
 

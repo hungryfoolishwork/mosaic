@@ -37,4 +37,15 @@ public protocol Session: AnyObject, Observable, Sendable {
     func offerPairing() async throws -> PairingOffer
     func devices() async throws -> [PairedDevice]
     func forget(device: String) async throws
+
+    /// The agents in the host's open workspaces, kept current while attached.
+    var agents: [AgentInfo] { get }
+    /// An agent's conversation, oldest first: the last `limit` messages before the one with the ID `before`,
+    /// or the last of all when that is nil.
+    func history(of path: String, in workspace: String, before: String?, limit: Int) async throws -> [ChatMessage]
+    /// Writes to the agent in a folder. What comes back is the message as the host stored it.
+    @discardableResult
+    func say(_ text: String, to path: String, in workspace: String) async throws -> ChatMessage
+    /// Answers an approval, which is the message with the ID `message`.
+    func decide(_ message: String, allow: Bool, for path: String, in workspace: String) async throws
 }

@@ -14,6 +14,7 @@ public final class HostSession: Session {
     public private(set) var hostName = ""
     public private(set) var workspaces: [WorkspaceInfo] = []
     public private(set) var recents: [WorkspaceInfo] = []
+    public private(set) var agents: [AgentInfo] = []
     public nonisolated let events: AsyncStream<Event>
 
     @ObservationIgnored private let deviceName: String
@@ -51,6 +52,7 @@ public final class HostSession: Session {
             hostName = welcome.hostName
             workspaces = welcome.workspaces
             recents = welcome.recents
+            agents = welcome.agents
             status = .attached
             return welcome
         } catch {
@@ -129,6 +131,26 @@ public final class HostSession: Session {
         _ = try await send(.forget(device: device))
     }
 
+    public func history(
+        of path: String, in workspace: String, before: String? = nil, limit: Int = 50
+    ) async throws -> [ChatMessage] {
+        let request = Request.history(workspace: workspace, path: path, before: before, limit: limit)
+        guard case .messages(let messages) = try await send(request) else { throw HostError.unexpected }
+        return messages
+    }
+
+    @discardableResult
+    public func say(_ text: String, to path: String, in workspace: String) async throws -> ChatMessage {
+        guard case .message(let message) = try await send(.say(workspace: workspace, path: path, text: text)) else {
+            throw HostError.unexpected
+        }
+        return message
+    }
+
+    public func decide(_ message: String, allow: Bool, for path: String, in workspace: String) async throws {
+        _ = try await send(.decide(workspace: workspace, path: path, message: message, allow: allow))
+    }
+
     private func send(_ request: Request) async throws -> Response {
         guard let transport else { throw SessionError.detached }
         nextID += 1
@@ -160,6 +182,7 @@ public final class HostSession: Session {
             case .event(let event):
                 if case .workspaces(let workspaces) = event { self.workspaces = workspaces }
                 if case .recents(let recents) = event { self.recents = recents }
+                if case .agents(let agents) = event { self.agents = agents }
                 eventsContinuation.yield(event)
             case .request:
                 break

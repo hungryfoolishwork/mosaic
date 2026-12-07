@@ -35,7 +35,7 @@ public enum HostConnection {
                             guard case .request(let id, let body) = try? Frame(data) else { continue }
                             // Each request gets its own task, so a slow read doesn't hold up a listing.
                             requests.addTask {
-                                let response = await answer(body, host: host, role: role, client: client)
+                                let response = await answer(body, host: host, role: role, client: client, device: hello.deviceName)
                                 guard let data = try? Frame.response(id: id, body: response).encoded() else { return }
                                 try? await transport.send(data)
                             }
@@ -52,7 +52,10 @@ public enum HostConnection {
         }
     }
 
-    private static func answer(_ request: Request, host: WorkspaceHost, role: Role, client: UUID) async -> Response {
+    /// - Parameter device: The client's name for itself, which an agent is told when the client writes to it.
+    private static func answer(
+        _ request: Request, host: WorkspaceHost, role: Role, client: UUID, device: String
+    ) async -> Response {
         do {
             switch request {
             case .hello:
@@ -82,6 +85,13 @@ public enum HostConnection {
             case .forget(let device):
                 guard role == .owner else { return .failure(.notAllowed) }
                 await host.forget(device: device)
+                return .done
+            case .history(let workspace, let path, let before, let limit):
+                return .messages(try await host.history(of: path, in: workspace, before: before, limit: limit))
+            case .say(let workspace, let path, let text):
+                return .message(try await host.say(text, from: device, to: path, in: workspace))
+            case .decide(let workspace, let path, let message, let allow):
+                try await host.decide(message, allow: allow, for: path, in: workspace)
                 return .done
             }
         } catch let error as HostError {

@@ -5,12 +5,15 @@ public enum Route: Identifiable, Hashable, Codable, Sendable {
     case settings
     case folder(String)
     case file(String)
+    /// The conversation with the agent whose folder is at a path.
+    case agent(String)
 
     public var path: String {
         switch self {
         case .settings: "settings"
         case .folder(let path): "folder/\(path)"
         case .file(let path): "file/\(path)"
+        case .agent(let folder): "agent/\(folder)"
         }
     }
 
@@ -19,7 +22,8 @@ public enum Route: Identifiable, Hashable, Codable, Sendable {
     /// The workspace path of the folder or file the route shows, or nil for a route that shows neither.
     public var workspacePath: String? {
         switch self {
-        case .settings: nil
+        // A conversation isn't the folder it is held in.
+        case .settings, .agent: nil
         case .folder(let path), .file(let path): path
         }
     }

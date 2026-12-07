@@ -49,6 +49,8 @@ extension WorkspaceHost {
         Self.save(open: folders, recent: recent, to: defaults)
         publish { .workspaces(visible(folders, to: $0)) }
         publish { .recents(visible(recent, to: $0)) }
+        // Which agents there are to see depends on which folders are open.
+        publishAgents()
     }
 
     // MARK: Opening and closing

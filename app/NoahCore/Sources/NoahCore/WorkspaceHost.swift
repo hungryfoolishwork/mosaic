@@ -47,14 +47,23 @@ public actor WorkspaceHost {
     /// to the actor in the order they saw it.
     let changes: AsyncStream<Change>.Continuation
     var sharing: (any Sharing)?
+    /// What the host keeps for each agent, by its folder as `ChatStore.key` spells it.
+    var seats: [String: AgentSeat] = [:]
+    let chats: ChatStore?
 
     /// - Parameters:
     ///   - defaults: Where the open and recent folders are kept between launches. Nil keeps nothing.
     ///   - layouts: Where layouts are kept between launches. Nil keeps them in memory.
-    public init(name: String, defaults: UserDefaults? = nil, layouts store: LayoutStore? = nil) {
+    ///   - chats: Where conversations with agents are kept. Nil keeps them in memory.
+    public init(name: String, defaults: UserDefaults? = nil, layouts store: LayoutStore? = nil, chats: ChatStore? = nil) {
         self.name = name
         self.defaults = defaults
         self.layoutStore = store
+        self.chats = chats
+        // An agent that has a conversation is listed whether or not a session is running.
+        for folder in chats?.folders() ?? [] {
+            seats[folder] = AgentSeat()
+        }
         let (changed, changes) = AsyncStream<Change>.makeStream()
         self.changes = changes
         (folders, recent) = Self.restoredFolders(from: defaults, reportingTo: changes)
@@ -84,7 +93,8 @@ public actor WorkspaceHost {
         }
         subscribers[id] = Subscriber(role: role, continuation: continuation)
         let welcome = Welcome(
-            hostName: name, workspaces: visible(folders, to: role), recents: visible(recent, to: role), layouts: layouts
+            hostName: name, workspaces: visible(folders, to: role), recents: visible(recent, to: role), layouts: layouts,
+            agents: agents()
         )
         return (id, welcome, events)
     }

@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "NoahProtocol", targets: ["NoahProtocol"]),
         .library(name: "NoahIroh", targets: ["NoahIroh"]),
         .executable(name: "noah-host", targets: ["noah-host"]),
+        .executable(name: "noah-agent", targets: ["noah-agent"]),
     ],
     dependencies: [
         .package(url: "https://github.com/n0-computer/iroh-ffi", from: "1.2.0"),
@@ -47,9 +48,34 @@ let package = Package(
                 "NoahProtocol",
             ]
         ),
+        // What makes a Claude Code session a folder's agent: a channel the session loads, which talks to the host.
+        .target(
+            name: "NoahAgent",
+            dependencies: [
+                "NoahCore",
+                "NoahProtocol",
+            ]
+        ),
+        // The helper Claude Code runs. The apps link none of it.
+        .executableTarget(
+            name: "noah-agent",
+            dependencies: [
+                "NoahAgent",
+                "NoahCore",
+            ]
+        ),
+        // A throwaway chat client in the terminal, for trying a session before the app can show one.
+        .executableTarget(
+            name: "agent-console",
+            dependencies: [
+                "NoahCore",
+                "NoahProtocol",
+            ]
+        ),
         .testTarget(
             name: "NoahCoreTests",
             dependencies: [
+                "NoahAgent",
                 "NoahCore",
                 "NoahIroh",
                 "NoahProtocol",
