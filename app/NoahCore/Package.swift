@@ -64,14 +64,6 @@ let package = Package(
                 "NoahCore",
             ]
         ),
-        // A throwaway chat client in the terminal, for trying a session before the app can show one.
-        .executableTarget(
-            name: "agent-console",
-            dependencies: [
-                "NoahCore",
-                "NoahProtocol",
-            ]
-        ),
         .testTarget(
             name: "NoahCoreTests",
             dependencies: [

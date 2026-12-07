@@ -27,7 +27,7 @@ Steps 1 to 7 were implemented in the repo on 2026-12-06. The code follows the gu
 
 What was run: the package's 23 tests, eight times in a row; the app's tests, with four new ones for the conversation; and step 6's table against a real session (Claude Code 2.1.337, Haiku 5.5) on 2026-12-06, every row of it, with the nudge. A trial `noah-host` printed the three lines step 7 expects.
 
-What wasn't: the pane against a real session. That needs `make install-host`, which replaces the host that is running, and `make install-agent`. Nothing was tried from a phone. Step 8 is yours. The `agent-console` target is still in the package until you have seen the pane work.
+What wasn't: the pane against a real session. That needs `make install-host`, which replaces the host that is running, and `make install-agent`. Nothing was tried from a phone. Step 8 is yours. Since then the pane has been used with a real session through the installed host, and the `agent-console` target and its folder are deleted, as step 7 says.
 
 ## Scope
 
