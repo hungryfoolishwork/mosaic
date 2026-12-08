@@ -199,7 +199,7 @@ struct PaneCommandPalette: View {
             run(command)
         } label: {
             HStack(spacing: 8) {
-                if let icon = command.icon {
+                if let icon = command.listIcon {
                     PaneIconView(icon)
                 }
                 Text(command.title)

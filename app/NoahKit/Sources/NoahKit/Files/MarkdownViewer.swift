@@ -17,7 +17,8 @@ struct MarkdownViewer: FileViewer {
         MarkdownFileView(file: file)
     }
 
-    /// Choosing "Reading Theme" lists the themes, with a tick beside the one in use.
+    /// Choosing "Reading Theme" lists the themes, with a tick beside the one in use. A menu lists them in a
+    /// submenu.
     func commands(in state: AppState) -> [PaneCommand] {
         [PaneCommand(
             id: "markdown.theme", title: "Reading Theme", icon: .symbol("textformat"),
@@ -25,12 +26,11 @@ struct MarkdownViewer: FileViewer {
         ) {
             PaneCommandPrompt(placeholder: "Reading theme", sections: [
                 PaneCommandSection(commands: MarkdownTheme.all.map { theme in
-                    PaneCommand(
-                        id: "markdown.theme.\(theme.id)", title: theme.name,
-                        icon: .symbol(theme == state.markdownTheme ? "checkmark" : "textformat")
-                    ) {
+                    var command = PaneCommand(id: "markdown.theme.\(theme.id)", title: theme.name) {
                         state.markdownTheme = theme
                     }
+                    command.isChosen = theme == state.markdownTheme
+                    return command
                 }),
             ])
         }]

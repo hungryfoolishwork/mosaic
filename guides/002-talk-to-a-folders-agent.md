@@ -24,6 +24,8 @@ Steps 1 to 7 were implemented in the repo on 2026-12-06. The code follows the gu
 | A message that can't be sent is dropped | It stays in the field, with a line under the conversation saying why | You wrote it. |
 | The field is disabled when the agent isn't running | When the agent's Mac can't be reached, a line says so in place of the field | A paired Mac that is asleep is a different thing from a session that has ended. |
 | An agent's bubble is black at 3 percent | It is the label color at 3 percent, and at 10 percent in a dark window | Black on a dark pane doesn't show. |
+| The pane takes its values from the `macOS/Message` component on every device | On a phone or a tablet it follows "Pane · Agent" and "Pane · Agent Keyboard" on the mocks' Mobile page: bubbles the size of the system's, the day in bold before the time, and a glass field the conversation scrolls under, with a button to send beside it while it is being written in | The mocks have a phone's pane now. The Mac's is as it was. |
+| The phone's bar of back, dots and commands is always at the bottom of a tab | It goes while the keyboard is up (`PaneCompactTab`), for every kind of pane | The mock has the keyboard where the bar was, and a bar above the keys takes room from what is being written. |
 
 What was run: the package's 23 tests, eight times in a row; the app's tests, with four new ones for the conversation; and step 6's table against a real session (Claude Code 2.1.337, Haiku 5.5) on 2026-12-06, every row of it, with the nudge. A trial `noah-host` printed the three lines step 7 expects.
 

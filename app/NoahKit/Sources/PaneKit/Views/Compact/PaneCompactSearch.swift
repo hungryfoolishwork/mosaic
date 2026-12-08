@@ -188,7 +188,7 @@ struct PaneCompactCommandList: View {
             run(command)
         } label: {
             HStack(spacing: 10) {
-                if let icon = command.icon {
+                if let icon = command.listIcon {
                     PaneIconView(icon, size: PaneCompactMetrics.rowIconSize)
                 }
                 Text(command.title)

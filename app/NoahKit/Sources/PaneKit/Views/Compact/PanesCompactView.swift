@@ -280,7 +280,8 @@ enum PaneCompactMetrics {
 
 // MARK: Shared pieces
 
-/// A command as a menu item. A command's icon shows when it is a symbol, which is what a menu can draw.
+/// A command as a menu item. A command's icon shows when it is a symbol, which is what a menu can draw. One
+/// that only asks for a choice is a submenu of the choices, with a tick beside the one in use.
 struct PaneCompactMenuButton: View {
     let command: PaneCommand
     var title: String?
@@ -289,16 +290,47 @@ struct PaneCompactMenuButton: View {
     let run: (PaneCommand) -> Void
 
     var body: some View {
-        Button(role: role) {
-            run(command)
-        } label: {
-            if let symbol = symbol ?? command.icon?.symbolName {
-                Label(title ?? command.title, systemImage: symbol)
+        if let sections = command.submenu {
+            Menu {
+                ForEach(sections) { section in
+                    // A section with no title is set apart by a line alone.
+                    if section.title.isEmpty {
+                        Section { choices(in: section) }
+                    } else {
+                        Section(section.title) { choices(in: section) }
+                    }
+                }
+            } label: {
+                label
+            }
+            .disabled(!command.isEnabled)
+        } else {
+            Button(role: role) {
+                run(command)
+            } label: {
+                label
+            }
+            .disabled(!command.isEnabled)
+        }
+    }
+
+    private func choices(in section: PaneCommandSection) -> some View {
+        ForEach(section.commands) { choice in
+            if choice.isChosen {
+                Toggle(choice.title, isOn: Binding { true } set: { _ in run(choice) })
             } else {
-                Text(title ?? command.title)
+                PaneCompactMenuButton(command: choice, run: run)
             }
         }
-        .disabled(!command.isEnabled)
+    }
+
+    @ViewBuilder
+    private var label: some View {
+        if let symbol = symbol ?? command.icon?.symbolName {
+            Label(title ?? command.title, systemImage: symbol)
+        } else {
+            Text(title ?? command.title)
+        }
     }
 }
 

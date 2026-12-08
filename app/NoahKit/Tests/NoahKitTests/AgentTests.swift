@@ -238,4 +238,25 @@ private final class Helper: Sendable {
         phone.forget(try #require(phone.hosts.first))
         #expect(phone.chat(at: "researcher", in: workspace) == nil)
     }
+
+    @Test func aStretchOfMessagesIsDatedTheWayTheDayIsSaid() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        calendar.locale = Locale(identifier: "en_US")
+        func date(_ year: Int, _ month: Int, _ day: Int, _ hour: Int) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour)))
+        }
+        // A Wednesday evening.
+        let now = try date(2026, 12, 2, 20)
+        func day(_ date: Date) -> String { AgentChatView.day(of: date, now: now, calendar: calendar) }
+
+        #expect(day(try date(2026, 12, 2, 0)) == "Today")
+        // The day is the calendar's, not the last twenty-four hours.
+        #expect(day(try date(2026, 12, 1, 23)) == "Yesterday")
+        #expect(day(try date(2026, 11, 30, 9)) == "Monday")
+        #expect(day(try date(2026, 11, 26, 9)) == "Thursday")
+        // A week back is the same weekday as today, so it takes the date.
+        #expect(day(try date(2026, 11, 25, 9)) == "Wed, Nov 25")
+        #expect(day(try date(2025, 12, 31, 9)) == "Wed, Dec 31, 2025")
+    }
 }

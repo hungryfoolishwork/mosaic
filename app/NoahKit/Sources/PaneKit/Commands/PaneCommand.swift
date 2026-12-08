@@ -18,6 +18,9 @@ public struct PaneCommand: Identifiable {
     /// Whether the palette in an empty tab lists the command before anything is typed. That palette is the
     /// starting point for a tab, so suggest what creates or opens something.
     public var isSuggested: Bool
+    /// Whether the command is the one in use among the choices it is listed with, such as the theme a file is
+    /// read in. A list draws a tick for its icon, and a menu ticks it.
+    public var isChosen = false
     public var action: @MainActor () -> Void
     /// The further input the command needs. Read when the command is chosen. Run a command with
     /// `PaneStore.run` so its prompt is shown; `action` is not called for a command that has one.
@@ -62,6 +65,19 @@ public struct PaneCommand: Identifiable {
             keywords: keywords, isEnabled: isEnabled, isSuggested: isSuggested, action: {}
         )
         self.prompt = prompt
+    }
+
+    /// The icon a list draws beside the command: a tick for the choice in use.
+    var listIcon: PaneIcon? {
+        isChosen ? .symbol("checkmark") : icon
+    }
+
+    /// What a menu lists under the command in place of showing its prompt, for a prompt that only offers
+    /// choices. Nil for a command with no prompt, or one whose prompt takes text.
+    @MainActor var submenu: [PaneCommandSection]? {
+        guard let prompt = prompt?(), prompt.submit == nil else { return nil }
+        let sections = prompt.sections.filter { !$0.commands.isEmpty }
+        return sections.isEmpty ? nil : sections
     }
 }
 

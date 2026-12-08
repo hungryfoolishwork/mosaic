@@ -601,6 +601,30 @@ import Testing
         #expect(!store.isPalettePresented)
     }
 
+    @Test func aCommandThatOnlyOffersChoicesIsASubmenuInAMenu() throws {
+        var serif = PaneCommand(id: "serif", title: "Serif") {}
+        serif.isChosen = true
+        let sans = PaneCommand(id: "sans", title: "Sans", icon: .symbol("textformat")) {}
+        let theme = PaneCommand(id: "theme", title: "Theme") {
+            PaneCommandPrompt(sections: [
+                PaneCommandSection(commands: [serif, sans]), PaneCommandSection("Empty", commands: []),
+            ])
+        }
+
+        // The choices are listed, without the sections that have none, and the one in use is ticked.
+        let submenu = try #require(theme.submenu)
+        #expect(submenu.map { $0.commands.map(\.id) } == [["serif", "sans"]])
+        let symbol = { (command: PaneCommand) -> String? in
+            if case .symbol(let name, _) = command.listIcon?.source { name } else { nil }
+        }
+        #expect(symbol(serif) == "checkmark" && symbol(sans) == "textformat")
+
+        // A command that acts at once, one that takes text, and one with nothing to choose are items.
+        let rename = PaneCommand(id: "rename", title: "Rename") { PaneCommandPrompt(submit: { _ in }) }
+        let empty = PaneCommand(id: "empty", title: "Empty") { PaneCommandPrompt() }
+        #expect(serif.submenu == nil && rename.submenu == nil && empty.submenu == nil)
+    }
+
     @Test func withoutThePaletteRenamingHappensInTheTabBar() throws {
         var configuration = PaneConfiguration()
         configuration.showsCommandPalette = false

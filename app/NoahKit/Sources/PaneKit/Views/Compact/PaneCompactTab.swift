@@ -9,7 +9,8 @@ import SwiftUI
 ///
 /// A swipe to either side moves between the tab's panes. The bar at the bottom goes back and forward through
 /// where the pane has been, has a dot for each pane, and has the button that searches the commands. A new
-/// pane is made from there, or from the menu.
+/// pane is made from there, or from the menu. The bar goes while the keyboard is up, which leaves what is
+/// being written in the room above the keys.
 struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
     let chrome: PaneCompactChrome<Route, Content>
     /// The commands, of which an empty tab or pane lists the suggested ones.
@@ -27,6 +28,8 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
     @State private var isShowingMap = false
     /// Counts the times the map was asked for, so each one restarts the wait before it goes.
     @State private var mapRequest = 0
+    /// Whether the keyboard is on the screen, where the bar at the bottom would be.
+    @State private var isKeyboardUp = false
 
     private var store: PaneStore<Route> { chrome.store }
 
@@ -72,9 +75,15 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
         .safeAreaBar(edge: .bottom, spacing: 0) {
             if isShowingOverview {
                 PaneCompactWorkspacePicker(chrome: chrome, run: run)
-            } else {
+            } else if !isKeyboardUp {
                 paneBar(for: tab)
+                    .transition(.opacity)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            let isUp = Self.keyboardIsUp(after: note)
+            guard isUp != isKeyboardUp else { return }
+            withAnimation(.easeOut(duration: 0.2)) { isKeyboardUp = isUp }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -102,6 +111,14 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
             guard !Task.isCancelled else { return }
             isShowingMap = false
         }
+    }
+
+    /// Whether the keyboard will be on the screen once it has finished moving. A keyboard that is attached
+    /// shows a short strip of buttons at most, which the bar has room to sit above.
+    private static func keyboardIsUp(after note: Notification) -> Bool {
+        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+              let screen = note.object as? UIScreen else { return false }
+        return screen.bounds.maxY - frame.minY > 120
     }
 
     // MARK: Panes
@@ -217,9 +234,6 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
         Section {
             ForEach(chrome.paneActions()) { command in
                 PaneCompactMenuButton(command: command, run: run)
-            }
-            if store.configuration.showsCommandPalette {
-                Button("Commands", systemImage: "command", action: showPalette)
             }
         }
         Section {
