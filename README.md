@@ -1,1 +1,141 @@
 # Noah
+
+Noah is a Mac and iPhone app for working in folders. A folder you open is a workspace, and a workspace is a window of tabs and panes that show its folders and files. A small program on the Mac, the host, has the open workspaces and how they are arranged, so the Mac app and a paired phone show the same arrangement. A Claude Code session started in a folder becomes that folder's agent, and a pane lets you talk to it from either device.
+
+## What it does
+
+- **Workspaces, tabs and panes.** Panes split in four directions, move, expand to fill the tab, and float over the others. Each pane has its own back and forward history. On a phone each pane is a page you swipe between.
+- **A command palette** (⇧⌘P) for every command, the files in the folder you are in, and recent workspaces.
+- **File viewers.** Markdown as a reading view or as source, text and code in an editor with syntax colors, images, and Quick Look for the rest. "Show As" changes the viewer for a file.
+- **Stream packages.** A folder named `something.stream` with a `config.json` plays a live feed from YouTube, Rumble or Kick:
+
+  ```json
+  { "kind": "youtube", "id": "NASA", "name": "NASA" }
+  ```
+
+- **One arrangement on every device.** The host keeps each workspace's tabs, panes and splits. What you select and focus stays on the device you are using.
+- **Pairing.** A phone pairs with a Mac by scanning a code, and connects to it over [Iroh](https://www.iroh.computer) from anywhere.
+- **Folder agents.** Messages both ways, questions with buttons to answer them, and tool approvals, kept by the host for each folder across sessions.
+
+## Requirements
+
+- macOS 26 and iOS 26
+- Xcode with Swift 6.4
+- `jq`, for `make run-ios`
+- [Claude Code](https://claude.com/claude-code), for folder agents
+
+## Getting started
+
+The Mac app is a client of the host, so install the host first. It is built for release, installed in `~/.local/bin`, and kept running by launchd from login on.
+
+```sh
+make install-host
+make run
+```
+
+Open a folder with ⌘O.
+
+`noah-host status` lists the open workspaces, and `noah-host watch` prints what the host tells its clients as it happens. Both need `~/.local/bin` on your `PATH`.
+
+Run `make install-host` again after a change to NoahCore. The app and the host are two builds of one protocol.
+
+### The phone
+
+```sh
+make run-ios
+```
+
+This builds for the first paired iPhone and installs it there. Pass `DEVICE=<udid>` to choose another.
+
+To pair, open Settings on the Mac, choose Pair a Device, and scan the code with the phone's Camera. The phone then lists the Mac's workspaces beside its own.
+
+The phone works only while it can reach the host, so the Mac has to be awake. A file from another device opens read-only.
+
+### Folder agents
+
+```sh
+make install-agent
+cd ~/some/folder
+noah-claude
+```
+
+`noah-claude` starts Claude Code in the folder it is run from, as that folder's agent. Its arguments go on to `claude`, so `noah-claude --continue` picks the folder's last conversation back up.
+
+In Noah, open the folder or one above it as a workspace and run Talk to Agent from the palette. The command finds the nearest folder at or above what the pane shows that has an agent. A folder has one when a session has spoken for it, or when it holds an `AGENTS.md`.
+
+Two things to know:
+
+- The agent is a Claude Code channel, which is a research preview. Claude Code asks you to confirm the development channel each time a session starts, and channels need a claude.ai or Console login.
+- The pane shows what the agent chose to send with its `reply` and `ask` tools. What you type in the terminal, and what it prints there, stay there.
+
+Run `make install-agent` whenever you run `make install-host`.
+
+## Layout
+
+```
+app/
+├── Noah/                 the Mac app
+├── Noah-iOS/             the iPhone app
+├── Config/               Shared.xcconfig: bundle ID, version, deployment targets
+├── NoahCore/             the host and the protocol, a Swift package
+│   └── Sources/
+│       ├── NoahProtocol/   what a host and its clients say to each other
+│       ├── NoahCore/       the host, and a client's session with one
+│       ├── NoahIroh/       connections between devices
+│       ├── NoahAgent/      the channel that makes a session a folder's agent
+│       ├── noah-host/      the host as a program
+│       └── noah-agent/     the helper Claude Code runs
+└── NoahKit/              the apps' UI, a Swift package
+    └── Sources/
+        ├── NoahKit/        workspaces, file viewers, agent chat, pairing, settings
+        ├── PaneKit/        the window of workspaces, tabs and panes
+        └── NoahEditor/     the text editor
+guides/                   how the host and the agents were built, step by step
+scripts/                  noah-claude and the host's launchd job
+```
+
+Three of the modules are kept apart on purpose. NoahProtocol depends on nothing. PaneKit knows nothing of Noah. NoahEditor takes a string and gives one back, and knows nothing of files. It has [a README of its own](app/NoahKit/Sources/NoahEditor/README.md).
+
+## Make targets
+
+| Target | What it does |
+|---|---|
+| `make build` | Builds the Mac app |
+| `make build-ios` | Builds the iPhone app for the simulator |
+| `make test` | Runs every test target through Xcode |
+| `make run` | Builds and opens the Mac app. `make run-release` for a release build. |
+| `make run-ios` | Builds, installs and launches on a connected iPhone. `make run-ios-release` for a release build. |
+| `make build-host` | Builds `noah-host` |
+| `make test-host` | Runs NoahCore's tests with `swift test` |
+| `make install-host` | Installs `noah-host` and its launchd job, and restarts it |
+| `make uninstall-host` | Stops the host and removes both |
+| `make install-agent` | Installs `noah-agent` and `noah-claude` |
+| `make archive`, `make archive-ios` | Archives a release build |
+
+Launch the Mac app with `-preview` to start from a sample layout instead of the saved one. The simulator always does.
+
+## Where things are kept
+
+```
+~/.local/bin/
+├── noah-host
+├── noah-agent
+└── noah-claude
+~/Library/LaunchAgents/work.hungryfoolish.Noah.host.plist
+~/Library/Logs/noah-host.log
+~/Library/Application Support/Noah/
+├── host.sock                     where clients on this Mac attach
+├── agent.sock                    where agents' helpers attach
+├── host.key                      the host's identity on the network
+├── layouts/<workspace ID>.json   one workspace's layout
+└── agents/<hash>/chat.jsonl      one agent's conversation
+```
+
+Set `NOAH_SUPPORT` to another folder to try a host without touching the real one's files.
+
+## Guides
+
+The two guides in `guides/` are the long form of how the host and the agents work, and why. Each starts with a table of where the code now differs from it.
+
+- [001 — Attach the phone to a host](guides/001-attach-the-phone-to-a-host.md)
+- [002 — Talk to a folder's agent](guides/002-talk-to-a-folders-agent.md)
