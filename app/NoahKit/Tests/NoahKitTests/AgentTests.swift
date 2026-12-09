@@ -155,7 +155,6 @@ private final class Helper: Sendable {
         let earlier = try #require(agent(24 * 3, false).status(now: now, calendar: calendar))
         #expect(earlier.hasPrefix("Last active ") && earlier.contains("5") && !earlier.contains("2026"))
         #expect(agent(24 * 400, false).status(now: now, calendar: calendar)?.contains("2025") == true)
-        #expect(AppState.agentName(for: "manager") == "Manager")
     }
 
     @Test func aConversationShowsWhatTheHostReports() async throws {

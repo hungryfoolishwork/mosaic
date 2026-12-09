@@ -5,11 +5,11 @@ import Testing
 @testable import NoahKit
 
 /// The text of a block of running text, without its styling.
-private func plain(_ text: AttributedString) -> String {
+func plain(_ text: AttributedString) -> String {
     String(text.characters)
 }
 
-private extension MarkdownBlock {
+extension MarkdownBlock {
     var paragraph: String? {
         if case .paragraph(let text) = content { plain(text) } else { nil }
     }
@@ -30,11 +30,10 @@ private extension MarkdownBlock {
         Second paragraph.
         """)
         #expect(document.blocks.count == 4)
-        guard case .heading(let level, let title) = document.blocks[0].content else {
+        guard case .heading(1, let title) = document.blocks[0].content else {
             Issue.record("Expected a heading first")
             return
         }
-        #expect(level == 1)
         #expect(plain(title) == "Title")
         #expect(document.blocks[1].paragraph == "First paragraph.")
         guard case .heading(2, let second) = document.blocks[2].content else {

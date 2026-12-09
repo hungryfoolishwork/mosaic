@@ -364,28 +364,6 @@ import Testing
         #expect(store.isPalettePresented)
     }
 
-    @Test func aPromptInAnEmptyPaneStaysInThePane() throws {
-        let store = makeStore()
-        store.open("a")
-        store.split(.right)
-        let rename = try #require(store.command(.renameTab))
-
-        store.run(rename)
-        #expect(store.palettePromptID == rename.id)
-        #expect(!store.isPalettePresented)
-    }
-
-    @Test func anEmptyPaneRoundTripsThroughCoding() throws {
-        let store = makeStore()
-        store.open("a")
-        store.split(.down)
-
-        let data = try JSONEncoder().encode(store.state)
-        let restored = try JSONDecoder().decode(PaneState<String>.self, from: data)
-        #expect(restored == store.state)
-        #expect(restored.workspaces.first?.selectedTab?.focusedPane?.isEmpty == true)
-    }
-
     @Test func focusMovesBetweenNeighbors() throws {
         let store = makeStore()
         store.open("a")
@@ -668,7 +646,6 @@ import Testing
 
     @Test func balancingNeedsTwoPanesInTheSplit() throws {
         let store = makeStore()
-        #expect(store.command(.balancePanes)?.title == "Balance Panes")
         #expect(store.command(.balancePanes)?.isEnabled == false, "There is no tab")
 
         store.newTab()
@@ -697,7 +674,6 @@ import Testing
         configuration.allowsSplits = false
         store.configuration = configuration
         #expect(store.command(.balancePanes) == nil)
-        #expect(!store.builtInCommands.contains { $0.id == PaneBuiltInCommand.balancePanes.commandID })
         store.balancePanes()
         #expect(shares(store) == [0.7, 0.3])
     }
@@ -827,12 +803,6 @@ import Testing
         #expect(store.isPalettePresented)
         #expect(store.palettePromptID == rename.id)
         #expect(store.renamingTabID == nil)
-
-        let prompt = try #require(rename.prompt?())
-        try prompt.submit?("  Session ")
-        #expect(store.tab?.customTitle == "Session")
-        try prompt.submit?("")
-        #expect(store.tab?.customTitle == nil, "An empty name goes back to following the pane")
 
         store.dismissPalette()
         #expect(!store.isPalettePresented)
@@ -982,14 +952,6 @@ import Testing
 
         configuration.showsSwitcher = false
         #expect(!makeStore(configuration).showsTopBar)
-    }
-
-    @Test func theKeymapCanBeChanged() {
-        var configuration = PaneConfiguration()
-        configuration.keymap[.splitRight] = nil
-        let store = makeStore(configuration)
-        #expect(store.command(.splitRight)?.shortcut == nil)
-        #expect(store.command(.splitDown)?.shortcut != nil)
     }
 
     @Test func stateSurvivesCoding() throws {

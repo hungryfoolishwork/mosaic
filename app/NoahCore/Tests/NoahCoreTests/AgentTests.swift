@@ -8,12 +8,10 @@ import NoahProtocol
 /// What a fake helper was sent, in order.
 private final class Inbox: Sendable {
     let received: AsyncStream<AgentDown>
-    private let continuation: AsyncStream<AgentDown>.Continuation
 
     init() {
         let (received, continuation) = AsyncStream<AgentDown>.makeStream()
         self.received = received
-        self.continuation = continuation
         link = AgentLink { continuation.yield($0) }
     }
 

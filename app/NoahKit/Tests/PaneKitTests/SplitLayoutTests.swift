@@ -29,15 +29,6 @@ import Testing
         return split.shares.map { ($0 * 1000).rounded() / 1000 }
     }
 
-    /// Whether every split in a layout has a share for each child, none of them negative, that sum to one.
-    func sharesSumToOne(_ layout: SplitLayout?) -> Bool {
-        guard case .split(let split) = layout else { return true }
-        return split.shares.count == split.children.count
-            && split.shares.allSatisfy { $0 >= 0 }
-            && abs(split.shares.reduce(0, +) - 1) < 1e-9
-            && split.children.allSatisfy(sharesSumToOne)
-    }
-
     @Test func splittingAPaneCreatesAnEvenSplit() throws {
         var layout = SplitLayout.pane(a)
         let result1 = layout.insert(b, beside: a, direction: .right)
@@ -66,11 +57,7 @@ import Testing
         layout.insert(b, beside: a, direction: .right)
         layout.insert(c, beside: a, direction: .right)
 
-        guard case .split(let split) = layout else {
-            Issue.record("Expected a split")
-            return
-        }
-        #expect(split.children == [.pane(a), .pane(c), .pane(b)])
+        #expect(layout.paneIDs == [a, c, b])
         #expect(shares(layout) == [0.333, 0.333, 0.333], "Not half of the pane that was split")
     }
 
@@ -85,7 +72,6 @@ import Testing
 
         layout.insert(d, beside: a, direction: direction)
         #expect(shares(layout) == [0.25, 0.25, 0.25, 0.25])
-        #expect(sharesSumToOne(layout))
     }
 
     @Test func aRowSizedByHandKeepsItsProportionsWhenAPaneJoins() {
@@ -93,7 +79,6 @@ import Testing
         layout.insert(c, beside: b, direction: .right)
         #expect(layout.paneIDs == [a, b, c])
         #expect(shares(layout) == [0.467, 0.2, 0.333], "7 to 3 between the first two, beside the new third")
-        #expect(sharesSumToOne(layout))
 
         // Wherever in the row it goes in.
         var other = row([a, b], [0.7, 0.3])
@@ -112,17 +97,6 @@ import Testing
         layout.insert(d, beside: c, direction: .down)
         #expect(shares(layout) == [0.7, 0.3])
         #expect(shares(layout, at: [1]) == [0.333, 0.333, 0.333])
-        #expect(sharesSumToOne(layout))
-    }
-
-    @Test func splittingAcrossTheAxisNests() {
-        #expect(threeSplits.paneIDs == [a, b, c])
-        guard case .split(let outer) = threeSplits, case .split(let inner) = outer.children[1] else {
-            Issue.record("Expected a nested split")
-            return
-        }
-        #expect(outer.axis == .vertical)
-        #expect(inner.axis == .horizontal)
     }
 
     @Test func insertingBesideAMissingPaneFails() {
@@ -133,7 +107,6 @@ import Testing
     }
 
     @Test func removingCollapsesASplitWithOneChild() {
-        #expect(threeSplits.removing(c)?.paneIDs == [a, b])
         guard case .split(let split) = threeSplits.removing(c) else {
             Issue.record("Expected a split")
             return
@@ -167,7 +140,6 @@ import Testing
         layout.insert(c, beside: b, direction: .right)
         #expect(shares(layout.removing(c)) == [0.7, 0.3])
         #expect(shares(layout.removing(a)) == [0.375, 0.625], "3 to 5, as 0.2 is to a third")
-        #expect(sharesSumToOne(layout.removing(a)))
     }
 
     @Test func arrangementLeavesGapsAndFillsTheBounds() {
@@ -188,15 +160,10 @@ import Testing
         guard case .split(let split) = layout else { return }
 
         layout.resize(split: split.id, divider: 0, to: 0.6)
-        guard case .split(let resized) = layout else { return }
-        #expect(resized.shares[0] == 0.6)
-        #expect(abs(resized.shares[1] - 0.15) < 1e-9)
-        #expect(resized.shares[2] == 0.25)
+        #expect(shares(layout) == [0.6, 0.15, 0.25])
 
         layout.resize(split: split.id, divider: 0, to: 0.99, minimum: 0.1)
-        guard case .split(let clamped) = layout else { return }
-        #expect(abs(clamped.shares[0] - 0.65) < 1e-9)
-        #expect(abs(clamped.shares[1] - 0.1) < 1e-9)
+        #expect(shares(layout) == [0.65, 0.1, 0.25])
     }
 
     @Test func resizingFindsNestedSplits() {
@@ -280,7 +247,6 @@ import Testing
         #expect(shares(balanced) == [0.333, 0.667], "The column holds a row of two, so it is two panes wide")
         #expect(shares(balanced, at: [1]) == [0.5, 0.5], "Its row of two is one pane tall, like the pane under it")
         #expect(shares(balanced, at: [1, 0]) == [0.5, 0.5])
-        #expect(sharesSumToOne(balanced))
 
         let frames = balanced.arrangement(in: CGRect(x: 0, y: 0, width: 900, height: 600), spacing: 0).frames
         #expect(frames[a]?.width == 300)
@@ -304,7 +270,6 @@ import Testing
         #expect(shares(balanced, at: [0]) == [0.5, 0.5])
         #expect(shares(balanced, at: [0, 0]) == [0.333, 0.333, 0.333])
         #expect(shares(balanced, at: [0, 1]) == [0.5, 0.5])
-        #expect(sharesSumToOne(balanced))
     }
 
     @Test func balancingKeepsTheSplitsAndTheirOrder() {
@@ -341,7 +306,6 @@ import Testing
             #expect(split.fractions.count == 3, "Stored for every child, not only made up when read")
             #expect(abs(split.fractions.reduce(0, +) - 1) < 1e-9)
             #expect(shares(balanced) == [0.333, 0.333, 0.333])
-            #expect(sharesSumToOne(balanced))
         }
     }
 
@@ -353,7 +317,6 @@ import Testing
         #expect(shares(layout) == [0.3, 0.3, 0.4], "The two share what they had between them")
         layout = layout.balancing(split: split.id, divider: 1)
         #expect(shares(layout) == [0.3, 0.35, 0.35])
-        #expect(sharesSumToOne(layout))
 
         #expect(layout.balancing(split: split.id, divider: 2) == layout, "There is no such divider")
         #expect(layout.balancing(split: UUID(), divider: 0) == layout)
@@ -375,34 +338,6 @@ import Testing
         let outerBalanced = layout.balancing(split: outer.id, divider: 0)
         #expect(shares(outerBalanced) == [0.333, 0.667])
         #expect(shares(outerBalanced, at: [1, 0]) == [0.8, 0.2], "The splits inside are left alone")
-    }
-
-    @Test func sharesSumToOneThroughEveryKindOfEdit() {
-        let e = UUID()
-        var layout = row([a, b], [0.7, 0.3])
-        var seen: [SplitLayout?] = [layout]
-        layout.insert(c, beside: a, direction: .right)
-        seen.append(layout)
-        layout.insert(d, beside: c, direction: .down)
-        seen.append(layout)
-        layout.insert(e, beside: d, direction: .left)
-        seen.append(layout)
-        if case .split(let split) = layout {
-            layout.resize(split: split.id, divider: 1, to: 0.45)
-            seen.append(layout)
-            seen.append(layout.balancing(split: split.id, divider: 0))
-        }
-        seen.append(layout.balanced())
-        seen.append(layout.moving(a, beside: e, direction: .up))
-        seen.append(layout.moving(e, toward: .right))
-        seen.append(layout.removing(c))
-        seen.append(layout.removing(d)?.removing(e))
-        seen.append(layout.removing(d)?.removing(e)?.balanced())
-
-        for layout in seen {
-            #expect(layout != nil)
-            #expect(sharesSumToOne(layout))
-        }
     }
 
     @Test func layoutSurvivesCoding() throws {

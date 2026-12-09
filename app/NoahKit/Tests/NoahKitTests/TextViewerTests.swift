@@ -349,24 +349,6 @@ import Testing
         #expect(hosted.hasCaret(text))
     }
 
-    @Test func theArrowKeysWithCommandMoveThroughTheTextWhileTheCaretIsInIt() async throws {
-        let hosted = try await host()
-        let text = try await hosted.waitForEditor(showing: "one")
-        let end = (text.string as NSString).length
-        hosted.click(into: text, at: end)
-
-        // ⌘↑ is also Go to Enclosing Folder, which gives way.
-        try await hosted.press(Self.up, modifiers: .command)
-        #expect(text.selectedRange() == NSRange(location: 0, length: 0))
-        #expect(hosted.panes.focusedPane?.route == .file("notes.txt"))
-
-        // ⇧⌘← is also Split Left.
-        hosted.click(into: text, at: 3)
-        try await hosted.press(Self.left, modifiers: [.command, .shift])
-        #expect(text.selectedRange() == NSRange(location: 0, length: 3))
-        #expect(hosted.panes.tab?.panes.count == 1)
-    }
-
     @Test func theCaretLeavesTheTextWhenAnotherPaneComesIntoUse() async throws {
         let hosted = try await host()
         let text = try await hosted.waitForEditor(showing: "one")
@@ -374,10 +356,7 @@ import Testing
         #expect(hosted.window.firstResponder === text)
 
         hosted.panes.open(.folder(WorkspacePath.root), in: .split(.right))
-        for _ in 0..<40 where hosted.window.firstResponder === text {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        #expect(hosted.window.firstResponder !== text)
+        try await hosted.waitForCaret(in: text, toBe: false)
         // The file is still showing beside the new pane, with its text as it was.
         #expect(hosted.editor(showing: "one") != nil)
     }

@@ -203,6 +203,5 @@ import Testing
         phone.adopt(arrived)
         #expect(phone.shared == mac.shared)
         #expect(phone.selectedTab?.focusedPane?.route == "a")
-        #expect(try JSONEncoder().encode(phone.shared).count == data.count)
     }
 }

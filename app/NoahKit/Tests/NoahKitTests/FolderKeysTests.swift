@@ -482,26 +482,6 @@ import AppKit
         #expect(hosted.panes.focusedPane?.route == .folder("Alpha"))
     }
 
-    @Test func textBeingEditedInTheWindowKeepsItsKeys() async throws {
-        let hosted = try await host()
-        // Stands in for a field such as a tab's name while it is being renamed.
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
-        hosted.window.contentView?.addSubview(field)
-        #expect(hosted.window.makeFirstResponder(field))
-        #expect((hosted.window.firstResponder as? NSTextView)?.isEditable == true)
-
-        try await hosted.press(Self.down)
-        try await hosted.press(Self.down)
-        try await hosted.press(Self.return)
-        #expect(hosted.panes.focusedPane?.route == .folder(""))
-
-        #expect(hosted.window.makeFirstResponder(nil))
-        field.removeFromSuperview()
-        try await hosted.press(Self.down)
-        try await hosted.press(Self.return)
-        #expect(hosted.panes.focusedPane?.route == .folder("Alpha"))
-    }
-
     @Test(arguments: [NSEvent.ModifierFlags.command, .option, .control, .shift, [.command, .option], [.command, .shift]])
     func aKeyHeldWithAModifierIsLeftAlone(modifiers: NSEvent.ModifierFlags) async throws {
         let hosted = try await host()

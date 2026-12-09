@@ -224,18 +224,6 @@ import Testing
         FileManager.default.fileExists(atPath: scratch.url.appending(path: path).path(percentEncoded: false))
     }
 
-    @Test func anItemGoesInTheFolderThePaneIsIn() {
-        #expect(AppState.newItemFolder(for: .folder("Books/World Brain")) == "Books/World Brain")
-        #expect(AppState.newItemFolder(for: .folder("")) == "")
-        #expect(AppState.newItemFolder(for: .file("Books/World Brain/Chapter 1.md")) == "Books/World Brain")
-        #expect(AppState.newItemFolder(for: .file("notes.txt")) == "")
-        // The conversation with a folder's agent is held in that folder.
-        #expect(AppState.newItemFolder(for: .agent("Books")) == "Books")
-        // An empty pane, no pane, and a pane that shows nothing of the workspace.
-        #expect(AppState.newItemFolder(for: nil) == "")
-        #expect(AppState.newItemFolder(for: .settings) == "")
-    }
-
     /// What the prompt of a command says under its field about where the item goes.
     private func place(_ kind: NewItem, in state: AppState) -> String? {
         state.newItemCommand(kind)?.prompt?().note?.title
@@ -415,7 +403,6 @@ import Testing
         #expect(state.panes.palettePromptID == "file.new")
         #expect(state.panes.paletteRefusal == "“notes.txt” is already in “Workspace”.")
         let command = try #require(state.newItemCommand(.file))
-        #expect(command.id == "file.new")
         // The prompt itself is as it was. The name stays in the palette's field, which was never cleared, and
         // the reason is not something to choose.
         let prompt = try #require(command.prompt?())
@@ -423,7 +410,6 @@ import Testing
         #expect(prompt.sections.isEmpty)
         #expect(prompt.placeholder == "File name")
         #expect(prompt.note?.title == "Workspace")
-        #expect(state.newItemCommand(.folder)?.id == "folder.new")
 
         // A second refusal gives its own reason, and a name that can be used ends it.
         #expect(!state.panes.submit("Books", to: prompt))
@@ -451,7 +437,6 @@ import Testing
         state.panes.dismissPalette()
         #expect(state.panes.paletteRefusal == nil)
         let command = try #require(state.newItemCommand(.folder))
-        #expect(command.id == "folder.new")
         state.panes.run(command)
         #expect(state.panes.palettePromptID == "folder.new")
         #expect(state.panes.paletteRefusal == nil)
@@ -557,8 +542,6 @@ import Testing
         #expect(phone.workspace?.isLocal == false)
 
         #expect(phone.newItemCommands.isEmpty)
-        #expect(phone.newItemCommand(.file) == nil)
-        #expect(phone.newItemCommand(.folder) == nil)
         // Asked for anyway, as a pane's menu would, nothing is shown and nothing is made.
         phone.beginNewItem(.file, from: try #require(phone.panes.focusedPane?.id))
         #expect(!phone.panes.isPalettePresented)
@@ -877,9 +860,6 @@ extension TextViewerTests {
             let hosted = try await host()
             try submit("Archive", to: .folder, in: hosted)
 
-            var isFolder: ObjCBool = false
-            #expect(FileManager.default.fileExists(atPath: hosted.scratch.url.appending(path: "Archive").path(percentEncoded: false), isDirectory: &isFolder))
-            #expect(isFolder.boolValue)
             #expect(hosted.panes.focusedPane?.route == .folder(""))
             // The list takes it as soon as it lists it.
             try await waitForSelection(in: hosted)

@@ -95,12 +95,7 @@ final class Scratch {
         let scratch = try Scratch()
         try scratch.write(String(repeating: "é", count: 10), to: "a.txt")
         // The limit falls in the middle of a two-byte character, which becomes a replacement character.
-        guard case .text(let text, let isTruncated) = FileContents.read(scratch.url.appending(path: "a.txt"), limit: 5) else {
-            Issue.record("Expected text")
-            return
-        }
-        #expect(isTruncated)
-        #expect(text == "éé\u{FFFD}")
+        #expect(FileContents.read(scratch.url.appending(path: "a.txt"), limit: 5) == .text("éé\u{FFFD}", isTruncated: true))
     }
 
     @Test func aFileOfExactlyTheLimitIsWhole() throws {
@@ -126,7 +121,6 @@ final class Scratch {
 /// A folder open on a host in this process, and its files as a window attached to that host reads them.
 @MainActor
 struct Opened {
-    let host: WorkspaceHost
     let session: HostSession
     let files: WorkspaceFiles
 
@@ -140,7 +134,6 @@ struct Opened {
         let (client, server) = PipeTransport.pair()
         Task { await HostConnection.serve(server, host: host, role: role) }
         let welcome = try await session.attach(over: client)
-        self.host = host
         self.session = session
         self.files = WorkspaceFiles(info: try #require(welcome.workspaces.first), session: session, mirror: mirror)
     }
@@ -179,8 +172,7 @@ func eventually(_ condition: () -> Bool) async -> Bool {
 
     @Test func aFolderThatIsGoneReadsAsMissing() async throws {
         let scratch = try Scratch()
-        let opened = try await Opened(scratch.url)
-        let files = opened.files
+        let files = try await Opened(scratch.url).files
         try FileManager.default.removeItem(at: scratch.url)
 
         #expect(files.entries(in: "") == nil)
@@ -235,8 +227,7 @@ func eventually(_ condition: () -> Bool) async -> Bool {
         try scratch.write(#"{ "kind": "youtube", "id": "x", "name": "Cams" }"#, to: "cams.stream/config.json")
         try scratch.write("big", to: "cams.stream/extra.bin")
         let copies = scratch.url.deletingLastPathComponent().appending(path: "Mirror", directoryHint: .isDirectory)
-        let opened = try await Opened(scratch.url, as: .guest, mirror: FileMirror(root: copies))
-        let files = opened.files
+        let files = try await Opened(scratch.url, as: .guest, mirror: FileMirror(root: copies)).files
 
         // A guest isn't told where the folder is. What it shows comes from its own copies.
         #expect(files.info.location == nil)

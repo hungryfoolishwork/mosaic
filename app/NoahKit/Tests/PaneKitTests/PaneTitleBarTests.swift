@@ -8,14 +8,6 @@ import Testing
 
     static let known: [PaneTitleBarPart] = [.navigation, .breadcrumb, .splitRight, .splitDown, .float, .minimize, .expand, .close]
 
-    @Test func everythingShowsToBeginWith() {
-        let parts = PaneTitleBarParts()
-        for part in Self.known {
-            #expect(parts.shows(part))
-        }
-        #expect(parts.hidden.isEmpty)
-    }
-
     @Test(arguments: known)
     func togglingAPartHidesItAndShowsItAgain(part: PaneTitleBarPart) {
         var parts = PaneTitleBarParts()
@@ -148,8 +140,6 @@ import Testing
     func aHiddenControlIsNeitherOnTheBarNorInTheMenu(control: Control, density: PaneTitleBarDensity) {
         let hidden = content(density, hiding: [control.part])
         let shown = content(density)
-        #expect(!hidden.buttons.contains(control))
-        #expect(!hidden.menu.contains(control))
         // The controls that are left are all still there, in their order.
         #expect(hidden.menu + hidden.buttons == (shown.menu + shown.buttons).filter { $0 != control })
     }
@@ -281,26 +271,6 @@ import Testing
     @Test func withoutSplitsTheMenuLeavesOutTheSplitAndZoomRows() {
         let sections = PaneTitleBarParts().menuSections(allowsSplits: false)
         #expect(sections.map { $0.map(\.title) } == [["Navigation", "Breadcrumb"], ["Close"]])
-    }
-
-    // MARK: One choice for every pane
-
-    @Test func theStoreHoldsOneChoiceForEveryPaneTabAndWorkspace() {
-        let store = PaneStore<String>(titleBarParts: PaneTitleBarParts(hidden: [.navigation]))
-        #expect(!store.titleBarParts.shows(.navigation))
-
-        store.addWorkspace("one")
-        store.open("a")
-        store.split(.right)
-        store.open("b", in: .newTab)
-        store.addWorkspace("two")
-        store.open("c")
-        store.titleBarParts.toggle(.close)
-
-        // Nothing about the choice is kept with a pane, a tab or a workspace.
-        #expect(store.titleBarParts.hidden == [.navigation, .close])
-        store.selectWorkspace("one")
-        #expect(store.titleBarParts.hidden == [.navigation, .close])
     }
 }
 

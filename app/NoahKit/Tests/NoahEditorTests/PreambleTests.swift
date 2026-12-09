@@ -4,29 +4,9 @@ import Testing
 import AppKit
 import SwiftTreeSitter
 import SwiftTreeSitterLayer
-import TreeSitterMarkdownInline
 @testable import NoahEditor
 
-/// Anchor for locating the built products directory: grammar query bundles
-/// sit next to the .xctest bundle, but SwiftTreeSitter's automatic lookup
-/// goes through `Bundle.main`, which is the test *runner* here.
-private final class BundleFinder {}
-
-private func queriesURL(bundle: String) -> URL {
-    let products = Bundle(for: BundleFinder.self).bundleURL.deletingLastPathComponent()
-    let root = products.appendingPathComponent("\(bundle).bundle")
-    let short = root.appendingPathComponent("queries")
-    if FileManager.default.fileExists(atPath: short.path) { return short }
-    return root.appendingPathComponent("Contents/Resources/queries")
-}
-
 private let markdownLanguage = try! DocumentKind.markdown.configuration()!
-
-private let markdownInlineLanguage = try! LanguageConfiguration(
-    tree_sitter_markdown_inline(),
-    name: "MarkdownInline",
-    queriesURL: queriesURL(bundle: "TreeSitterMarkdown_TreeSitterMarkdownInline")
-)
 
 /// A Markdown highlighter over an offscreen text view, with a preamble measured much as a
 /// note's header block is: every line down to the first blank one, when the first starts

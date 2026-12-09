@@ -5,17 +5,6 @@ import Testing
 
 @testable import NoahKit
 
-/// The text of a block of running text, without its styling.
-private func plain(_ text: AttributedString) -> String {
-    String(text.characters)
-}
-
-private extension MarkdownBlock {
-    var paragraph: String? {
-        if case .paragraph(let text) = content { plain(text) } else { nil }
-    }
-}
-
 /// How a message's words are read before they are drawn in its bubble.
 @MainActor
 @Suite struct AgentMessageTests {
@@ -127,11 +116,7 @@ private extension MarkdownBlock {
 
     @Test func anHTMLBlockInAMessageIsShownAsWritten() {
         let document = MarkdownDocument(message: "Before\n\n<details>\n<summary>More</summary>\n</details>\n\nAfter")
-        guard case .html(let html) = document.blocks[1].content else {
-            Issue.record("Expected HTML second")
-            return
-        }
-        #expect(html == "<details>\n<summary>More</summary>\n</details>")
+        #expect(document.blocks[1].content == .html("<details>\n<summary>More</summary>\n</details>"))
     }
 
     @Test func aMessageThatComesToNoBlocksIsShownAsWritten() {

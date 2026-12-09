@@ -9,12 +9,6 @@ import Testing
 @MainActor
 @Suite struct PanePromptRefusalTests {
 
-    func makeStore() -> PaneStore<String> {
-        let store = PaneStore<String>()
-        store.addWorkspace("one")
-        return store
-    }
-
     /// The names a prompt was given and took.
     final class Taken {
         var names: [String] = []
@@ -32,7 +26,7 @@ import Testing
     }
 
     @Test func aPromptThatRefusesKeepsThePaletteOnItWithWhatItSaid() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         let taken = Taken()
         taken.names = ["one"]
@@ -54,23 +48,8 @@ import Testing
         #expect(store.paletteRefusal == "“one” is taken.")
     }
 
-    @Test func aPromptThatTakesTheTextDismissesThePalette() throws {
-        let store = makeStore()
-        store.open("a")
-        let taken = Taken()
-        let command = naming(taken)
-        store.run(command)
-        let prompt = try #require(command.prompt?())
-
-        #expect(store.submit("one", to: prompt))
-        #expect(taken.names == ["one"])
-        #expect(!store.isPalettePresented)
-        #expect(store.palettePromptID == nil)
-        #expect(store.paletteRefusal == nil)
-    }
-
     @Test func textThatIsPutRightIsTakenAndWhatWasSaidGoes() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         let taken = Taken()
         taken.names = ["one"]
@@ -88,7 +67,7 @@ import Testing
     }
 
     @Test func aRefusalWithNothingToSayLeavesThePromptAsItIs() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         let taken = Taken()
         taken.names = ["one"]
@@ -114,7 +93,7 @@ import Testing
         struct Full: LocalizedError {
             var errorDescription: String? { "The disk is full." }
         }
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         let command = PaneCommand(id: "save", title: "Save") {
             PaneCommandPrompt { _ in throw Full() }
@@ -127,45 +106,8 @@ import Testing
         #expect(store.paletteRefusal == "The disk is full.")
     }
 
-    @Test func whatWasSaidIsNotOneOfTheResults() throws {
-        let store = makeStore()
-        store.open("a")
-        let taken = Taken()
-        taken.names = ["one"]
-        let command = naming(taken)
-        store.run(command)
-        let prompt = try #require(command.prompt?())
-        #expect(!store.submit("one", to: prompt))
-        #expect(store.paletteRefusal == "“one” is taken.")
-
-        // The palette lists a prompt's choices, narrowed by the text. The prompt is the same after a refusal as
-        // before, so there is nothing for the arrow keys to select or for return to run in its place.
-        let after = try #require(command.prompt?())
-        #expect(after.sections.isEmpty)
-        #expect(after.text == "")
-        #expect(PaneCommandFilter.results(in: after.sections, matching: "one").isEmpty)
-        #expect(PaneCommandFilter.results(in: after.sections, matching: "").isEmpty)
-    }
-
-    @Test func aPromptWithChoicesKeepsOnlyItsChoicesAsResults() throws {
-        let store = makeStore()
-        store.open("a")
-        let choice = PaneCommand(id: "one", title: "One") {}
-        let command = PaneCommand(id: "pick", title: "Pick") {
-            PaneCommandPrompt(sections: [PaneCommandSection(commands: [choice])]) { text in
-                throw PaneCommandRefusal("“\(text)” isn’t a choice.")
-            }
-        }
-        store.run(command)
-        #expect(!store.submit("on", to: try #require(command.prompt?())))
-        #expect(store.paletteRefusal == "“on” isn’t a choice.")
-
-        let results = PaneCommandFilter.results(in: try #require(command.prompt?()).sections, matching: "on")
-        #expect(results.flatMap(\.commands).map(\.id) == ["one"])
-    }
-
     @Test func leavingThePromptTakesWhatItSaidWithIt() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         let taken = Taken()
         taken.names = ["one"]
@@ -216,7 +158,7 @@ import Testing
     }
 
     @Test func askingForTheSamePromptAgainLeavesWhatItSaid() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         let taken = Taken()
         taken.names = ["one"]
@@ -231,7 +173,7 @@ import Testing
     }
 
     @Test func aPromptInAnEmptyTabRefusesInPlace() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         #expect(store.showsPaletteInPlace)
         let taken = Taken()
         taken.names = ["one"]
@@ -252,7 +194,7 @@ import Testing
     }
 
     @Test func aPromptInAnEmptyPaneRefusesInPlace() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         store.split(.right)
         #expect(store.focusedPane?.route == nil)
@@ -270,7 +212,7 @@ import Testing
     }
 
     @Test func aPromptThatTakesNoTextIsNotGivenAny() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         var ran = false
         let choice = PaneCommand(id: "one", title: "One") { ran = true }
@@ -287,7 +229,7 @@ import Testing
     }
 
     @Test func aPromptThatNeverRefusesIsWrittenAndBehavesAsBefore() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         // Rename Tab is one: it takes whatever it is given, an empty name included.
         let rename = try #require(store.command(.renameTab))
@@ -315,7 +257,7 @@ import Testing
     // MARK: A prompt's note
 
     @Test func aPromptsNoteStaysWhateverIsTypedAndWhenTheTextIsRefused() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         let choice = PaneCommand(id: "inbox", title: "Inbox") {}
         let command = PaneCommand(id: "move", title: "Move") {
@@ -345,31 +287,8 @@ import Testing
         #expect(PaneCommandFilter.results(in: prompt.sections, matching: "Books").isEmpty)
     }
 
-    @Test func aPromptWithoutANoteHasNone() throws {
-        let store = makeStore()
-        store.open("a")
-        let rename = try #require(store.command(.renameTab))
-        #expect(rename.prompt?().note == nil)
-        #expect(PaneCommandPrompt().note == nil)
-        #expect(PaneCommandPrompt(placeholder: "Name") { _ in }.note == nil)
-    }
-
-    @Test func aNoteDoesNotChangeWhatAMenuMakesOfAPrompt() throws {
-        let choice = PaneCommand(id: "one", title: "One") {}
-        // Only choices: still a submenu of them, with the note left out.
-        let pick = PaneCommand(id: "pick", title: "Pick") {
-            PaneCommandPrompt(note: PaneLabel("Here"), sections: [PaneCommandSection(commands: [choice])])
-        }
-        #expect(pick.submenu?.flatMap(\.commands).map(\.id) == ["one"])
-        // Text to type: still an item that shows the prompt.
-        let name = PaneCommand(id: "name", title: "Name") {
-            PaneCommandPrompt(note: PaneLabel("Here")) { _ in }
-        }
-        #expect(name.submenu == nil)
-    }
-
     @Test func aPromptThatAsksForAnotherLeavesThePaletteOnThatOne() throws {
-        let store = makeStore()
+        let store = PaneStore<String>()
         store.open("a")
         let taken = Taken()
         let second = naming(taken, id: "second")

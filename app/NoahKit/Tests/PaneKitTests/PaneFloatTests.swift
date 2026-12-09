@@ -430,7 +430,6 @@ import Testing
 
 #if os(macOS)
 import AppKit
-import SwiftUI
 
 @MainActor
 @Suite struct PaneFloatViewTests {

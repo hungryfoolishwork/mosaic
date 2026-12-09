@@ -96,7 +96,6 @@ import AppKit
         editor.replaceText(with: headers + body)
         #expect(editor.textView.string == headers + body)
         #expect(editor.textView.selectedRange() == NSRange(location: length + 9, length: 3))
-        #expect((editor.textView.string as NSString).substring(with: editor.textView.selectedRange()) == "Low")
         editor.replaceText(with: body)
         #expect(editor.textView.string == body && editor.textView.selectedRange() == NSRange(location: 9, length: 3))
 

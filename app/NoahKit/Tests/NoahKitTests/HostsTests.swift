@@ -65,7 +65,6 @@ final class Macs: @unchecked Sendable {
             studioFolder = try Scratch()
             try studioFolder.write("# From the studio", to: "a.md")
             let laptopFolder = try Scratch()
-            try laptopFolder.write("laptop", to: "b.txt")
             studio = WorkspaceHost(name: "Studio")
             laptop = WorkspaceHost(name: "Laptop")
             studioWorkspace = try await studio.open(studioFolder.url)

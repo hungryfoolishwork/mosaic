@@ -42,13 +42,7 @@ import Testing
         return (view, window)
     }
 
-    /// What the editor draws, and the color at a point of it, measured from the top left.
-    @MainActor private func picture(_ view: EditorView) -> NSBitmapImageRep {
-        let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        return bitmap
-    }
-
+    /// The color at a point of what the editor draws, measured from the top left.
     private func white(_ bitmap: NSBitmapImageRep, x: CGFloat, y: CGFloat) -> CGFloat {
         let scale = CGFloat(bitmap.pixelsWide) / bitmap.size.width
         let color = bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))!.usingColorSpace(.genericGray)!
@@ -79,7 +73,8 @@ import Testing
         // A block of ink, so where the text starts is a pixel to find.
         let (view, window) = editor("████\n████", paper: EditorPaper(margin: 32, maxWidth: 704))
         defer { window.close() }
-        let bitmap = picture(view)
+        let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: bitmap)
         // The surround above the sheet and beside it, which is the mockup's gray.
         #expect(abs(white(bitmap, x: 300, y: 8) - 0.97) < 0.02)
         #expect(abs(white(bitmap, x: 8, y: 200) - 0.97) < 0.02)

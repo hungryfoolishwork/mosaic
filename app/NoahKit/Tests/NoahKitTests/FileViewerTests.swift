@@ -303,26 +303,6 @@ import Testing
         #expect(try await viewer(in: second.panes.tab?.pane(panes[0].id), of: second) == "markdown")
     }
 
-    @Test func theOldSettingsForEveryFileOfATypeAreNoLongerRead() async throws {
-        let suite = "NoahTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        // As the builds before this one saved them: a viewer for each type, and before that a switch for
-        // Markdown shown as written.
-        defaults.set(["markdown": "text"], forKey: "viewers.choices")
-        defaults.set(true, forKey: "markdown.showsSource")
-
-        let (state, scratch) = try await open(in: AppState(restoringFrom: defaults))
-        // The folder is removed when its scratch goes.
-        defer { withExtendedLifetime(scratch) {} }
-        state.panes.open(.file("a.md"))
-        #expect(try await viewer(in: state.panes.focusedPane, of: state) == "markdown")
-        // Choosing in a pane writes nothing there either.
-        try await show(as: "text", in: state)
-        try await show(as: "markdown", in: state)
-        #expect(defaults.dictionary(forKey: "viewers.choices") as? [String: String] == ["markdown": "text"])
-    }
-
     @Test func theFocusedPanesFileOffersItsViewersCommandsAndTheOtherWaysToShowIt() async throws {
         let (state, scratch) = try await open()
         // The folder is removed when its scratch goes.

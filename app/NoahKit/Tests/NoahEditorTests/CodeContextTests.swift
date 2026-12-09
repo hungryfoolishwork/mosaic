@@ -17,7 +17,7 @@ import UIKit
 /// goes through `Bundle.main`, which is the test *runner* here.
 private final class BundleFinder {}
 
-private func queriesURL(bundle: String) -> URL {
+func queriesURL(bundle: String) -> URL {
     let products = Bundle(for: BundleFinder.self).bundleURL.deletingLastPathComponent()
     let root = products.appendingPathComponent("\(bundle).bundle")
     let short = root.appendingPathComponent("queries")
@@ -31,7 +31,7 @@ private let markdownLanguage = try! LanguageConfiguration(
     queriesURL: queriesURL(bundle: "TreeSitterMarkdown_TreeSitterMarkdown")
 )
 
-private let markdownInlineLanguage = try! LanguageConfiguration(
+let markdownInlineLanguage = try! LanguageConfiguration(
     tree_sitter_markdown_inline(),
     name: "MarkdownInline",
     queriesURL: queriesURL(bundle: "TreeSitterMarkdown_TreeSitterMarkdownInline")
