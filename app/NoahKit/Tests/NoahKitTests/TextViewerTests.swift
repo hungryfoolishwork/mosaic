@@ -10,16 +10,56 @@ import Testing
 
 /// The Text viewer in a window: a file in a pane's editor, typed into and saved, with the window's own
 /// shortcuts beside it.
+///
+/// The window is never the key window, so this shows where a key goes once it has arrived in the window,
+/// not that the system sends keys to the window.
 @MainActor
 @Suite(.serialized) struct TextViewerTests {
 
     static let left: UInt16 = 123
+    static let right: UInt16 = 124
+    static let down: UInt16 = 125
     static let up: UInt16 = 126
+    static let `return`: UInt16 = 36
+
+    /// A window that does with a key down what a key window does, short of running a shortcut. A key held
+    /// with ⌘ that gets as far as the window is one its shortcuts are offered, and is kept in `offered`: what
+    /// SwiftUI then runs for a key made up by a test is not dependable. Any other key goes to whatever has
+    /// the keyboard focus, and to nothing when nothing has: left to itself the window would play the alert
+    /// sound for the key.
+    final class TypingWindow: NSWindow {
+        /// The keys held with ⌘ that reached the window, which a key the editor claims never does.
+        var offered: [NSEvent] = []
+
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+        override func sendEvent(_ event: NSEvent) {
+            guard event.type == .keyDown else { return super.sendEvent(event) }
+            // A key pressed in another test's window, which ran at the same time, is not for this one.
+            guard event.window === self else { return }
+            if event.modifierFlags.contains(.command) {
+                offered.append(event)
+            } else if let responder = firstResponder, responder !== self {
+                responder.keyDown(with: event)
+            }
+        }
+
+        /// With no key window, the app offers a shortcut to every window in turn before it sends the key
+        /// anywhere. None is run here.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool { false }
+    }
+
+    /// A view that takes the keyboard focus and does nothing with a key, standing in for a control the
+    /// person has moved the keyboard to.
+    final class KeyView: NSView {
+        override var acceptsFirstResponder: Bool { true }
+        override func keyDown(with event: NSEvent) {}
+    }
 
     @MainActor
     struct Hosted {
         let state: AppState
-        let window: NSWindow
+        let window: TypingWindow
         let scratch: Scratch
 
         var panes: PaneStore<Route> { state.panes }
@@ -59,30 +99,141 @@ import Testing
             text.setSelectedRange(NSRange(location: location, length: 0))
         }
 
-        /// Sends a key down the way the app does, which is where the editor picks up the keys it claims.
-        func press(_ keyCode: UInt16, modifiers: NSEvent.ModifierFlags) async throws {
-            let characters = [TextViewerTests.left: "\u{F702}", TextViewerTests.up: "\u{F700}"][keyCode] ?? ""
-            let event = try #require(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: modifiers.union([.numericPad, .function]),
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode
-            ))
-            NSApp.sendEvent(event)
+        /// Whether the caret is in an editor's text.
+        func hasCaret(_ text: NSTextView) -> Bool {
+            window.firstResponder === text
+        }
+
+        /// Waits for the caret to be in an editor's text, or to be out of it.
+        func waitForCaret(in text: NSTextView, toBe expected: Bool = true) async throws {
+            for _ in 0..<100 where hasCaret(text) != expected {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(hasCaret(text) == expected)
+            try await settle()
+        }
+
+        /// The text field being edited in the window, such as the palette's or a tab's name.
+        var editedField: NSTextField? {
+            func find(in view: NSView) -> NSTextField? {
+                if let field = view as? NSTextField, field.currentEditor() != nil { return field }
+                return view.subviews.lazy.compactMap(find).first
+            }
+            return window.contentView.flatMap(find)
+        }
+
+        /// Waits until a text field in the window is being edited.
+        func waitForEditedField() async throws -> NSTextField {
+            for _ in 0..<100 where editedField == nil {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let field = try #require(editedField)
+            try await settle()
+            return field
+        }
+
+        /// Lets SwiftUI and the window's keyboard focus catch up with a change.
+        func settle() async throws {
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+
+        /// Sends a key down the way the app does. The editor picks up the keys it claims there, the folder
+        /// list its own, and the rest go to the window's shortcuts or to whatever has its keyboard focus.
+        func press(
+            _ keyCode: UInt16, modifiers: NSEvent.ModifierFlags = [], isRepeat: Bool = false
+        ) async throws {
+            // What the system sends for each key. Arrow keys always carry these two flags.
+            let arrows = [
+                TextViewerTests.left: "\u{F702}", TextViewerTests.right: "\u{F703}",
+                TextViewerTests.down: "\u{F701}", TextViewerTests.up: "\u{F700}",
+            ]
+            let characters = arrows[keyCode] ?? "\r"
+            try send(
+                characters, keyCode: keyCode, modifiers: modifiers.union(arrows[keyCode] == nil ? [] : [.numericPad, .function]),
+                isRepeat: isRepeat
+            )
             try await Task.sleep(for: .milliseconds(50))
+        }
+
+        /// Presses a shortcut, and says whether it got as far as the window, for the window's shortcuts to
+        /// answer. False when something took the key first, as the editor does with the keys it claims.
+        func isOffered(_ shortcut: KeyboardShortcut) async throws -> Bool {
+            let arrows: [Character: (code: UInt16, characters: String)] = [
+                KeyEquivalent.upArrow.character: (126, "\u{F700}"), KeyEquivalent.downArrow.character: (125, "\u{F701}"),
+                KeyEquivalent.leftArrow.character: (123, "\u{F702}"), KeyEquivalent.rightArrow.character: (124, "\u{F703}"),
+            ]
+            let codes: [Character: UInt16] = [
+                "d": 2, "o": 31, "p": 35, "r": 15, "t": 17, "w": 13, "[": 33, "]": 30, "/": 44, KeyEquivalent.return.character: 36,
+            ]
+            var modifiers: NSEvent.ModifierFlags = []
+            if shortcut.modifiers.contains(.command) { modifiers.insert(.command) }
+            if shortcut.modifiers.contains(.shift) { modifiers.insert(.shift) }
+            if shortcut.modifiers.contains(.option) { modifiers.insert(.option) }
+            if shortcut.modifiers.contains(.control) { modifiers.insert(.control) }
+
+            let count = window.offered.count
+            if let arrow = arrows[shortcut.key.character] {
+                try send(arrow.characters, keyCode: arrow.code, modifiers: modifiers.union([.numericPad, .function]), isRepeat: false)
+            } else {
+                // A key this doesn't know has been given a shortcut since. It needs its code here.
+                let code = try #require(codes[shortcut.key.character])
+                try send(String(shortcut.key.character), keyCode: code, modifiers: modifiers, isRepeat: false)
+            }
+            try await Task.sleep(for: .milliseconds(20))
+            return window.offered.count > count
+        }
+
+        /// Presses the key for each character in turn, or goes on holding it down when `isRepeat`.
+        ///
+        /// - Parameter pressedAt: When the keys were pressed, for ones that arrive late. Nil is now.
+        func type(_ characters: String, isRepeat: Bool = false, pressedAt: TimeInterval? = nil) async throws {
+            for character in characters {
+                // The text goes by the characters, so every letter can come from one key.
+                try send(String(character), keyCode: 0, modifiers: [], isRepeat: isRepeat, pressedAt: pressedAt)
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        private func send(
+            _ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isRepeat: Bool,
+            pressedAt: TimeInterval? = nil
+        ) throws {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: pressedAt ?? ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: isRepeat, keyCode: keyCode
+            ))
+            // The app hands a key to the window that was last asked to be key, and plays the alert sound
+            // for a key sent to any other. Another suite's window may have asked since this one did.
+            window.makeKey()
+            NSApp.sendEvent(event)
         }
     }
 
-    /// A window on a workspace with a text file and a Markdown file, the text file showing in one pane.
-    func host() async throws -> Hosted {
+    /// A window on a workspace with two text files, a Markdown file and a folder with a text file in it. One
+    /// pane shows `route`, which is the first text file unless another is asked for.
+    ///
+    /// - Parameter prepare: Changes the files before the workspace is opened.
+    func host(
+        showing route: Route = .file("notes.txt"), prepare: (Scratch) throws -> Void = { _ in }
+    ) async throws -> Hosted {
         _ = NSApplication.shared
         let scratch = try Scratch()
         try scratch.write("one\ntwo\n", to: "notes.txt")
+        try scratch.write("other\n", to: "other.txt")
         try scratch.write("# Title\n", to: "README.md")
+        try scratch.write("held\n", to: "Drafts/held.txt")
+        try prepare(scratch)
+
+        // The window of the test before is put away, with everything in it that listens for keys.
+        Self.window?.contentView = nil
+        Self.window?.close()
 
         let state = AppState(defaults: nil)
         await state.openWorkspace(at: scratch.url)
-        state.panes.open(.file("notes.txt"))
-        let window = FolderKeyRoutingTests.QuietWindow(
+        state.panes.open(route)
+        let window = TypingWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false
         )
@@ -91,8 +242,12 @@ import Testing
         window.setFrameOrigin(NSPoint(x: -3000, y: -3000))
         window.orderFront(nil)
         window.makeKey()
+        Self.window = window
         return Hosted(state: state, window: window, scratch: scratch)
     }
+
+    /// The window of the test that is running, or of the one that ran last.
+    private static var window: NSWindow?
 
     @Test func whatIsTypedIsSavedToTheFile() async throws {
         let hosted = try await host()
@@ -168,6 +323,447 @@ import Testing
         #expect(hosted.window.firstResponder !== text)
         // The file is still showing beside the new pane, with its text as it was.
         #expect(hosted.editor(showing: "one") != nil)
+    }
+
+    // MARK: The caret without a click
+
+    @Test func aFileInTheFocusedPaneIsTypedIntoWithNoClick() async throws {
+        let hosted = try await host()
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+        // At the start of text that has had no caret.
+        #expect(text.selectedRange() == NSRange(location: 0, length: 0))
+
+        try await hosted.type("zero")
+        try await hosted.press(Self.return)
+        #expect(text.string == "zero\none\ntwo\n")
+        try await hosted.waitForDisk("notes.txt", toBe: "zero\none\ntwo\n")
+    }
+
+    @Test func thePaneBesideTheFocusedOneIsNotTypedIntoAndMovingFocusMovesTheTyping() async throws {
+        let hosted = try await host()
+        let notes = try await hosted.waitForEditor(showing: "one")
+        let left = try #require(hosted.panes.focusedPane?.id)
+        hosted.panes.open(.file("other.txt"), in: .split(.right))
+        let other = try await hosted.waitForEditor(showing: "other")
+        try await hosted.waitForCaret(in: other)
+
+        try await hosted.type("a")
+        #expect(other.string == "aother\n")
+        #expect(notes.string == "one\ntwo\n")
+
+        // With the keyboard, to the pane on the left.
+        hosted.panes.focusNeighbor(.left)
+        try await hosted.waitForCaret(in: notes)
+        try await hosted.type("b")
+        #expect(notes.string == "bone\ntwo\n")
+        #expect(other.string == "aother\n")
+
+        // Stepping to the next pane, which goes around to the right.
+        hosted.panes.focusNextPane()
+        try await hosted.waitForCaret(in: other)
+        // The caret is where it was left.
+        #expect(other.selectedRange() == NSRange(location: 1, length: 0))
+        try await hosted.type("c")
+        #expect(other.string == "acother\n")
+        #expect(notes.string == "bone\ntwo\n")
+
+        // As a click anywhere in the left pane does.
+        hosted.panes.focus(left)
+        try await hosted.waitForCaret(in: notes)
+        try await hosted.type("d")
+        #expect(notes.string == "bdone\ntwo\n")
+        #expect(other.string == "acother\n")
+
+        try await hosted.waitForDisk("notes.txt", toBe: "bdone\ntwo\n")
+        try await hosted.waitForDisk("other.txt", toBe: "acother\n")
+    }
+
+    @Test func thePaletteTakesTheTypingWhileItIsUpAndTheTextHasItAgainAfter() async throws {
+        let hosted = try await host()
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+
+        hosted.panes.togglePalette()
+        let field = try await hosted.waitForEditedField()
+        #expect(!hosted.hasCaret(text))
+        try await hosted.type("no")
+        #expect(field.stringValue == "no")
+        #expect(text.string == "one\ntwo\n")
+
+        hosted.panes.dismissPalette()
+        try await hosted.waitForCaret(in: text)
+        try await hosted.type("yes ")
+        #expect(text.string == "yes one\ntwo\n")
+        try await hosted.waitForDisk("notes.txt", toBe: "yes one\ntwo\n")
+    }
+
+    @Test func aTabsNameKeepsTheTypingWhileItIsEditedAndTheTextHasItAgainAfter() async throws {
+        let hosted = try await host()
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+
+        hosted.panes.beginRenamingTab()
+        let field = try await hosted.waitForEditedField()
+        #expect(!hosted.hasCaret(text))
+        try await hosted.type("x")
+        #expect(text.string == "one\ntwo\n")
+        #expect(field.stringValue.contains("x"))
+
+        // Focus leaving the field ends the edit, as clicking away does.
+        #expect(hosted.window.makeFirstResponder(nil))
+        try await hosted.waitForCaret(in: text)
+        #expect(hosted.panes.renamingTabID == nil)
+        try await hosted.type("y")
+        #expect(text.string == "yone\ntwo\n")
+    }
+
+    @Test func textThatCannotBeChangedTakesNoCaretAndNoTyping() async throws {
+        let hosted = try await host { scratch in
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o444], ofItemAtPath: scratch.url.appending(path: "notes.txt").path(percentEncoded: false)
+            )
+        }
+        let text = try await hosted.waitForEditor(showing: "one")
+        #expect(!text.isEditable)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(!hosted.hasCaret(text))
+        try await hosted.type("x")
+        #expect(text.string == "one\ntwo\n")
+
+        // A click still puts the caret in it, to select and copy, and what is typed changes nothing.
+        hosted.click(into: text, at: 0)
+        try await hosted.type("x")
+        #expect(text.string == "one\ntwo\n")
+        try await Task.sleep(for: .milliseconds(1300))
+        #expect(hosted.onDisk("notes.txt") == "one\ntwo\n")
+    }
+
+    @Test func textTakesTheCaretWhenItBecomesPossibleToChangeIt() async throws {
+        let path: (Scratch) -> String = { $0.url.appending(path: "notes.txt").path(percentEncoded: false) }
+        let hosted = try await host { scratch in
+            try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: path(scratch))
+        }
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!hosted.hasCaret(text))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path(hosted.scratch))
+        hosted.state.workspace?.noteChanges(in: [WorkspacePath.root], rescan: false)
+        try await hosted.waitForCaret(in: text)
+        #expect(text.isEditable)
+        try await hosted.type("x")
+        #expect(text.string == "xone\ntwo\n")
+    }
+
+    @Test func returnHeldInTheFolderListDoesNotChangeTheFileItOpens() async throws {
+        let hosted = try await host(showing: .folder("Drafts"))
+        try await hosted.settle()
+        for _ in 0..<100 where hosted.state.workspace?.entries(in: "Drafts") == nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await hosted.settle()
+        try await hosted.press(Self.down)
+        try await hosted.press(Self.return)
+        #expect(hosted.panes.focusedPane?.route == .file("Drafts/held.txt"))
+
+        // The key stays down while the file is read and shown, and after the caret is in its text.
+        for _ in 0..<5 { try await hosted.press(Self.return, isRepeat: true) }
+        let text = try await hosted.waitForEditor(showing: "held")
+        for _ in 0..<5 { try await hosted.press(Self.return, isRepeat: true) }
+        try await hosted.waitForCaret(in: text)
+        for _ in 0..<20 { try await hosted.press(Self.return, isRepeat: true) }
+        #expect(text.string == "held\n")
+        // Any other key that was held through it is kept out the same way.
+        try await hosted.type("x", isRepeat: true)
+        #expect(text.string == "held\n")
+        try await Task.sleep(for: .milliseconds(1300))
+        #expect(hosted.onDisk("Drafts/held.txt") == "held\n")
+
+        // The next key pressed is typed, and holding it down goes on typing it.
+        try await hosted.type("a")
+        try await hosted.type("aa", isRepeat: true)
+        try await hosted.press(Self.return)
+        try await hosted.press(Self.return, isRepeat: true)
+        #expect(text.string == "aaa\n\nheld\n")
+        try await hosted.waitForDisk("Drafts/held.txt", toBe: "aaa\n\nheld\n")
+    }
+
+    @Test func aKeyPressedBeforeTheCaretWasInTheTextIsNotTypedWhenItArrivesAfter() async throws {
+        let hosted = try await host(showing: .folder(WorkspacePath.root))
+        try await hosted.settle()
+        // Pressed while the file was on its way, and heard of only once it was showing.
+        let pressed = ProcessInfo.processInfo.systemUptime
+        hosted.panes.open(.file("notes.txt"))
+        let text = try await hosted.waitForEditor(showing: "one")
+        for _ in 0..<100 where !hosted.hasCaret(text) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(hosted.hasCaret(text))
+        try await hosted.type("late", pressedAt: pressed)
+        #expect(text.string == "one\ntwo\n")
+
+        // A key pressed now is typed, and after it so is anything.
+        try await hosted.type("a")
+        try await hosted.type("b", pressedAt: pressed)
+        #expect(text.string == "abone\ntwo\n")
+    }
+
+    @Test func returnHeldInThePaletteDoesNotChangeTheFileUnderIt() async throws {
+        let hosted = try await host()
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+        hosted.panes.togglePalette()
+        _ = try await hosted.waitForEditedField()
+
+        // As Return on a command does: the palette goes, with the key still down.
+        hosted.panes.dismissPalette()
+        try await hosted.waitForCaret(in: text)
+        for _ in 0..<10 { try await hosted.press(Self.return, isRepeat: true) }
+        #expect(text.string == "one\ntwo\n")
+        try await hosted.type("a")
+        #expect(text.string == "aone\ntwo\n")
+    }
+
+    @Test func switchingTabsMovesTheTypingAndGoingBackToAFileTakesItUpAgain() async throws {
+        let hosted = try await host()
+        let notes = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: notes)
+        let first = try #require(hosted.panes.tab?.id)
+
+        hosted.panes.newTab(.file("other.txt"))
+        let other = try await hosted.waitForEditor(showing: "other")
+        try await hosted.waitForCaret(in: other)
+        try await hosted.type("a")
+        #expect(other.string == "aother\n")
+        #expect(notes.string == "one\ntwo\n")
+
+        hosted.panes.selectTab(first)
+        try await hosted.waitForCaret(in: notes)
+        try await hosted.type("b")
+        #expect(notes.string == "bone\ntwo\n")
+        #expect(other.string == "aother\n")
+        try await hosted.waitForDisk("notes.txt", toBe: "bone\ntwo\n")
+
+        // Up to the folder and back to the file, which is shown afresh.
+        hosted.panes.open(.folder(WorkspacePath.root))
+        try await hosted.settle()
+        hosted.panes.goBack()
+        let again = try await hosted.waitForEditor(showing: "bone")
+        try await hosted.waitForCaret(in: again)
+        try await hosted.type("c")
+        #expect(again.string == "cbone\ntwo\n")
+    }
+
+    @Test func theEditorsFindBarKeepsTheKeyboard() async throws {
+        let hosted = try await host()
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+
+        let item = NSMenuItem()
+        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        text.performTextFinderAction(item)
+        try await Task.sleep(for: .milliseconds(500))
+        let responder = try #require(hosted.window.firstResponder as? NSView)
+        #expect(responder !== text)
+        #expect(responder.isDescendant(of: try #require(text.enclosingScrollView)))
+        try await hosted.type("tw")
+        #expect(text.string == "one\ntwo\n")
+    }
+
+    @Test func aFileOpenedInTheFocusedPaneIsTypedIntoAndSoIsTheOneGoneForwardTo() async throws {
+        let hosted = try await host()
+        let notes = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: notes)
+
+        // As choosing a file in the palette does.
+        hosted.panes.open(.file("other.txt"))
+        let other = try await hosted.waitForEditor(showing: "other")
+        try await hosted.waitForCaret(in: other)
+        try await hosted.type("a")
+        #expect(other.string == "aother\n")
+        try await hosted.waitForDisk("other.txt", toBe: "aother\n")
+
+        hosted.panes.goBack()
+        let back = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: back)
+        hosted.panes.goForward()
+        let forward = try await hosted.waitForEditor(showing: "aother")
+        try await hosted.waitForCaret(in: forward)
+        try await hosted.type("b")
+        #expect(forward.string == "baother\n")
+    }
+
+    @Test func aClickOnAPanesBarPutsTheCaretInItsText() async throws {
+        let hosted = try await host()
+        let notes = try await hosted.waitForEditor(showing: "one")
+        let left = try #require(hosted.panes.focusedPane?.id)
+        hosted.panes.open(.file("other.txt"), in: .split(.right))
+        let other = try await hosted.waitForEditor(showing: "other")
+        try await hosted.waitForCaret(in: other)
+
+        // On the bar above the left pane's text, where there is no button.
+        let editor = try #require(notes.enclosingScrollView?.superview)
+        let frame = editor.convert(editor.bounds, to: nil)
+        let point = NSPoint(x: frame.midX, y: frame.maxY + 18)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: hosted.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            NSApp.sendEvent(event)
+        }
+        #expect(hosted.panes.focusedPane?.id == left)
+        try await hosted.waitForCaret(in: notes)
+        try await hosted.type("a")
+        #expect(notes.string == "aone\ntwo\n")
+        #expect(other.string == "other\n")
+    }
+
+    @Test func aKeyboardLeftWithNothingGoesBackToTheText() async throws {
+        let hosted = try await host()
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+        hosted.click(into: text, at: 3)
+
+        #expect(hosted.window.makeFirstResponder(nil))
+        try await hosted.waitForCaret(in: text)
+        #expect(text.selectedRange() == NSRange(location: 3, length: 0))
+    }
+
+    @Test func aViewGivenTheKeyboardKeepsItUntilTheWindowComesBackToTheFront() async throws {
+        let hosted = try await host()
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+
+        let view = KeyView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+        hosted.window.contentView?.addSubview(view)
+        #expect(hosted.window.makeFirstResponder(view))
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(hosted.window.firstResponder === view)
+        try await hosted.type("x")
+        #expect(text.string == "one\ntwo\n")
+
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: hosted.window)
+        try await hosted.waitForCaret(in: text)
+        view.removeFromSuperview()
+    }
+
+    @Test func textBeingEditedElsewhereInTheWindowKeepsTheKeyboard() async throws {
+        let hosted = try await host()
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+
+        // Stands in for any field, such as a conversation's message.
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
+        hosted.window.contentView?.addSubview(field)
+        #expect(hosted.window.makeFirstResponder(field))
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: hosted.window)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(field.currentEditor() != nil)
+        try await hosted.type("x")
+        #expect(field.stringValue == "x")
+        #expect(text.string == "one\ntwo\n")
+
+        #expect(hosted.window.makeFirstResponder(nil))
+        field.removeFromSuperview()
+        try await hosted.waitForCaret(in: text)
+    }
+
+    // MARK: The window's shortcuts with the caret in the text
+
+    @Test func arrowsWithCommandAreTheTextsInAFileThatHasTheCaretWithNoClick() async throws {
+        let hosted = try await host(showing: .file("Drafts/held.txt"))
+        let text = try await hosted.waitForEditor(showing: "held")
+        try await hosted.waitForCaret(in: text)
+
+        try await hosted.press(Self.right, modifiers: .command)
+        #expect(text.selectedRange() == NSRange(location: 4, length: 0))
+        // ⌘↑ is also Go to Enclosing Folder.
+        try await hosted.press(Self.up, modifiers: .command)
+        #expect(text.selectedRange() == NSRange(location: 0, length: 0))
+        // ⇧⌘→ is also Split Pane Right.
+        try await hosted.press(Self.right, modifiers: [.command, .shift])
+        #expect(text.selectedRange() == NSRange(location: 0, length: 4))
+        try await hosted.press(Self.down, modifiers: .command)
+        #expect(text.selectedRange() == NSRange(location: 5, length: 0))
+        // ⇧⌘↑ is also Split Pane Up.
+        try await hosted.press(Self.up, modifiers: [.command, .shift])
+        #expect(text.selectedRange() == NSRange(location: 0, length: 5))
+
+        // None of them got as far as the window's shortcuts, and none changed the text.
+        #expect(hosted.window.offered.isEmpty)
+        #expect(text.string == "held\n")
+    }
+
+    @Test func onlyArrowsWithCommandAreKeptFromTheWindowsShortcutsWhileTheCaretIsInTheText() async throws {
+        let hosted = try await host()
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+
+        // Every shortcut the panes have, and the ones a command answers to without showing.
+        let keymap = hosted.panes.configuration.keymap
+        var kept: [PaneBuiltInCommand] = []
+        var count = 0
+        for command in PaneBuiltInCommand.allCases {
+            for shortcut in [keymap[command]].compactMap({ $0 }) + keymap[alternates: command] {
+                count += 1
+                if try await !hosted.isOffered(shortcut) { kept.append(command) }
+            }
+        }
+        #expect(count > 20)
+        // Splitting keeps ⌘D to the right and ⇧⌘D below, which are among those that got through.
+        #expect(kept == [.splitLeft, .splitRight, .splitUp, .splitDown])
+
+        // Noah's own: ⌘↑ goes to the enclosing folder, and ⌘O opens a workspace.
+        #expect(try await !hosted.isOffered(KeyboardShortcut(.upArrow, modifiers: .command)))
+        #expect(try await hosted.isOffered(KeyboardShortcut("o", modifiers: .command)))
+
+        #expect(text.string == "one\ntwo\n")
+    }
+
+    @Test func arrowsWithCommandStayTheWindowsWhereTheTextHasNoCaret() async throws {
+        let hosted = try await host { scratch in
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o444], ofItemAtPath: scratch.url.appending(path: "notes.txt").path(percentEncoded: false)
+            )
+        }
+        // A file that can't be changed, with no click in it.
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!hosted.hasCaret(text))
+        #expect(try await hosted.isOffered(KeyboardShortcut(.upArrow, modifiers: .command)))
+        #expect(try await hosted.isOffered(KeyboardShortcut(.rightArrow, modifiers: [.command, .shift])))
+
+        // A file beside the focused pane, whose text has given the caret up.
+        hosted.panes.open(.folder(WorkspacePath.root), in: .split(.right))
+        try await hosted.settle()
+        #expect(try await hosted.isOffered(KeyboardShortcut(.upArrow, modifiers: .command)))
+        #expect(try await hosted.isOffered(KeyboardShortcut(.leftArrow, modifiers: [.command, .shift])))
+    }
+
+    @Test func takingTheCaretDoesNotScrollTheText() async throws {
+        let lines = (1...400).map { "line \($0)" }.joined(separator: "\n")
+        let hosted = try await host { scratch in
+            try scratch.write(lines, to: "notes.txt")
+        }
+        let notes = try await hosted.waitForEditor(showing: "line 1")
+        try await hosted.waitForCaret(in: notes)
+        hosted.panes.open(.file("other.txt"), in: .split(.right))
+        let other = try await hosted.waitForEditor(showing: "other")
+        try await hosted.waitForCaret(in: other)
+
+        // Scrolled while the other pane is in use, as a scroll wheel does without a click.
+        let clip = try #require(notes.enclosingScrollView?.contentView)
+        clip.scroll(to: NSPoint(x: 0, y: 2000))
+        try await hosted.settle()
+        let scrolled = clip.bounds.origin.y
+        #expect(scrolled > 1000)
+
+        hosted.panes.focusNeighbor(.left)
+        try await hosted.waitForCaret(in: notes)
+        #expect(notes.selectedRange() == NSRange(location: 0, length: 0))
+        #expect(clip.bounds.origin.y == scrolled)
     }
 }
 #endif

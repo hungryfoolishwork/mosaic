@@ -39,12 +39,18 @@ public struct Editor: NSViewRepresentable {
         view.claimsTextKeys = config.claimsTextKeys
         view.textView.delegate = context.coordinator
         view.textView.string = text
+        // Assigning leaves the caret at the end. A text nobody has clicked in
+        // starts with it at the top, where the text is showing.
+        view.textView.setSelectedRange(NSRange(location: 0, length: 0))
         state?.setNeedsStats(text: view.textView.string, selectedRange: view.textView.selectedRange())
         state?.presentFindHandler = { [weak view] in
             view?.presentFind()
         }
         state?.revealHandler = { [weak view] range in
             view?.reveal(range)
+        }
+        state?.takeFocusHandler = { [weak view] in
+            view?.takeFocus()
         }
         state?.resignFocusHandler = { [weak view] in
             view?.resignFocus()
@@ -342,6 +348,17 @@ public final class EditorView: NSView {
         textView.scrollRangeToVisible(caret)
     }
 
+    /// Puts the caret in the text where it was last, without a click and
+    /// without scrolling (`EditorState.takeFocus`). The editor's find bar keeps
+    /// the keyboard when it has it, and a covered editor takes nothing. A key
+    /// pressed before this types nothing (`PaddedTextView.tookKeyboardAt`).
+    func takeFocus() {
+        guard !isCovered, let window else { return }
+        if let responder = window.firstResponder as? NSView, responder.isDescendant(of: self) { return }
+        guard window.makeFirstResponder(textView) else { return }
+        textView.tookKeyboardAt = ProcessInfo.processInfo.systemUptime
+    }
+
     /// Gives up the caret when the editor or its find bar has it
     /// (`EditorState.resignFocus`).
     func resignFocus() {
@@ -435,6 +452,35 @@ final class PaddedTextView: NSTextView {
 
     var paper: EditorPaper? {
         didSet { insetsUpdate() }
+    }
+
+    /// When the editor took the keyboard for itself (`EditorView.takeFocus`),
+    /// in seconds since the system started, which is how a key is stamped.
+    /// Nil once a key has been pressed since, and in text that got the
+    /// keyboard by a click.
+    ///
+    /// A click in the text means the person is ready to type. The editor
+    /// taking the keyboard doesn't, and a key pressed before it did was meant
+    /// for whatever was in front then, so it is kept out of the text. That is
+    /// the key that brought the editor up when it is still held, whose repeats
+    /// arrive here for as long as it is: they are dropped until a key is
+    /// pressed afresh. It is also a key pressed just before, which the app was
+    /// too busy to hear of until now.
+    var tookKeyboardAt: TimeInterval?
+
+    /// How long after the keyboard is taken a key stamped before then is still
+    /// dropped. One that was waiting arrives at once, so the stamp is trusted
+    /// no longer than this.
+    private static let lateKeyAllowance: TimeInterval = 1
+
+    override func keyDown(with event: NSEvent) {
+        if let tookKeyboardAt {
+            let isLate = event.timestamp < tookKeyboardAt
+                && ProcessInfo.processInfo.systemUptime - tookKeyboardAt < Self.lateKeyAllowance
+            if event.isARepeat || isLate { return }
+            self.tookKeyboardAt = nil
+        }
+        super.keyDown(with: event)
     }
 
     /// The room kept on each side of the text: the padding, and with paper
