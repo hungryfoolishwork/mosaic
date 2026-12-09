@@ -11,6 +11,10 @@ import SwiftUI
 /// A prompt's note is a line under the field for as long as the prompt is showing. A prompt can also refuse the
 /// text it is given. The field then keeps the text, and what the prompt said about it is a warning below the
 /// note until the text is edited. Neither line is one of the results: the arrow keys and return pass them by.
+///
+/// A prompt that searches (`PaneCommandPrompt.search`) is asked for its results each time the palette draws.
+/// They can arrive, or change, with no key pressed, so the row return runs is worked out from what is listed
+/// now (`selection(_:in:isTyping:)`).
 struct PaneCommandPalette: View {
     /// Where a palette is showing.
     enum Placement {
@@ -40,7 +44,9 @@ struct PaneCommandPalette: View {
     @State private var query = ""
     /// Where the caret is in the field, which is how it is put back after text that a prompt refused.
     @State private var selection: TextSelection?
-    @State private var selectedID: String?
+    /// The row the arrow keys, the pointer or the typing last chose. It may have left the list since: `body`
+    /// works out the row that is selected now.
+    @State private var chosenID: String?
     /// The row to scroll into view. Only the arrow keys set it, so pointing at a row doesn't move the list.
     @State private var revealedID: String?
     @FocusState private var isFieldFocused: Bool
@@ -61,10 +67,11 @@ struct PaneCommandPalette: View {
         let command = promptCommand
         let prompt = command?.prompt?()
         let results = results(for: prompt)
+        let selectedID = Self.selection(chosenID, in: results, isTyping: isTyping(for: prompt))
         let shape = RoundedRectangle(cornerRadius: PaneMetrics.paletteRadius, style: .continuous)
 
         VStack(spacing: 8) {
-            field(command: command, prompt: prompt, results: results)
+            field(command: command, prompt: prompt, results: results, selectedID: selectedID)
             if let prompt, prompt.note != nil || refusal != nil {
                 // The note keeps its place under the field, and a refusal comes and goes below it.
                 VStack(spacing: 0) {
@@ -79,9 +86,9 @@ struct PaneCommandPalette: View {
             if !results.isEmpty {
                 // The list is as tall as its rows until it runs out of room, then it scrolls.
                 ViewThatFits(in: .vertical) {
-                    list(results)
+                    list(results, selectedID: selectedID)
                     ScrollViewReader { proxy in
-                        ScrollView { list(results) }
+                        ScrollView { list(results, selectedID: selectedID) }
                             .scrollIndicators(.hidden)
                             .onChange(of: revealedID) { _, id in
                                 if let id { proxy.scrollTo(id) }
@@ -116,14 +123,12 @@ struct PaneCommandPalette: View {
         }
         .onChange(of: promptID) {
             query = promptCommand?.prompt?().text ?? ""
-            selectedID = nil
+            chosenID = nil
         }
         .onChange(of: query) {
             // Typing selects the best match, so return runs it straight away. A prompt that takes the text
             // itself leaves the choice to the arrow keys.
-            let prompt = promptCommand?.prompt?()
-            let matches = self.results(for: prompt).flatMap(\.commands)
-            selectedID = query.isEmpty || prompt?.submit != nil ? nil : matches.first(where: \.isEnabled)?.id
+            chosenID = nil
             // What a prompt said was about the text as it was.
             if refusal != nil { refusal = nil }
         }
@@ -131,15 +136,34 @@ struct PaneCommandPalette: View {
 
     private func results(for prompt: PaneCommandPrompt?) -> [PaneCommandSection] {
         if let prompt {
-            return PaneCommandFilter.results(in: prompt.sections, matching: query)
+            return prompt.results(matching: query)
         }
         return PaneCommandFilter.results(in: sections, matching: query, listing: isInline ? .suggested : .available)
+    }
+
+    /// Whether what is in the field is narrowing the list, so the best match is the one to run. Text typed
+    /// for a prompt that takes it is not: it is the prompt's.
+    private func isTyping(for prompt: PaneCommandPrompt?) -> Bool {
+        !query.isEmpty && prompt?.submit == nil
+    }
+
+    /// The row that is selected, which is the one return runs: the row that was chosen while it is still
+    /// listed and can run, and otherwise the best match for what is being typed. With nothing typed and
+    /// nothing chosen, no row is.
+    ///
+    /// - Parameters:
+    ///   - chosen: The ID of the row the arrow keys or the pointer last chose.
+    ///   - isTyping: Whether the results are narrowed by text in the field.
+    static func selection(_ chosen: String?, in results: [PaneCommandSection], isTyping: Bool) -> String? {
+        let commands = results.lazy.flatMap(\.commands).filter(\.isEnabled)
+        if let chosen, commands.contains(where: { $0.id == chosen }) { return chosen }
+        return isTyping ? commands.first?.id : nil
     }
 
     // MARK: Field
 
     private func field(
-        command: PaneCommand?, prompt: PaneCommandPrompt?, results: [PaneCommandSection]
+        command: PaneCommand?, prompt: PaneCommandPrompt?, results: [PaneCommandSection], selectedID: String?
     ) -> some View {
         let placeholder = prompt?.placeholder ?? placeholder
 
@@ -167,13 +191,13 @@ struct PaneCommandPalette: View {
                 .foregroundStyle(Color.paneLabel)
                 .focused($isFieldFocused)
                 .frame(height: 24)
-                .onSubmit { submit(prompt: prompt, results: results) }
+                .onSubmit { submit(prompt: prompt, results: results, selectedID: selectedID) }
                 .onKeyPress(.downArrow) {
-                    moveSelection(by: 1, in: results)
+                    moveSelection(by: 1, from: selectedID, in: results)
                     return .handled
                 }
                 .onKeyPress(.upArrow) {
-                    moveSelection(by: -1, in: results)
+                    moveSelection(by: -1, from: selectedID, in: results)
                     return .handled
                 }
                 .onKeyPress(.escape) {
@@ -241,7 +265,7 @@ struct PaneCommandPalette: View {
 
     /// Rows are 16 points tall and 8 apart. The gap is drawn as padding inside each row, so a row's frame covers
     /// its highlight and scrolling a row into view shows all of it.
-    private func list(_ results: [PaneCommandSection]) -> some View {
+    private func list(_ results: [PaneCommandSection], selectedID: String?) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             ForEach(Array(results.enumerated()), id: \.offset) { _, section in
                 VStack(alignment: .leading, spacing: 0) {
@@ -251,7 +275,7 @@ struct PaneCommandPalette: View {
                             .padding(.vertical, 4)
                     }
                     ForEach(section.commands) { command in
-                        row(command)
+                        row(command, isSelected: selectedID == command.id)
                     }
                 }
             }
@@ -261,7 +285,7 @@ struct PaneCommandPalette: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func row(_ command: PaneCommand) -> some View {
+    private func row(_ command: PaneCommand, isSelected: Bool) -> some View {
         Button {
             run(command)
         } label: {
@@ -269,10 +293,16 @@ struct PaneCommandPalette: View {
                 if let icon = command.listIcon {
                     PaneIconView(icon)
                 }
-                Text(command.title)
-                    .foregroundStyle(Color.paneLabel)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 0) {
+                    Text(command.title)
+                        .foregroundStyle(Color.paneLabel)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    if let detail = command.detail {
+                        PaneCommandDetail(detail, gap: 8)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if let shortcut = command.shortcut {
                     HStack(spacing: 0) {
                         ForEach(Array(PaneShortcutGlyphs.glyphs(for: shortcut).enumerated()), id: \.offset) { _, glyph in
@@ -298,14 +328,14 @@ struct PaneCommandPalette: View {
         .disabled(!command.isEnabled)
         .opacity(command.isEnabled ? 1 : 0.4)
         .background {
-            if selectedID == command.id {
+            if isSelected {
                 RoundedRectangle(cornerRadius: 6)
                     .fill(Color.primary.opacity(0.06))
                     .padding(.horizontal, -8)
             }
         }
         .onHover { isHovering in
-            if isHovering, command.isEnabled { selectedID = command.id }
+            if isHovering, command.isEnabled { chosenID = command.id }
         }
         .id(command.id)
     }
@@ -323,13 +353,13 @@ struct PaneCommandPalette: View {
         command.action()
     }
 
-    private func submit(prompt: PaneCommandPrompt?, results: [PaneCommandSection]) {
+    private func submit(prompt: PaneCommandPrompt?, results: [PaneCommandSection], selectedID: String?) {
         if let command = results.flatMap(\.commands).first(where: { $0.id == selectedID }) {
             run(command)
         } else if let prompt, prompt.submit != nil {
             if onSubmit(prompt, query) {
                 query = ""
-                selectedID = nil
+                chosenID = nil
             } else {
                 // Text that is refused stays as it is, to be put right. Return selects all of a field's text
                 // on a Mac, where the next key would replace it, so the caret goes back after the text. The
@@ -343,18 +373,59 @@ struct PaneCommandPalette: View {
 
     private func finish() {
         query = ""
-        selectedID = nil
+        chosenID = nil
         onDismiss()
     }
 
-    private func moveSelection(by offset: Int, in results: [PaneCommandSection]) {
-        let commands = results.flatMap(\.commands).filter(\.isEnabled)
-        guard !commands.isEmpty else { return }
-        if let current = commands.firstIndex(where: { $0.id == selectedID }) {
-            selectedID = commands[min(max(current + offset, 0), commands.count - 1)].id
-        } else {
-            selectedID = (offset > 0 ? commands.first : commands.last)?.id
-        }
-        revealedID = selectedID
+    private func moveSelection(by offset: Int, from selectedID: String?, in results: [PaneCommandSection]) {
+        guard let moved = Self.selection(movedBy: offset, from: selectedID, in: results) else { return }
+        chosenID = moved
+        revealedID = moved
     }
+
+    /// The row an arrow key moves the selection to: `offset` rows on from the selected one among the rows
+    /// that can run, stopping at either end. With no row selected, down takes the first and up the last.
+    /// Nil when there is no row to select.
+    static func selection(movedBy offset: Int, from selected: String?, in results: [PaneCommandSection]) -> String? {
+        let commands = results.flatMap(\.commands).filter(\.isEnabled)
+        guard !commands.isEmpty else { return nil }
+        if let current = commands.firstIndex(where: { $0.id == selected }) {
+            return commands[min(max(current + offset, 0), commands.count - 1)].id
+        }
+        return (offset > 0 ? commands.first : commands.last)?.id
+    }
+}
+
+/// A command's detail in a row of a list, after its title: quieter than the title, and in what room the title
+/// leaves. When that is too little for all of it, it keeps its end, which for a path is the part nearest the
+/// file. When it is too little to say anything, it is left out, and the title has the row as it would with no
+/// detail.
+struct PaneCommandDetail: View {
+    private let detail: String
+    private let gap: CGFloat
+
+    /// - Parameter gap: How far the detail stands from the title, which it brings with it. Put it right
+    ///   after the title, with no spacing between them.
+    init(_ detail: String, gap: CGFloat) {
+        self.detail = detail
+        self.gap = gap
+    }
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            text.fixedSize().padding(.leading, gap)
+            text.frame(idealWidth: Self.leastWidth).padding(.leading, gap)
+            Color.clear.frame(width: 0, height: 0)
+        }
+    }
+
+    private var text: some View {
+        Text(detail)
+            .foregroundStyle(Color.paneSecondaryLabel)
+            .lineLimit(1)
+            .truncationMode(.head)
+    }
+
+    /// The least room a detail is cut short to fit.
+    private static let leastWidth: CGFloat = 48
 }

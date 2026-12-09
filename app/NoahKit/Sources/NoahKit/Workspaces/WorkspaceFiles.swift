@@ -18,6 +18,11 @@ public final class WorkspaceFiles: Identifiable {
     public private(set) var info: WorkspaceInfo
     /// What is directly inside the folder, for the command palette to offer.
     public private(set) var topLevel: [FileEntry] = []
+    /// Everything under the folder, for finding a file by name. It reads nothing until it is asked to
+    /// (`WorkspaceIndex.load`). Nil for a folder on another device, which can't be walked, and for one on a
+    /// phone or a tablet: only a Mac's host watches its folders, and an index that nothing brings up to date
+    /// would go on finding files that are gone.
+    public nonisolated let index: WorkspaceIndex?
 
     @ObservationIgnored private let session: any Session
     /// Where copies of another device's files are kept. Nil for a folder on this device.
@@ -52,6 +57,11 @@ public final class WorkspaceFiles: Identifiable {
         self.info = info
         self.session = session
         self.mirror = mirror
+        #if os(macOS)
+        self.index = mirror == nil ? WorkspaceIndex() : nil
+        #else
+        self.index = nil
+        #endif
         loadTopLevel()
     }
 
@@ -247,6 +257,7 @@ public final class WorkspaceFiles: Identifiable {
                 }
             }
         }
+        index?.noteChanges(in: folders, rescan: rescan, root: root)
         if rescan || folders.contains(WorkspacePath.root) {
             loadTopLevel()
         }

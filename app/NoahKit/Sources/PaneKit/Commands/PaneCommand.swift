@@ -21,6 +21,10 @@ public struct PaneCommand: Identifiable {
     /// Whether the command is the one in use among the choices it is listed with, such as the theme a file is
     /// read in. A list draws a tick for its icon, and a menu ticks it.
     public var isChosen = false
+    /// What tells the command from others with the same title, such as the folder a file is in. A list draws
+    /// it beside the title, quieter than the title, and gives it up first where there isn't room for both. A
+    /// menu leaves it out.
+    public var detail: String?
     public var action: @MainActor () -> Void
     /// The further input the command needs. Read when the command is chosen. Run a command with
     /// `PaneStore.run` so its prompt is shown; `action` is not called for a command that has one.
@@ -73,9 +77,10 @@ public struct PaneCommand: Identifiable {
     }
 
     /// What a menu lists under the command in place of showing its prompt, for a prompt that only offers
-    /// choices. Nil for a command with no prompt, or one whose prompt takes text.
+    /// choices. Nil for a command with no prompt, or one whose prompt takes text or searches: what a search
+    /// offers depends on what is typed, and a menu has nowhere to type.
     @MainActor var submenu: [PaneCommandSection]? {
-        guard let prompt = prompt?(), prompt.submit == nil else { return nil }
+        guard let prompt = prompt?(), prompt.submit == nil, prompt.search == nil else { return nil }
         let sections = prompt.sections.filter { !$0.commands.isEmpty }
         return sections.isEmpty ? nil : sections
     }
@@ -89,6 +94,15 @@ public struct PaneCommand: Identifiable {
 ///
 /// A prompt can have a `note`, a line of its own under the field that says something the person should keep in
 /// view while typing, such as where a new item will go. It stays whatever is typed.
+///
+/// A prompt with more to choose from than can be listed, such as every file under a folder, has a `search`
+/// in place of `sections`. It is given what was typed and returns the few choices to list for it:
+///
+/// ```swift
+/// PaneCommandPrompt(placeholder: "Title", search: { typed in
+///     [PaneCommandSection(commands: library.best(20, matching: PaneCommandQuery(typed)).map(openCommand))]
+/// })
+/// ```
 ///
 /// `submit` can refuse the text by throwing. The palette then stays on the prompt with the text as it was
 /// typed, and shows what a `PaneCommandRefusal` says under the field, below the note, until the text is edited:
@@ -115,19 +129,38 @@ public struct PaneCommandPrompt {
     /// cleared, so the text can be put right where it stands and given again. Throw a `PaneCommandRefusal`
     /// to choose what the palette says. Any other error is shown by its `localizedDescription`.
     public var submit: (@MainActor (String) throws -> Void)?
+    /// Finds the commands to choose from for the text typed so far, in place of narrowing `sections`. They
+    /// are listed as they are returned, so return them narrowed, best first, and no more of them than are
+    /// worth drawing. `PaneCommandQuery` ranks them the way the palette ranks its own. An empty text asks
+    /// what to list before anything is typed.
+    ///
+    /// The palette asks each time it draws, which is several times for each key, so keep what was found for
+    /// the text last asked about and hand that back. What is found may change while the text stays the same,
+    /// as when what is searched is still being read.
+    ///
+    /// A command whose prompt searches is never a submenu.
+    public var search: (@MainActor (String) -> [PaneCommandSection])?
 
     public init(
         placeholder: String = "",
         text: String = "",
         note: PaneLabel? = nil,
         sections: [PaneCommandSection] = [],
-        submit: (@MainActor (String) throws -> Void)? = nil
+        submit: (@MainActor (String) throws -> Void)? = nil,
+        search: (@MainActor (String) -> [PaneCommandSection])? = nil
     ) {
         self.placeholder = placeholder
         self.text = text
         self.note = note
         self.sections = sections
         self.submit = submit
+        self.search = search
+    }
+
+    /// The commands to list for what has been typed: what `search` finds, or `sections` narrowed to it.
+    @MainActor func results(matching query: String) -> [PaneCommandSection] {
+        if let search { return search(query) }
+        return PaneCommandFilter.results(in: sections, matching: query)
     }
 }
 
@@ -183,7 +216,7 @@ enum PaneCommandFilter {
     static func results(
         in sections: [PaneCommandSection], matching query: String, listing: Listing = .available
     ) -> [PaneCommandSection] {
-        let query = query.trimmingCharacters(in: .whitespaces)
+        let query = PaneCommandQuery(query)
         guard !query.isEmpty else {
             let available = filter(sections) { $0.isEnabled }
             guard listing == .suggested else { return available }
@@ -196,12 +229,11 @@ enum PaneCommandFilter {
             .flatMap(\.commands)
             .filter { seen.insert($0.id).inserted }
             .enumerated()
-            .compactMap { offset, command -> (command: PaneCommand, score: Int, offset: Int)? in
-                let scores = ([command.title] + command.keywords).compactMap { score(query, in: $0) }
-                guard let best = scores.max() else { return nil }
-                return (command, best, offset)
+            .compactMap { offset, command -> (command: PaneCommand, match: PaneCommandQuery.Match, offset: Int)? in
+                guard let match = query.match(title: command.title, keywords: command.keywords) else { return nil }
+                return (command, match, offset)
             }
-            .sorted { ($0.score, -$0.offset) > ($1.score, -$1.offset) }
+            .sorted { ($0.match, -$0.offset) > ($1.match, -$1.offset) }
             .map(\.command)
 
         return ranked.isEmpty ? [] : [PaneCommandSection(commands: ranked)]
@@ -215,32 +247,10 @@ enum PaneCommandFilter {
             .filter { !$0.commands.isEmpty }
     }
 
-    /// Scores how well `query` matches `text`, or nil when its letters do not appear in order. Matches at the
-    /// start of a word and runs of consecutive letters score higher.
+    /// Scores how well `query` matches `text`, or nil when its letters do not appear in order. See
+    /// `PaneCommandQuery.score(in:)`.
     static func score(_ query: String, in text: String) -> Int? {
-        let needle = Array(query.lowercased().filter { !$0.isWhitespace })
-        let haystack = Array(text.lowercased())
-        guard !needle.isEmpty else { return 0 }
-
-        var total = 0
-        var next = 0
-        var previousMatch: Int?
-        for (index, character) in haystack.enumerated() where next < needle.count && character == needle[next] {
-            total += 1
-            if index == 0 || !(haystack[index - 1].isLetter || haystack[index - 1].isNumber) {
-                total += 8
-            }
-            if let previousMatch, previousMatch == index - 1 {
-                total += 4
-            }
-            previousMatch = index
-            next += 1
-        }
-        guard next == needle.count else { return nil }
-        if haystack.starts(with: needle) {
-            total += 16
-        }
-        return total - haystack.count / 8
+        PaneCommandQuery(query).score(in: text)
     }
 }
 
