@@ -25,6 +25,10 @@ public struct PaneCommand: Identifiable {
     /// it beside the title, quieter than the title, and gives it up first where there isn't room for both. A
     /// menu leaves it out.
     public var detail: String?
+    /// The text the command stands for, such as a file's path, for a prompt whose field is completed with
+    /// the Tab key (`PaneCommandPrompt.completes`). Tab puts it in the field in place of what was typed, with
+    /// the caret after it. Nil for a command there is nothing to complete to.
+    public var completion: String?
     public var action: @MainActor () -> Void
     /// The further input the command needs. Read when the command is chosen. Run a command with
     /// `PaneStore.run` so its prompt is shown; `action` is not called for a command that has one.
@@ -104,6 +108,20 @@ public struct PaneCommand: Identifiable {
 /// })
 /// ```
 ///
+/// A prompt whose choices stand for text, as files stand for their paths, can have the Tab key complete what
+/// is typed (`completes`). Each choice says what it completes to (`PaneCommand.completion`), and Tab puts the
+/// selected choice's text in the field, where `search` is asked about it like any other text:
+///
+/// ```swift
+/// PaneCommandPrompt(placeholder: "Path", search: { typed in
+///     [PaneCommandSection(commands: shelf.books(under: typed).map { book in
+///         var command = openCommand(book)
+///         command.completion = book.path
+///         return command
+///     })]
+/// }, completes: true)
+/// ```
+///
 /// `submit` can refuse the text by throwing. The palette then stays on the prompt with the text as it was
 /// typed, and shows what a `PaneCommandRefusal` says under the field, below the note, until the text is edited:
 ///
@@ -140,6 +158,11 @@ public struct PaneCommandPrompt {
     ///
     /// A command whose prompt searches is never a submenu.
     public var search: (@MainActor (String) -> [PaneCommandSection])?
+    /// Whether the Tab key completes what is typed: it puts the selected choice's `completion` in the field,
+    /// with the caret after it. The selected choice is the one return would run. While this is set the field
+    /// keeps the key even when there is nothing to complete to, so Tab never moves the keyboard somewhere
+    /// else. A prompt that leaves it unset has nothing to do with Tab, which is then the field's own.
+    public var completes: Bool
 
     public init(
         placeholder: String = "",
@@ -147,7 +170,8 @@ public struct PaneCommandPrompt {
         note: PaneLabel? = nil,
         sections: [PaneCommandSection] = [],
         submit: (@MainActor (String) throws -> Void)? = nil,
-        search: (@MainActor (String) -> [PaneCommandSection])? = nil
+        search: (@MainActor (String) -> [PaneCommandSection])? = nil,
+        completes: Bool = false
     ) {
         self.placeholder = placeholder
         self.text = text
@@ -155,6 +179,7 @@ public struct PaneCommandPrompt {
         self.sections = sections
         self.submit = submit
         self.search = search
+        self.completes = completes
     }
 
     /// The commands to list for what has been typed: what `search` finds, or `sections` narrowed to it.

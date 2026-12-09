@@ -57,7 +57,7 @@ public final class WorkspaceIndex {
     @ObservationIgnored private var pending = Changes()
     @ObservationIgnored private var task: Task<Void, Never>?
     /// The last search and what it found, which is what the next one is given when nothing has changed.
-    @ObservationIgnored private var last: (text: String, limit: Int, generation: Int, found: [FileEntry])?
+    @ObservationIgnored private var last: (text: String, limit: Int, folder: String?, generation: Int, found: [FileEntry])?
 
     /// - Parameter limit: The most entries to keep.
     public init(limit: Int = WorkspaceIndex.limit) {
@@ -167,13 +167,16 @@ public final class WorkspaceIndex {
     /// in the folder. Nothing is found for an empty text.
     ///
     /// Asking again for the same text hands back what was found the first time, until the index changes.
-    public func search(_ text: String, limit: Int = 50) -> [FileEntry] {
+    ///
+    /// - Parameter folder: A folder to look below, in place of the whole workspace: only what is in the
+    ///   folders inside it is found, each by its path from that folder on (`Listing.best`).
+    public func search(_ text: String, limit: Int = 50, below folder: String? = nil) -> [FileEntry] {
         let listing = listing
-        if let last, last.text == text, last.limit == limit, last.generation == listing.generation {
+        if let last, last.text == text, last.limit == limit, last.folder == folder, last.generation == listing.generation {
             return last.found
         }
-        let found = listing.best(limit, matching: PaneCommandQuery(text))
-        last = (text, limit, listing.generation, found)
+        let found = listing.best(limit, matching: PaneCommandQuery(text), below: folder)
+        last = (text, limit, folder, listing.generation, found)
         return found
     }
 }
@@ -332,8 +335,15 @@ extension WorkspaceIndex {
         /// title is and its path as a keyword, and the better of the two is its match (`PaneCommandQuery.Match`).
         /// Of two that match equally, a file comes before a folder, and then the one nearer the top of the
         /// workspace. An empty query matches nothing.
-        public func best(_ limit: Int, matching query: PaneCommandQuery) -> [FileEntry] {
+        ///
+        /// - Parameter folder: A folder to look below. Only what is in the folders inside it is matched, at
+        ///   any depth, and not what is directly in it, which its own list has. A path is matched from that
+        ///   folder on, so the names of the folders leading to it earn nothing. Nil for the whole workspace.
+        public func best(_ limit: Int, matching query: PaneCommandQuery, below folder: String? = nil) -> [FileEntry] {
             guard !query.isEmpty, limit > 0 else { return [] }
+            // What the path of everything in the folder starts with, in the form `text` has it.
+            let prefix: [UInt8] = folder.map { $0.isEmpty ? [] : Array(PaneCommandQuery.folded($0).utf8) + [UInt8(ascii: "/")] } ?? []
+            let isBelow = folder != nil
             // The best so far, best first, with where each is in `entries`.
             var best: [(match: PaneCommandQuery.Match, isFile: Bool, index: Int)] = []
             best.reserveCapacity(limit + 1)
@@ -344,12 +354,17 @@ extension WorkspaceIndex {
                             guard let bytes = text.baseAddress else { return }
                             var index = 0
                             while index < names.count {
-                                let start = Int(starts[index])
+                                var start = Int(starts[index])
                                 let name = Int(names[index])
                                 let end = Int(starts[index + 1])
                                 let known = isASCII[index]
                                 let entry = index
                                 index += 1
+                                if isBelow {
+                                    // A name that starts right after the folder's path is directly in it.
+                                    guard name > start + prefix.count, memcmp(bytes + start, prefix, prefix.count) == 0 else { continue }
+                                    start += prefix.count
+                                }
                                 // The name is part of the path, so what the path doesn't match the name doesn't.
                                 guard let pathScore = query.score(
                                     inFolded: UnsafeBufferPointer(start: bytes + start, count: end - start),

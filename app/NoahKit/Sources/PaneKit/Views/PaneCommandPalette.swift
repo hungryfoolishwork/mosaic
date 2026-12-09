@@ -15,6 +15,9 @@ import SwiftUI
 /// A prompt that searches (`PaneCommandPrompt.search`) is asked for its results each time the palette draws.
 /// They can arrive, or change, with no key pressed, so the row return runs is worked out from what is listed
 /// now (`selection(_:in:isTyping:)`).
+///
+/// In a prompt that completes (`PaneCommandPrompt.completes`), Tab puts the text the selected row stands for
+/// in the field, which is the row return would run. Everywhere else Tab is left to the field.
 struct PaneCommandPalette: View {
     /// Where a palette is showing.
     enum Placement {
@@ -54,6 +57,8 @@ struct PaneCommandPalette: View {
     /// What the delete key sends on a Mac keyboard. `KeyEquivalent.delete` is the backspace character, which
     /// a hardware keyboard sends instead.
     private static let backspace = KeyEquivalent("\u{7F}")
+    /// What Tab sends while Shift is held.
+    private static let backTab = KeyEquivalent("\u{19}")
 
     /// A palette standing in for content lists suggestions and stays put.
     private var isInline: Bool { placement != .floating }
@@ -213,6 +218,15 @@ struct PaneCommandPalette: View {
                 .onKeyPress(keys: [.delete, Self.backspace]) { _ in
                     guard promptID != nil, query.isEmpty else { return .ignored }
                     promptID = nil
+                    return .handled
+                }
+                .onKeyPress(keys: [.tab, Self.backTab]) { press in
+                    // Only a prompt that completes has the key. It keeps it with nothing to complete to, and
+                    // with Shift held, so the keyboard never leaves a path that is half typed.
+                    guard Self.keepsTab(for: prompt) else { return .ignored }
+                    if press.key == .tab, !press.modifiers.contains(.shift) {
+                        complete(to: selectedID, in: results)
+                    }
                     return .handled
                 }
         }
@@ -375,6 +389,35 @@ struct PaneCommandPalette: View {
         query = ""
         chosenID = nil
         onDismiss()
+    }
+
+    /// Puts the text the selected row stands for in the field, with the caret after it, so what is typed next
+    /// carries on from it. The new text is narrowed by like any other, and its best match is selected.
+    private func complete(to selectedID: String?, in results: [PaneCommandSection]) {
+        guard let completion = Self.completion(of: selectedID, in: results, replacing: query) else { return }
+        query = completion
+        selection = TextSelection(insertionPoint: completion.endIndex)
+    }
+
+    /// Whether Tab is the palette's to answer: only in a prompt that completes with it. In every other prompt,
+    /// and with no prompt showing, the key is the field's own.
+    static func keepsTab(for prompt: PaneCommandPrompt?) -> Bool {
+        prompt?.completes == true
+    }
+
+    /// What Tab puts in the field: the completion of the selected row, which is the row return would run.
+    /// Nil when no row is selected, when the selected row has nothing to complete to, and when the field
+    /// already holds it.
+    ///
+    /// - Parameters:
+    ///   - selected: The ID of the selected row (`selection(_:in:isTyping:)`).
+    ///   - text: What is in the field.
+    static func completion(of selected: String?, in results: [PaneCommandSection], replacing text: String) -> String? {
+        guard let selected,
+              let command = results.lazy.flatMap(\.commands).first(where: { $0.id == selected && $0.isEnabled }),
+              let completion = command.completion, completion != text
+        else { return nil }
+        return completion
     }
 
     private func moveSelection(by offset: Int, from selectedID: String?, in results: [PaneCommandSection]) {

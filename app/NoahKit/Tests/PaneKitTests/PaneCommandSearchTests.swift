@@ -219,6 +219,65 @@ import Testing
         #expect(PaneCommandPalette.selection(movedBy: 1, from: nil, in: []) == nil)
     }
 
+    /// A choice that stands for text, which Tab can complete to.
+    func choice(_ title: String, completion: String, enabled: Bool = true) -> PaneCommand {
+        var command = choice(title, enabled: enabled)
+        command.completion = completion
+        return command
+    }
+
+    @Test func tabCompletesWhatIsTypedToTheSelectedRow() {
+        let results = [
+            PaneCommandSection(commands: [choice("Off", completion: "off/", enabled: false), choice("Books", completion: "Books/")]),
+            PaneCommandSection("More", commands: [choice("notes.md", completion: "Books/notes.md"), choice("Plain")]),
+        ]
+        let complete = { (selected: String?, text: String) in
+            PaneCommandPalette.completion(of: selected, in: results, replacing: text)
+        }
+        // The row the arrow keys or the pointer chose, in any section.
+        #expect(complete("Books", "bo") == "Books/")
+        #expect(complete("notes.md", "bo") == "Books/notes.md")
+        // With no row chosen it is the best match, which typing selected and return would run.
+        let best = PaneCommandPalette.selection(nil, in: results, isTyping: true)
+        #expect(best == "Books" && complete(best, "bo") == "Books/")
+
+        // Nothing to complete to: no row selected, as before anything is typed, a row that stands for no
+        // text, one that can't run or isn't listed, and a field that already holds the row's text.
+        #expect(complete(PaneCommandPalette.selection(nil, in: results, isTyping: false), "") == nil)
+        #expect(complete("Plain", "pl") == nil)
+        #expect(complete("Off", "of") == nil)
+        #expect(complete("Gone", "go") == nil)
+        #expect(complete("Books", "Books/") == nil)
+        #expect(PaneCommandPalette.completion(of: "Books", in: [], replacing: "bo") == nil)
+    }
+
+    @Test func tabIsThePalettesOnlyInAPromptThatCompletes() throws {
+        // A command and a prompt complete nothing unless they say so.
+        #expect(choice("Plain").completion == nil)
+        #expect(!PaneCommandPrompt().completes)
+
+        // The palette with no prompt showing, and every kind of prompt there was before: one that takes
+        // text, one that offers choices, and one that searches. Tab is the field's own in each.
+        let library = Library()
+        library.found = [PaneCommandSection(commands: [choice("Books", completion: "Books/")])]
+        #expect(!PaneCommandPalette.keepsTab(for: nil))
+        #expect(!PaneCommandPalette.keepsTab(for: PaneCommandPrompt(placeholder: "Name") { _ in }))
+        #expect(!PaneCommandPalette.keepsTab(for: PaneCommandPrompt(sections: library.found)))
+        // Not even with rows that stand for text: it is the prompt that says Tab completes.
+        #expect(!PaneCommandPalette.keepsTab(for: try #require(library.command().prompt?())))
+        #expect(library.asked.isEmpty, "Nothing is searched to find that out")
+
+        // A prompt that completes keeps the key whatever it lists, so with nothing to complete to the
+        // keyboard still stays in the field.
+        let completing = PaneCommandPrompt(placeholder: "Path", search: { _ in [] }, completes: true)
+        #expect(PaneCommandPalette.keepsTab(for: completing))
+        #expect(PaneCommandPalette.completion(of: nil, in: completing.results(matching: "nope/"), replacing: "nope/") == nil)
+
+        // Completing changes nothing else about a prompt: it searches, and is never a submenu.
+        let command = PaneCommand(id: "go", title: "Go") { completing }
+        #expect(command.submenu == nil)
+    }
+
     #if os(macOS)
     /// The palette listing one command, drawn into a bitmap.
     private func draw(_ command: PaneCommand) async throws -> NSBitmapImageRep {
