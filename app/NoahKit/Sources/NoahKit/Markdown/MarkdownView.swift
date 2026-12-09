@@ -38,6 +38,9 @@ struct MarkdownStyle {
     var isItalic = false
     /// How many lists deep the block is.
     var listDepth = 0
+    /// Whether the blocks are only as wide as what is in them, as a chat bubble is. A page's blocks fill its
+    /// column of text. With no column to wrap to, a table that is too wide scrolls sideways.
+    var fitsContent = false
     var link: (URL) -> URL?
     var image: (String) -> URL?
 
@@ -60,6 +63,8 @@ struct MarkdownBlocks: View {
     var body: some View {
         if isLazy {
             LazyVStack(alignment: .leading, spacing: 0) { rows }
+        } else if style.fitsContent {
+            MarkdownFittedColumn { rows }
         } else {
             VStack(alignment: .leading, spacing: 0) { rows }
         }
@@ -69,7 +74,7 @@ struct MarkdownBlocks: View {
         ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
             MarkdownBlockView(block: block, style: style)
                 .padding(.top, index == 0 ? 0 : spacing(before: block, after: blocks[index - 1]))
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: style.fitsContent ? nil : .infinity, alignment: .leading)
         }
     }
 
@@ -77,13 +82,44 @@ struct MarkdownBlocks: View {
     private func spacing(before block: MarkdownBlock, after previous: MarkdownBlock) -> CGFloat {
         let theme = style.theme
         if case .heading(let level, _) = block.content {
-            return theme.em(level <= 2 ? 2 : 1.6)
+            return theme.em((level <= 2 ? 2 : 1.6) * theme.blockSpacing)
         }
         if case .heading(let level, _) = previous.content {
             // A title gets a little more room under it than a section heading.
-            return theme.em(level == 1 ? 1 : 0.7)
+            return theme.em((level == 1 ? 1 : 0.7) * theme.blockSpacing)
         }
-        return theme.em(isTight ? 0.4 : 0.95)
+        return theme.em((isTight ? 0.4 : 0.95) * theme.blockSpacing)
+    }
+}
+
+/// A column only as wide as its widest block needs, up to the width on offer, with every block given that
+/// width. It keeps a chat bubble as small as what it says, while the ground of a code block and the line of a
+/// rule still run from one side of it to the other.
+private struct MarkdownFittedColumn: Layout {
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let offered = proposal.width ?? .infinity
+        let width = subviews.reduce(0) { width, block in
+            // A block that fits on offer is as wide as it likes. One that doesn't says what it takes of the
+            // offer: text wraps and takes a little less, and what scrolls takes it all.
+            let ideal = block.sizeThatFits(.unspecified).width
+            let needed = ideal <= offered
+                ? ideal : min(block.sizeThatFits(ProposedViewSize(width: offered, height: nil)).width, offered)
+            return max(width, needed)
+        }
+        let height = subviews.reduce(0) { height, block in
+            height + block.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let column = ProposedViewSize(width: bounds.width, height: nil)
+        var top = bounds.minY
+        for block in subviews {
+            block.place(at: CGPoint(x: bounds.minX, y: top), anchor: .topLeading, proposal: column)
+            top += block.sizeThatFits(column).height
+        }
     }
 }
 
@@ -117,7 +153,7 @@ struct MarkdownBlockView: View {
             Rectangle()
                 .fill(Color.primary.opacity(0.14))
                 .frame(height: 1)
-                .padding(.vertical, theme.em(0.5))
+                .padding(.vertical, theme.em(0.5 * theme.blockSpacing))
         }
     }
 
@@ -183,7 +219,7 @@ private struct MarkdownListView: View {
         var inner = style
         inner.listDepth += 1
 
-        return VStack(alignment: .leading, spacing: theme.em(0.4)) {
+        return VStack(alignment: .leading, spacing: theme.em(0.4 * theme.blockSpacing)) {
             ForEach(list.items) { item in
                 // The marker lines up with the first line of the item's text.
                 HStack(alignment: .firstTextBaseline, spacing: theme.em(0.5)) {
@@ -229,18 +265,39 @@ private struct MarkdownListView: View {
 // MARK: Tables
 
 /// A table as wide as its contents, up to the width of the column of text. Past that, cells wrap.
+///
+/// Where blocks fit their content there is no column to wrap to. The table is drawn whole while it fits. When
+/// it doesn't, its longest cells wrap, and if it is still too wide it scrolls sideways.
 private struct MarkdownTableView: View {
     let table: MarkdownTable
     let style: MarkdownStyle
 
-    var body: some View {
-        let theme = style.theme
-        let line = Color.primary.opacity(0.14)
+    private var line: Color { Color.primary.opacity(0.14) }
 
+    /// The widest a cell gets in a table that was too wide to draw whole.
+    private var cellWidth: CGFloat { style.theme.em(15) }
+
+    var body: some View {
+        if style.fitsContent {
+            ViewThatFits(in: .horizontal) {
+                grid()
+                grid(cellWidth: cellWidth)
+                    .fixedSize(horizontal: true, vertical: false)
+                ScrollView(.horizontal) {
+                    grid(cellWidth: cellWidth)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            }
+        } else {
+            grid()
+        }
+    }
+
+    private func grid(cellWidth: CGFloat? = nil) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow(alignment: .firstTextBaseline) {
                 ForEach(Array(table.header.enumerated()), id: \.offset) { column, text in
-                    cell(text, column: column, weight: .semibold)
+                    cell(text, column: column, weight: .semibold, width: cellWidth)
                 }
             }
             ForEach(Array(table.rows.enumerated()), id: \.offset) { index, row in
@@ -250,16 +307,16 @@ private struct MarkdownTableView: View {
                     .gridCellUnsizedAxes(.horizontal)
                 GridRow(alignment: .firstTextBaseline) {
                     ForEach(Array(row.enumerated()), id: \.offset) { column, text in
-                        cell(text, column: column, weight: .regular)
+                        cell(text, column: column, weight: .regular, width: cellWidth)
                     }
                 }
             }
         }
-        .padding(.vertical, theme.em(0.15))
+        .padding(.vertical, style.theme.em(0.15))
         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(line) }
     }
 
-    private func cell(_ text: AttributedString, column: Int, weight: Font.Weight) -> some View {
+    private func cell(_ text: AttributedString, column: Int, weight: Font.Weight, width: CGFloat?) -> some View {
         let theme = style.theme
         let alignment = table.alignments.indices.contains(column) ? table.alignments[column] : .leading
         let horizontal: HorizontalAlignment = switch alignment {
@@ -272,13 +329,40 @@ private struct MarkdownTableView: View {
         case .center: .center
         case .trailing: .trailing
         }
-        return Text(style.text(text, size: (theme.bodySize * 0.92).rounded(), weight: weight))
+        let text = Text(style.text(text, size: (theme.bodySize * 0.92).rounded(), weight: weight))
             .lineSpacing(theme.lineSpacing * 0.5)
             .multilineTextAlignment(textAlignment)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, theme.em(0.8))
-            .padding(.vertical, theme.em(0.45))
-            .gridColumnAlignment(horizontal)
+        return Group {
+            if let width {
+                MarkdownCellWidth(width: width) { text }
+            } else {
+                text
+            }
+        }
+        .padding(.horizontal, theme.em(0.8))
+        .padding(.vertical, theme.em(0.45))
+        .gridColumnAlignment(horizontal)
+    }
+}
+
+/// Keeps a table's cell to a width: its text wraps there, and a cell with less to say is no wider than that.
+///
+/// The cell says how tall its wrapped text is even when it is asked with no width in mind, which is how a
+/// table that scrolls sideways asks. A frame with a widest width answers with the height of one long line.
+private struct MarkdownCellWidth: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(wrapped(proposal)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: wrapped(ProposedViewSize(bounds.size)))
+    }
+
+    private func wrapped(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: min(proposal.width ?? width, width), height: nil)
     }
 }
 
