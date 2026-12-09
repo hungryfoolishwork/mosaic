@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The command palette: a field that filters commands, with the results listed below it.
@@ -18,6 +19,13 @@ import SwiftUI
 ///
 /// In a prompt that completes (`PaneCommandPrompt.completes`), Tab puts the text the selected row stands for
 /// in the field, which is the row return would run. Everywhere else Tab is left to the field.
+///
+/// What a key does is worked out when it is pressed, from the palette's state as it is then (`listing`), and
+/// never from what the palette had listed or selected when it was last drawn: two keys can arrive between
+/// one drawing and the next. Return has a further step. SwiftUI keeps the action a text field was given for
+/// return until the field itself next changes, however often the palette around it is drawn again, so that
+/// action is often one an earlier drawing made, with the sections and bindings of that time. It only passes
+/// return on (`returns`), to the palette as it was last drawn.
 struct PaneCommandPalette: View {
     /// Where a palette is showing.
     enum Placement {
@@ -47,11 +55,14 @@ struct PaneCommandPalette: View {
     @State private var query = ""
     /// Where the caret is in the field, which is how it is put back after text that a prompt refused.
     @State private var selection: TextSelection?
-    /// The row the arrow keys, the pointer or the typing last chose. It may have left the list since: `body`
-    /// works out the row that is selected now.
-    @State private var chosenID: String?
+    /// The row the arrow keys or the pointer last chose, and the text it was chosen in. It may have left the
+    /// list since: `listing` works out the row that is selected now.
+    @State private var chosen: (id: String, text: String)?
     /// The row to scroll into view. Only the arrow keys set it, so pointing at a row doesn't move the list.
     @State private var revealedID: String?
+    /// Each press of return in the field, passed on from the field's own action to the palette as it was
+    /// last drawn.
+    @State private var returns = PassthroughSubject<Void, Never>()
     @FocusState private var isFieldFocused: Bool
 
     /// What the delete key sends on a Mac keyboard. `KeyEquivalent.delete` is the backspace character, which
@@ -68,15 +79,27 @@ struct PaneCommandPalette: View {
         return sections.lazy.flatMap(\.commands).first { $0.id == promptID && $0.isEnabled && $0.prompt != nil }
     }
 
+    /// The row that was chosen, for as long as the text is the text it was chosen in. Typing makes the best
+    /// match the one to run again, from the letter that is typed and not from when the palette next draws.
+    private var chosenID: String? {
+        chosen?.text == query ? chosen?.id : nil
+    }
+
+    /// The prompt that is showing, the rows that are listed and the row that is selected, as the palette's
+    /// state stands when this is asked. `body` draws them, and each key asks again when it is pressed.
+    private var listing: (prompt: PaneCommandPrompt?, results: [PaneCommandSection], selectedID: String?) {
+        let prompt = promptCommand?.prompt?()
+        let results = results(for: prompt)
+        return (prompt, results, Self.selection(chosenID, in: results, isTyping: isTyping(for: prompt)))
+    }
+
     var body: some View {
         let command = promptCommand
-        let prompt = command?.prompt?()
-        let results = results(for: prompt)
-        let selectedID = Self.selection(chosenID, in: results, isTyping: isTyping(for: prompt))
+        let (prompt, results, selectedID) = listing
         let shape = RoundedRectangle(cornerRadius: PaneMetrics.paletteRadius, style: .continuous)
 
         VStack(spacing: 8) {
-            field(command: command, prompt: prompt, results: results, selectedID: selectedID)
+            field(command: command, placeholder: prompt?.placeholder ?? placeholder)
             if let prompt, prompt.note != nil || refusal != nil {
                 // The note keeps its place under the field, and a refusal comes and goes below it.
                 VStack(spacing: 0) {
@@ -128,12 +151,13 @@ struct PaneCommandPalette: View {
         }
         .onChange(of: promptID) {
             query = promptCommand?.prompt?().text ?? ""
-            chosenID = nil
+            chosen = nil
         }
         .onChange(of: query) {
             // Typing selects the best match, so return runs it straight away. A prompt that takes the text
-            // itself leaves the choice to the arrow keys.
-            chosenID = nil
+            // itself leaves the choice to the arrow keys. A row chosen in the text as it is now was chosen
+            // after the typing, and stays. Any other is forgotten, so it doesn't come back with its text.
+            if chosen?.text != query { chosen = nil }
             // What a prompt said was about the text as it was.
             if refusal != nil { refusal = nil }
         }
@@ -167,12 +191,11 @@ struct PaneCommandPalette: View {
 
     // MARK: Field
 
-    private func field(
-        command: PaneCommand?, prompt: PaneCommandPrompt?, results: [PaneCommandSection], selectedID: String?
-    ) -> some View {
-        let placeholder = prompt?.placeholder ?? placeholder
-
-        return HStack(spacing: 0) {
+    /// The field, with the prompt's command ahead of the text as a token.
+    ///
+    /// None of its actions is handed what is listed or selected: each asks for it when it runs (`listing`).
+    private func field(command: PaneCommand?, placeholder: String) -> some View {
+        HStack(spacing: 0) {
             if let command {
                 Text(command.title)
                     .foregroundStyle(.white)
@@ -196,13 +219,14 @@ struct PaneCommandPalette: View {
                 .foregroundStyle(Color.paneLabel)
                 .focused($isFieldFocused)
                 .frame(height: 24)
-                .onSubmit { submit(prompt: prompt, results: results, selectedID: selectedID) }
+                .onSubmit { returns.send() }
+                .onReceive(returns) { submit() }
                 .onKeyPress(.downArrow) {
-                    moveSelection(by: 1, from: selectedID, in: results)
+                    moveSelection(by: 1)
                     return .handled
                 }
                 .onKeyPress(.upArrow) {
-                    moveSelection(by: -1, from: selectedID, in: results)
+                    moveSelection(by: -1)
                     return .handled
                 }
                 .onKeyPress(.escape) {
@@ -223,9 +247,9 @@ struct PaneCommandPalette: View {
                 .onKeyPress(keys: [.tab, Self.backTab]) { press in
                     // Only a prompt that completes has the key. It keeps it with nothing to complete to, and
                     // with Shift held, so the keyboard never leaves a path that is half typed.
-                    guard Self.keepsTab(for: prompt) else { return .ignored }
+                    guard Self.keepsTab(for: promptCommand?.prompt?()) else { return .ignored }
                     if press.key == .tab, !press.modifiers.contains(.shift) {
-                        complete(to: selectedID, in: results)
+                        complete()
                     }
                     return .handled
                 }
@@ -349,7 +373,7 @@ struct PaneCommandPalette: View {
             }
         }
         .onHover { isHovering in
-            if isHovering, command.isEnabled { chosenID = command.id }
+            if isHovering, command.isEnabled { chosen = (command.id, query) }
         }
         .id(command.id)
     }
@@ -367,13 +391,16 @@ struct PaneCommandPalette: View {
         command.action()
     }
 
-    private func submit(prompt: PaneCommandPrompt?, results: [PaneCommandSection], selectedID: String?) {
+    /// What return does: runs the selected row, or with none selected gives a prompt that takes text what
+    /// was typed.
+    private func submit() {
+        let (prompt, results, selectedID) = listing
         if let command = results.flatMap(\.commands).first(where: { $0.id == selectedID }) {
             run(command)
         } else if let prompt, prompt.submit != nil {
             if onSubmit(prompt, query) {
                 query = ""
-                chosenID = nil
+                chosen = nil
             } else {
                 // Text that is refused stays as it is, to be put right. Return selects all of a field's text
                 // on a Mac, where the next key would replace it, so the caret goes back after the text. The
@@ -387,13 +414,14 @@ struct PaneCommandPalette: View {
 
     private func finish() {
         query = ""
-        chosenID = nil
+        chosen = nil
         onDismiss()
     }
 
     /// Puts the text the selected row stands for in the field, with the caret after it, so what is typed next
     /// carries on from it. The new text is narrowed by like any other, and its best match is selected.
-    private func complete(to selectedID: String?, in results: [PaneCommandSection]) {
+    private func complete() {
+        let (_, results, selectedID) = listing
         guard let completion = Self.completion(of: selectedID, in: results, replacing: query) else { return }
         query = completion
         selection = TextSelection(insertionPoint: completion.endIndex)
@@ -420,9 +448,11 @@ struct PaneCommandPalette: View {
         return completion
     }
 
-    private func moveSelection(by offset: Int, from selectedID: String?, in results: [PaneCommandSection]) {
+    /// Moves the selection `offset` rows on from the row that is selected now.
+    private func moveSelection(by offset: Int) {
+        let (_, results, selectedID) = listing
         guard let moved = Self.selection(movedBy: offset, from: selectedID, in: results) else { return }
-        chosenID = moved
+        chosen = (moved, query)
         revealedID = moved
     }
 

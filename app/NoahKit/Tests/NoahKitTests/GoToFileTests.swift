@@ -1064,11 +1064,10 @@ extension TextViewerTests {
     /// palette opening its file.
     ///
     /// It is a part of `TextViewerTests` because it uses that suite's window, which only one test at a time
-    /// can have. See `NewItems` for what typing into the palette's field takes in a test. The arrow keys are
-    /// not pressed here: a key made up by a test doesn't reach the palette's field as an arrow key, so which
-    /// row they choose is tested as values, in PaneKit's `PaneCommandSearchTests`. Tab is not pressed either,
-    /// for the same reason: sent to the field, its editor or the window, it is only ever the field's own Tab.
-    /// What it completes to is tested as values, there and in `GoToPathTests`.
+    /// can have. See `NewItems` for what typing into the palette's field takes in a test. The arrow keys and
+    /// Tab are pressed here as Return is, and get to the palette's field because the window hands them on
+    /// itself (`TypingWindow`). What the palette does with each key, whatever it lists, is tested in
+    /// PaneKit's `PaneCommandPaletteKeyTests`.
     @MainActor
     @Suite struct GoToFiles {
 
@@ -1110,6 +1109,71 @@ extension TextViewerTests {
             #expect(hosted.panes.tab?.panes.count == 1)
             // With the viewer the pane gives a text file, which is the editor.
             _ = try await hosted.waitForEditor(showing: "held")
+        }
+
+        @Test func theRowTheArrowKeysChoseIsTheFileReturnOpens() async throws {
+            let hosted = try await TextViewerTests().host(showing: .folder(WorkspacePath.root))
+            try await hosted.settle()
+            let state = hosted.state
+            let command = try #require(state.goToFileCommand)
+            await state.workspace?.index?.settle()
+
+            try await hosted.waitForTurn()
+            hosted.panes.run(command)
+            let field = try await hosted.waitForPaletteField()
+
+            // A name that more than one file matches. Typing selects the best of them.
+            try await hosted.resume(field)
+            try await hosted.type("txt")
+            try await hosted.settle()
+            #expect(field.stringValue == "txt")
+            let rows = state.goToFileRows(for: "txt", in: try #require(state.workspace))
+            try #require(rows.count == 3)
+            let chosen = try #require(rows[1].completion)
+            #expect(rows[0].completion != chosen)
+
+            // Down moves to the next, and that is the file return opens.
+            try await hosted.resume(field)
+            try await hosted.press(TextViewerTests.down)
+            try await hosted.resume(field)
+            try await hosted.press(TextViewerTests.return)
+            #expect(hosted.panes.focusedPane?.route == .file(chosen))
+            #expect(!hosted.panes.isPalettePresented)
+            #expect(hosted.panes.tab?.panes.count == 1)
+        }
+
+        @Test func tabCompletesToTheRowTheArrowKeysChoseAndReturnOpensIt() async throws {
+            let hosted = try await TextViewerTests().host(showing: .file("notes.txt"))
+            try await hosted.settle()
+            let state = hosted.state
+            let command = try #require(state.goToFileCommand)
+            await state.workspace?.index?.settle()
+
+            try await hosted.waitForTurn()
+            hosted.panes.run(command)
+            let field = try await hosted.waitForPaletteField()
+
+            // The best match for what is typed, which is the folder.
+            try await hosted.resume(field)
+            try await hosted.type("dr")
+            try await hosted.settle()
+            try await hosted.resume(field)
+            try await hosted.press(TextViewerTests.tab)
+            #expect(field.stringValue == "Drafts/")
+            #expect(field.currentEditor() != nil, "Tab leaves the keyboard in the field")
+            #expect(state.goToFileRows(for: "Drafts/", in: try #require(state.workspace)).map(\.title) == ["Drafts", "held.txt"])
+
+            // The path selects the folder's own row. Down is the file in it, and Tab completes to that.
+            try await hosted.resume(field)
+            try await hosted.press(TextViewerTests.down)
+            try await hosted.resume(field)
+            try await hosted.press(TextViewerTests.tab)
+            #expect(field.stringValue == "Drafts/held.txt")
+
+            try await hosted.resume(field)
+            try await hosted.press(TextViewerTests.return)
+            #expect(hosted.panes.focusedPane?.route == .file("Drafts/held.txt"))
+            #expect(!hosted.panes.isPalettePresented)
         }
 
         @Test func aPathTypedIntoThePromptOpensTheFolderItEndsAt() async throws {
