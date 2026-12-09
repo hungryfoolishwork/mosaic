@@ -45,12 +45,6 @@ public struct Workspace<Route: PaneRoute>: Identifiable, Hashable, Codable, Send
         }
     }
 
-    public mutating func closeOtherTabs(keeping id: UUID) {
-        guard tab(id) != nil else { return }
-        tabs.removeAll { $0.id != id }
-        selectedTabID = id
-    }
-
     public mutating func selectTab(_ id: UUID) {
         guard tab(id) != nil else { return }
         selectedTabID = id

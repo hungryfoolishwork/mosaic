@@ -187,10 +187,6 @@ public final class PaneStore<Route: PaneRoute> {
         }
     }
 
-    public func closeOtherTabs(keeping id: UUID) {
-        updateWorkspace { $0.closeOtherTabs(keeping: id) }
-    }
-
     public func selectTab(_ id: UUID) {
         guard workspace?.selectedTabID != id else { return }
         updateWorkspace { $0.selectTab(id) }

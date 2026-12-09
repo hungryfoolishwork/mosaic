@@ -3,6 +3,7 @@
 - [ ] Search and open file with Command+P
 - [ ] Optionally open tab or pane as a new window
 - [ ] Enhance pane selection state
+- [ ] Create a CLI so agents can control the app
 
 ## Done
 

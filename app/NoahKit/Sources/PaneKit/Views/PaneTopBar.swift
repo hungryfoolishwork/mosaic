@@ -229,8 +229,7 @@ private struct PaneTabBar<Route: PaneRoute>: View {
                             }
                             store.renamingTabID = nil
                         },
-                        onClose: { store.closeTab(tab.id) },
-                        onCloseOthers: { store.closeOtherTabs(keeping: tab.id) }
+                        onClose: { store.closeTab(tab.id) }
                     )
                     .offset(x: reorder?.offset(at: index) ?? 0)
                     .zIndex(isDragged ? 1 : 0)
@@ -398,7 +397,6 @@ private struct PaneTabItem: View {
     /// Called with the new title, or nil when the edit was cancelled.
     let onRename: (String?) -> Void
     let onClose: () -> Void
-    let onCloseOthers: () -> Void
 
     @State private var draft = ""
     @State private var isHovering = false
@@ -453,8 +451,6 @@ private struct PaneTabItem: View {
             Button("Rename…", action: onBeginRename)
             Divider()
             Button("Close Tab", action: onClose)
-            Button("Close Other Tabs", action: onCloseOthers)
-                .disabled(!canCloseOthers)
         }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

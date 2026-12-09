@@ -911,14 +911,6 @@ import Testing
         store.newTab()
         #expect(store.showsTopBar)
         #expect(store.showsTabBar)
-
-        // Down to one tab again, and that tab is empty, so there is no pane to take the bar's place.
-        store.closeOtherTabs(keeping: store.tab!.id)
-        #expect(store.showsTopBar)
-        #expect(!store.showsTabBar)
-
-        store.open("b")
-        #expect(!store.showsTopBar)
     }
 
     @Test func aTabBeingRenamedInTheTabBarBringsTheBarBack() {

@@ -140,7 +140,7 @@ import Testing
         try scratch.write("# B\n", to: "b.md")
         try scratch.write("plain\n", to: "a.txt")
         try scratch.write(Data([0x00, 0x01, 0x02]), to: "broken.md")
-        try #require(await state.openWorkspace(at: scratch.url))
+        _ = try #require(await state.openWorkspace(at: scratch.url))
         return (state, scratch)
     }
 

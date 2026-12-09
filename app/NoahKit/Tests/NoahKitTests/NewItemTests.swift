@@ -550,7 +550,7 @@ import Testing
 
         // Its own folder, on this device, has both.
         let own = try Scratch()
-        try #require(await phone.openWorkspace(at: own.url))
+        _ = try #require(await phone.openWorkspace(at: own.url))
         #expect(phone.workspace?.isLocal == true)
         #expect(phone.newItemCommands.map(\.title) == ["New File", "New Folder"])
     }
@@ -642,7 +642,7 @@ import Testing
         let scratch = try Scratch()
 
         let first = AppState(restoringFrom: defaults)
-        try #require(await first.openWorkspace(at: scratch.url))
+        _ = try #require(await first.openWorkspace(at: scratch.url))
         try submit("notes.md", to: .file, in: first)
         #expect(try await focusedViewer(in: first) == "text")
         first.savePanesNow()
@@ -662,7 +662,7 @@ import Testing
 
         let other = try Scratch()
         try other.write("# Other\n", to: "notes.md")
-        try #require(await state.openWorkspace(at: other.url))
+        _ = try #require(await state.openWorkspace(at: other.url))
         state.panes.open(.file("notes.md"))
         #expect(try await focusedViewer(in: state) == "markdown")
     }
