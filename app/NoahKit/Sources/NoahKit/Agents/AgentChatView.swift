@@ -15,6 +15,8 @@ struct AgentChatView: View {
     let context: PaneContext<Route>
 
     @FocusState private var isWriting: Bool
+    /// The agent's messages as they have been read, kept while the conversation is on show.
+    @State private var documents = MessageDocuments()
 
     var body: some View {
         layout
@@ -69,7 +71,7 @@ struct AgentChatView: View {
                             Task { await chat.decide(message, allow: allow) }
                         }
                     } else {
-                        MessageBubble(message: message)
+                        MessageBubble(message: message, documents: documents)
                     }
                 }
                 if !chat.choices.isEmpty {
@@ -280,6 +282,8 @@ struct AgentChatView: View {
         static let radius: CGFloat = 24
         /// The space inside a bubble, around its text.
         static let padding = CGSize(width: 16, height: 12)
+        /// The size of a message's text before the reader's choice of text size is applied: the system's body.
+        static let textSize: CGFloat = 17
         /// How strong an agent's words are, as a share of the label color.
         static let textOpacity = 1.0
         /// The space between a time and the message under it, on top of the space between messages.
@@ -291,6 +295,8 @@ struct AgentChatView: View {
         static let radius: CGFloat = 16
         /// The space inside a bubble, around its text.
         static let padding = CGSize(width: 12, height: 8)
+        /// The size of a message's text: the system's body.
+        static let textSize: CGFloat = 13
         /// How strong an agent's words are, as a share of the label color.
         static let textOpacity = 0.85
         /// The space between a time and the message under it, on top of the space between messages.
@@ -332,6 +338,7 @@ private struct Timestamp: View {
 /// One message: the owner's on the trailing side, the agent's on the leading.
 private struct MessageBubble: View {
     let message: ChatMessage
+    let documents: MessageDocuments
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -349,10 +356,7 @@ private struct MessageBubble: View {
     var body: some View {
         HStack(spacing: 0) {
             if isOwn { Spacer(minLength: AgentChatView.Metrics.inset) }
-            Text(Self.styled(message.text))
-                .font(.body)
-                .foregroundStyle(isOwn ? Color.white : Color.primary.opacity(AgentChatView.Metrics.textOpacity))
-                .tint(isOwn ? Color.white : Color.agentAccent)
+            MessageText(message: message, documents: documents)
                 .textSelection(.enabled)
                 .padding(.horizontal, AgentChatView.Metrics.padding.width)
                 .padding(.vertical, AgentChatView.Metrics.padding.height)
@@ -363,13 +367,6 @@ private struct MessageBubble: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(isOwn ? "You: \(message.text)" : message.text)
-    }
-
-    /// A message's Markdown, as far as it goes within a line: emphasis, code and links. A reply is a few
-    /// sentences, and the line breaks in it are kept as they were written.
-    static func styled(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 }
 

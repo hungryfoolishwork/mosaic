@@ -13,15 +13,33 @@ public struct MarkdownDocument: Hashable, Sendable {
     }
 
     public init(_ source: String) {
+        self.init(source, isMessage: false)
+    }
+
+    /// A message in a conversation, which is written a line at a time and read as it was written.
+    ///
+    /// A line break inside a paragraph is kept as one, where a file's joins the two lines. A tag written among
+    /// the words stays, where a file's is dropped: in a message `<T>` is more often a type than HTML. And the
+    /// first lines are never front matter. A message that comes to no blocks at all, such as one that is only
+    /// a comment, is shown as it was written: nothing that was said goes unseen.
+    public init(message: String) {
+        self.init(message, isMessage: true)
+        if blocks.isEmpty, !message.allSatisfy(\.isWhitespace) {
+            blocks = [MarkdownBlock(id: 0, content: .paragraph(AttributedString(message)))]
+        }
+    }
+
+    private init(_ source: String, isMessage: Bool) {
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: false, interpretedSyntax: .full, failurePolicy: .returnPartiallyParsedIfPossible
         )
-        guard let text = try? AttributedString(markdown: Self.removingFrontMatter(from: source), options: options) else {
+        let markdown = isMessage ? source : Self.removingFrontMatter(from: source)
+        guard let text = try? AttributedString(markdown: markdown, options: options) else {
             // Nothing Foundation could make sense of, so show the source as it is.
             blocks = [MarkdownBlock(id: 0, content: .paragraph(AttributedString(source)))]
             return
         }
-        blocks = MarkdownTree(text).blocks
+        blocks = MarkdownTree(text, isMessage: isMessage).blocks
     }
 
     /// Parses off the main thread, for a file that may be long.
@@ -103,7 +121,9 @@ private struct MarkdownTree {
 
     private let root = Node(kind: nil, id: 0)
 
-    init(_ text: AttributedString) {
+    /// - Parameter isMessage: Whether the text is a message in a conversation, which keeps its line breaks and
+    ///   the tags among its words.
+    init(_ text: AttributedString, isMessage: Bool) {
         // Foundation numbers blocks from 1. HTML blocks have no number, so they count down from -1.
         var htmlID = 0
         for run in text.runs {
@@ -129,8 +149,11 @@ private struct MarkdownTree {
                     node = child
                 }
             }
-            // HTML tags inside a line are dropped. What they wrap is kept.
-            if !inline.contains(.inlineHTML) {
+            if isMessage, inline.contains(.softBreak) {
+                // Foundation hands the end of a line back as a space. A message gets its line break back.
+                node.text.append(AttributedString("\n", attributes: run.attributes))
+            } else if isMessage || !inline.contains(.inlineHTML) {
+                // In a file, HTML tags inside a line are dropped. What they wrap is kept.
                 node.text.append(text[run.range])
             }
         }

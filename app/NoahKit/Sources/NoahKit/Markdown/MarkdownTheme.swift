@@ -28,6 +28,10 @@ public struct MarkdownTheme: Identifiable, Hashable, Sendable {
     public var link: Color
     public var underlinesLinks: Bool
 
+    /// How much of a page's space is left between one block and the next. A page has all of it. A message in
+    /// a conversation keeps its blocks closer together.
+    public var blockSpacing: CGFloat = 1
+
     public func headingSize(_ level: Int) -> CGFloat {
         bodySize * headingScale[min(max(level, 1), headingScale.count) - 1]
     }
