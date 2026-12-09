@@ -382,6 +382,13 @@ public final class PaneStore<Route: PaneRoute> {
         updatePane(id) { tab, paneID in tab.updateHistory(of: paneID) { $0.goForward() } }
     }
 
+    /// Swaps what a pane shows for another route without adding to its history, for when the pane hasn't gone
+    /// anywhere: what it shows was renamed, or is being shown another way. Back and forward lead where they
+    /// did, and going back to the entry later finds the route it was left with.
+    public func replaceRoute(_ route: Route, in id: UUID? = nil) {
+        updatePane(id) { tab, paneID in tab.updateHistory(of: paneID) { $0.replaceCurrent(with: route) } }
+    }
+
     func resize(tab id: UUID, split: UUID, divider: Int, to share: Double, minimum: Double) {
         updateWorkspace { workspace in
             workspace.updateTab(id) { $0.resize(split: split, divider: divider, to: share, minimum: minimum) }

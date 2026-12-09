@@ -219,6 +219,32 @@ import Testing
         #expect(store.focusedPane?.route == "b")
     }
 
+    @Test func replacingARouteKeepsThePanesPlaceInItsHistory() throws {
+        let store = makeStore()
+        store.open("a")
+        store.open("b")
+        store.open("c")
+        store.goBack()
+        let first = try #require(store.focusedPane?.id)
+        store.open("other", in: .split(.right))
+
+        // The focused pane, when none is named.
+        store.replaceRoute("other shown another way")
+        #expect(store.focusedPane?.history.entries == ["other shown another way"])
+        // A named pane changes where it is, with what is behind it and ahead of it as they were.
+        store.replaceRoute("b shown another way", in: first)
+        let pane = try #require(store.tab?.pane(first))
+        #expect(pane.history.entries == ["a", "b shown another way", "c"])
+        #expect(pane.route == "b shown another way")
+        #expect(pane.history.canGoBack && pane.history.canGoForward)
+        #expect(store.focusedPane?.id != first, "Focus stays where it was")
+
+        // Going away and coming back finds the route the entry was left with.
+        store.goBack(first)
+        store.goForward(first)
+        #expect(store.tab?.pane(first)?.route == "b shown another way")
+    }
+
     @Test func openingFillsAnEmptyTab() {
         let store = makeStore()
         store.newTab()
