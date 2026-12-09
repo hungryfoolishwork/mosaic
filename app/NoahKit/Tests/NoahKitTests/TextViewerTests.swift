@@ -21,12 +21,17 @@ import Testing
     static let down: UInt16 = 125
     static let up: UInt16 = 126
     static let `return`: UInt16 = 36
+    static let tab: UInt16 = 48
 
     /// A window that does with a key down what a key window does, short of running a shortcut. A key held
     /// with ⌘ that gets as far as the window is one its shortcuts are offered, and is kept in `offered`: what
-    /// SwiftUI then runs for a key made up by a test is not dependable. Any other key goes to whatever has
-    /// the keyboard focus, and to nothing when nothing has: left to itself the window would play the alert
-    /// sound for the key.
+    /// SwiftUI then runs for a key made up by a test is not dependable. Any other key the window hands on
+    /// itself, to whatever has the keyboard focus, and to nothing when nothing has: left to itself the window
+    /// would play the alert sound for the key.
+    ///
+    /// The handing on is `NSWindow`'s own, and has to be. SwiftUI takes the keys an `onKeyPress` answers
+    /// from inside it, so an arrow key or Tab given straight to the first responder's `keyDown(with:)` never
+    /// gets to the palette's field as one, though letters and Return do.
     final class TypingWindow: NSWindow {
         /// The keys held with ⌘ that reached the window, which a key the editor claims never does.
         var offered: [NSEvent] = []
@@ -40,13 +45,17 @@ import Testing
             if event.modifierFlags.contains(.command) {
                 offered.append(event)
             } else if let responder = firstResponder, responder !== self {
-                responder.keyDown(with: event)
+                super.sendEvent(event)
             }
         }
 
         /// With no key window, the app offers a shortcut to every window in turn before it sends the key
         /// anywhere. None is run here.
         override func performKeyEquivalent(with event: NSEvent) -> Bool { false }
+
+        /// Where a key that nothing with the keyboard focus took ends up. The window would play the alert
+        /// sound for it.
+        override func keyDown(with event: NSEvent) {}
     }
 
     /// A view that takes the keyboard focus and does nothing with a key, standing in for a control the
@@ -181,7 +190,7 @@ import Testing
                 TextViewerTests.left: "\u{F702}", TextViewerTests.right: "\u{F703}",
                 TextViewerTests.down: "\u{F701}", TextViewerTests.up: "\u{F700}",
             ]
-            let characters = arrows[keyCode] ?? "\r"
+            let characters = arrows[keyCode] ?? (keyCode == TextViewerTests.tab ? "\t" : "\r")
             try send(
                 characters, keyCode: keyCode, modifiers: modifiers.union(arrows[keyCode] == nil ? [] : [.numericPad, .function]),
                 isRepeat: isRepeat

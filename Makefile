@@ -33,7 +33,8 @@ test:
 test-fast:
 	swift test --package-path app/NoahCore
 	swift test --package-path app/NoahKit \
-		--skip TextViewerTests --skip AgentChatScrollTests --skip FolderKeyRoutingTests
+		--skip TextViewerTests --skip AgentChatScrollTests --skip FolderKeyRoutingTests \
+		--skip PaneCommandPaletteKeyTests
 
 # Build and launch. Debug by default; pass CONFIG=Release or use the -release targets.
 # run-ios installs to a connected iPhone (see DEVICE above).
