@@ -230,21 +230,22 @@ public struct AppRoot: View {
 
     // MARK: Commands
 
-    /// Noah's own sections in the command palette. Going up a folder is listed with the palette's own ways
-    /// of getting about, and what is done with workspaces with the workspaces to switch to. Between them are
-    /// making a new file or folder, what the focused file can do, the agents, and what is at the top of the
-    /// workspace. An empty tab or pane suggests the new file and folder, the agents and what is at the top.
-    /// With no workspace open, it suggests opening one.
+    /// Noah's own sections in the command palette. Going up a folder and going to a file by name are listed
+    /// with the palette's own ways of getting about, and what is done with workspaces with the workspaces to
+    /// switch to. Between them are making a new file or folder, what the focused file can do, the agents, and
+    /// what is at the top of the workspace. An empty tab or pane suggests the new file and folder, the agents
+    /// and what is at the top. With no workspace open, it suggests opening one.
     private func commands() -> [PaneCommandSection] {
         var sections: [PaneCommandSection] = []
         var workspace = [openWorkspaceCommand]
         if let files = state.workspace {
             let enclosing = state.panes.focusedPane?.route.flatMap(enclosingFolder)
+            // A folder on another device can't be searched, so its workspace has no Go to File.
             sections.append(PaneCommandSection(PaneCommandSection.navigationTitle, commands: [PaneCommand(
                 id: "folder.enclosing", title: "Go to Enclosing Folder",
                 shortcut: KeyboardShortcut(.upArrow, modifiers: .command), isEnabled: enclosing != nil,
                 action: { if let enclosing { state.panes.open(enclosing) } }
-            )]))
+            )] + [state.goToFileCommand].compactMap { $0 }))
             // A folder on another device can't be written to yet, so its workspace lists neither command.
             let new = state.newItemCommands
             if !new.isEmpty {

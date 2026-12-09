@@ -51,7 +51,7 @@ struct PaneCompactSearch<Route: PaneRoute> {
     /// What to list: the prompt's choices, or the commands, narrowed by what has been typed.
     var results: [PaneCommandSection] {
         if let prompt {
-            return PaneCommandFilter.results(in: prompt.sections, matching: query)
+            return prompt.results(matching: query)
         }
         return PaneCommandFilter.results(in: Self.suggestedFirst(sections), matching: query)
     }
@@ -245,10 +245,16 @@ struct PaneCompactCommandList: View {
                 if let icon = command.listIcon {
                     PaneIconView(icon, size: PaneCompactMetrics.rowIconSize)
                 }
-                Text(command.title)
-                    .foregroundStyle(Color.paneLabel)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                HStack(spacing: 0) {
+                    Text(command.title)
+                        .foregroundStyle(Color.paneLabel)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .layoutPriority(1)
+                    if let detail = command.detail {
+                        PaneCommandDetail(detail, gap: 10)
+                    }
+                }
                 Spacer(minLength: 0)
                 // The chevron marks a command that asks for more.
                 if command.prompt != nil {
