@@ -2,11 +2,13 @@ import SwiftUI
 import NoahProtocol
 import PaneKit
 
-/// Shows a file with whichever viewer suits it. This looks at the file to find what kind it is and leaves the
-/// rest to the viewer.
+/// Shows a file with the viewer its pane chose for it, or whichever suits it. This looks at the file to find
+/// what kind it is and leaves the rest to the viewer.
 struct FileView: View {
     let files: WorkspaceFiles
     let path: String
+    /// The pane's choice of viewer, by ID, or nil when it has made none (`Route.file`).
+    let viewer: String?
     let context: PaneContext<Route>
 
     @Environment(AppState.self) private var state
@@ -35,7 +37,7 @@ struct FileView: View {
                     description: Text(files.url(for: path)?.path(percentEncoded: false) ?? path)
                 )
             case .found(let info):
-                if let url = files.url(for: path), let shown = state.shownFile(at: path, info: info) {
+                if let url = files.url(for: path), let shown = state.shownFile(at: path, info: info, viewer: viewer) {
                     let file = OpenFile(files: files, path: path, url: url, info: info, revision: revision, pane: context)
                     // A file shown another way starts over.
                     shown.viewer.erasedView(for: file)

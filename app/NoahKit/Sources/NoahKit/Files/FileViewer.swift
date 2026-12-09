@@ -12,7 +12,7 @@ protocol FileViewer {
     associatedtype Content: View
     associatedtype MenuItems: View = EmptyView
 
-    /// Saved with the user's choice of viewer, so it has to stay the same between versions.
+    /// Saved with a pane's choice of viewer (`Route.file`), so it has to stay the same between versions.
     var id: String { get }
     /// What "Show As" calls the viewer.
     var name: String { get }
@@ -129,31 +129,37 @@ struct ShownFile {
 
 extension AppState {
 
-    /// How a file is shown: the viewer the user chose for files of its type, or the first that suits it. A
-    /// file that was just made with New File is shown as text, to be written. Nil when no viewer can show it.
-    func shownFile(at path: String, info: FileInfo) -> ShownFile? {
+    /// How a file is shown in a pane: by the viewer chosen there, or by the first that suits it. Nil when no
+    /// viewer can show it.
+    ///
+    /// - Parameter choice: The viewer the pane's route names (`Route.file`). One that can't show the file,
+    ///   such as a choice made before the file stopped being text, is passed over for the default.
+    func shownFile(at path: String, info: FileInfo, viewer choice: String? = nil) -> ShownFile? {
         let viewers = FileViewers.viewers(for: info)
-        let choice = isNewFile(path) ? TextViewer().id : viewerChoices[info.type.id]
         let chosen = choice.flatMap { id in viewers.first { $0.id == id } }
         guard let viewer = chosen ?? viewers.first else { return nil }
         return ShownFile(path: path, info: info, viewers: viewers, viewer: viewer)
     }
 
-    /// The file in the focused pane. Nil when the pane shows something else, or hasn't looked at its file yet.
+    /// The file in the focused pane, as that pane shows it. Nil when the pane shows something else, or
+    /// hasn't looked at its file yet.
     var focusedFile: ShownFile? {
-        guard case .file(let path) = panes.focusedPane?.route, let info = workspace?.info(for: path) else { return nil }
-        return shownFile(at: path, info: info)
+        guard case .file(let path, let viewer) = panes.focusedPane?.route, let info = workspace?.info(for: path) else {
+            return nil
+        }
+        return shownFile(at: path, info: info, viewer: viewer)
     }
 
-    /// Shows a file, and every other file of its type, with another of its viewers.
+    /// Shows the focused pane's file with another of its viewers. Only that pane changes: the same file in
+    /// another pane, and every other file of its type, is shown as it was.
+    ///
+    /// The choice replaces what the pane shows without adding to its history, so going back to the file
+    /// later finds it shown the way it was left.
     func show(_ file: ShownFile, with viewerID: String) {
-        guard file.viewers.contains(where: { $0.id == viewerID }) else { return }
-        // A file made here was shown as text for the writing of it. Saying how to show it ends that.
-        if let workspace {
-            newFiles[workspace.id]?.remove(file.path)
-        }
+        guard file.viewers.contains(where: { $0.id == viewerID }),
+              case .file(file.path, _) = panes.focusedPane?.route else { return }
         // The default needs no record, so a later change to the defaults is followed.
-        viewerChoices[file.info.type.id] = viewerID == file.viewers.first?.id ? nil : viewerID
+        panes.replaceRoute(.file(file.path, viewer: viewerID == file.viewers.first?.id ? nil : viewerID))
     }
 
     /// What the palette lists for the file in the focused pane: its viewer's own commands, then the other ways

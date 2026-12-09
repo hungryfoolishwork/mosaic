@@ -324,7 +324,7 @@ import Testing
         try submit(" Chapter 2.md ", to: .file, in: state)
         #expect(try Data(contentsOf: scratch.url.appending(path: "Books/World Brain/Chapter 2.md")).isEmpty)
         #expect(state.panes.focusedPane?.id == pane)
-        #expect(state.panes.focusedPane?.route == .file("Books/World Brain/Chapter 2.md"))
+        #expect(state.panes.focusedPane?.route == .file("Books/World Brain/Chapter 2.md", viewer: "text"))
         #expect(state.panes.tab?.panes.count == 1)
         #expect(!state.panes.isPalettePresented)
         // Going back is to the folder it was made from.
@@ -338,7 +338,7 @@ import Testing
 
         try submit("Chapter 2.md", to: .file, in: state)
         #expect(exists("Books/World Brain/Chapter 2.md", in: scratch))
-        #expect(state.panes.focusedPane?.route == .file("Books/World Brain/Chapter 2.md"))
+        #expect(state.panes.focusedPane?.route == .file("Books/World Brain/Chapter 2.md", viewer: "text"))
     }
 
     @Test func aNewFileFromAnEmptyTabGoesAtTheTopOfTheWorkspace() async throws {
@@ -348,7 +348,7 @@ import Testing
 
         try submit("inbox.md", to: .file, in: state)
         #expect(exists("inbox.md", in: scratch))
-        #expect(state.panes.focusedPane?.route == .file("inbox.md"))
+        #expect(state.panes.focusedPane?.route == .file("inbox.md", viewer: "text"))
     }
 
     @Test func aNewFileFromAnEmptyPaneFillsThatPane() async throws {
@@ -362,7 +362,7 @@ import Testing
         #expect(exists("inbox.md", in: scratch))
         #expect(!exists("Books/inbox.md", in: scratch))
         #expect(state.panes.focusedPane?.id == empty.id)
-        #expect(state.panes.focusedPane?.route == .file("inbox.md"))
+        #expect(state.panes.focusedPane?.route == .file("inbox.md", viewer: "text"))
     }
 
     @Test func aNewFolderIsNotOpenedAndIsForItsPanesListToSelect() async throws {
@@ -432,7 +432,7 @@ import Testing
         #expect(!exists("Books/Books", in: scratch))
         #expect(state.panes.submit("notes 2.txt", to: prompt))
         #expect(exists("notes 2.txt", in: scratch))
-        #expect(state.panes.focusedPane?.route == .file("notes 2.txt"))
+        #expect(state.panes.focusedPane?.route == .file("notes 2.txt", viewer: "text"))
         #expect(!state.panes.isPalettePresented)
         #expect(state.panes.palettePromptID == nil)
         #expect(state.panes.paletteRefusal == nil)
@@ -521,7 +521,7 @@ import Testing
         // Put right, the file fills the pane the name was asked for in.
         #expect(try submit("notes 2.txt", to: .file, in: state))
         #expect(state.panes.focusedPane?.id == empty)
-        #expect(state.panes.focusedPane?.route == .file("notes 2.txt"))
+        #expect(state.panes.focusedPane?.route == .file("notes 2.txt", viewer: "text"))
         #expect(state.panes.palettePromptID == nil)
 
         state.panes.newTab()
@@ -579,26 +579,32 @@ import Testing
 
     // MARK: How a new file is shown
 
-    private func viewer(of path: String, in state: AppState) async throws -> String? {
-        let info = try #require(await state.workspace?.inspect(path))
-        return state.shownFile(at: path, info: info)?.viewer.id
+    /// The viewer showing the focused pane's file, once the file has been looked at.
+    private func focusedViewer(in state: AppState) async throws -> String? {
+        guard case .file(let path, _) = state.panes.focusedPane?.route else { return nil }
+        try #require(await state.workspace?.inspect(path) != nil)
+        return state.focusedFile?.viewer.id
     }
 
-    @Test func aNewFileIsShownAsTextWhateverItsTypeAndTheSettingForItsTypeIsLeftAlone() async throws {
+    @Test func aNewFileIsShownAsTextWhateverItsTypeAndOnlyInThePaneItWasMadeIn() async throws {
         let (state, scratch) = try await open()
         // The folder is removed when its scratch goes.
         defer { withExtendedLifetime(scratch) {} }
         // An empty Markdown file that was already there is a page to read, which can't be typed in.
-        #expect(try await viewer(of: "Books/World Brain/Chapter 1.md", in: state) == "markdown")
+        state.panes.open(.file("Books/World Brain/Chapter 1.md"))
+        #expect(try await focusedViewer(in: state) == "markdown")
 
         for name in ["notes.md", "todo.txt", "LICENSE", "main.swift", "data.json"] {
             state.panes.open(.folder(""))
             try submit(name, to: .file, in: state)
-            #expect(try await viewer(of: name, in: state) == "text", "\(name)")
+            #expect(state.panes.focusedPane?.route == .file(name, viewer: "text"), "\(name)")
+            #expect(try await focusedViewer(in: state) == "text", "\(name)")
         }
-        #expect(state.viewerChoices.isEmpty)
-        // Every other Markdown file is shown as it was.
-        #expect(try await viewer(of: "Books/World Brain/Chapter 1.md", in: state) == "markdown")
+        // Every other Markdown file is shown as it was, and so is the new one opened anywhere else.
+        state.panes.open(.file("Books/World Brain/Chapter 1.md"), in: .split(.right))
+        #expect(try await focusedViewer(in: state) == "markdown")
+        state.panes.open(.file("notes.md"), in: .newTab)
+        #expect(try await focusedViewer(in: state) == "markdown")
     }
 
     @Test func withoutNewFileAnEmptyFileOpensAsItsTypeDoes() async throws {
@@ -606,9 +612,10 @@ import Testing
         try scratch.write("", to: "empty.md")
         try scratch.write("", to: "empty.txt")
         try scratch.write("", to: "empty")
-        #expect(try await viewer(of: "empty.md", in: state) == "markdown")
-        #expect(try await viewer(of: "empty.txt", in: state) == "text")
-        #expect(try await viewer(of: "empty", in: state) == "text")
+        for (name, viewer) in [("empty.md", "markdown"), ("empty.txt", "text"), ("empty", "text")] {
+            state.panes.open(.file(name))
+            #expect(try await focusedViewer(in: state) == viewer, "\(name)")
+        }
     }
 
     @Test func choosingAViewerForANewFileEndsItsBeingShownAsText() async throws {
@@ -616,15 +623,51 @@ import Testing
         // The folder is removed when its scratch goes.
         defer { withExtendedLifetime(scratch) {} }
         try submit("notes.md", to: .file, in: state)
-        let info = try #require(await state.workspace?.inspect("notes.md"))
-        let shown = try #require(state.shownFile(at: "notes.md", info: info))
-        #expect(shown.viewer.id == "text")
+        #expect(try await focusedViewer(in: state) == "text")
+        let shown = try #require(state.focusedFile)
         // The reading view is still the one a Markdown file has by default.
         #expect(shown.viewers.first?.id == "markdown")
 
         state.show(shown, with: "markdown")
-        #expect(state.shownFile(at: "notes.md", info: info)?.viewer.id == "markdown")
-        #expect(state.viewerChoices.isEmpty)
+        #expect(state.focusedFile?.viewer.id == "markdown")
+        // Nothing is left of the choice: the pane shows the file as one opened from a list is shown.
+        #expect(state.panes.focusedPane?.route == .file("notes.md"))
+    }
+
+    @Test func aNewFileGoesWithItsPanesHistory() async throws {
+        let (state, scratch) = try await open()
+        // The folder is removed when its scratch goes.
+        defer { withExtendedLifetime(scratch) {} }
+        try submit("notes.md", to: .file, in: state)
+        state.panes.open(.file("notes.txt"))
+        #expect(try await focusedViewer(in: state) == "text")
+
+        // Back to the new file is back to it as text, and forward again leaves it so.
+        state.panes.goBack()
+        #expect(state.panes.focusedPane?.route == .file("notes.md", viewer: "text"))
+        #expect(try await focusedViewer(in: state) == "text")
+        state.panes.goBack()
+        #expect(state.panes.focusedPane?.route == .folder(""))
+        state.panes.goForward()
+        #expect(try await focusedViewer(in: state) == "text")
+    }
+
+    @Test func aNewFileIsStillTextAfterARelaunch() async throws {
+        let suite = "NoahTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scratch = try Scratch()
+
+        let first = AppState(restoringFrom: defaults)
+        try #require(await first.openWorkspace(at: scratch.url))
+        try submit("notes.md", to: .file, in: first)
+        #expect(try await focusedViewer(in: first) == "text")
+        first.savePanesNow()
+
+        let second = AppState(restoringFrom: defaults)
+        await second.ready()
+        #expect(second.panes.focusedPane?.route == .file("notes.md", viewer: "text"))
+        #expect(try await focusedViewer(in: second) == "text")
     }
 
     @Test func aFileOfTheSameNameInAnotherWorkspaceIsShownAsItsTypeDoes() async throws {
@@ -632,12 +675,13 @@ import Testing
         // The folder is removed when its scratch goes.
         defer { withExtendedLifetime(scratch) {} }
         try submit("notes.md", to: .file, in: state)
-        #expect(try await viewer(of: "notes.md", in: state) == "text")
+        #expect(try await focusedViewer(in: state) == "text")
 
         let other = try Scratch()
         try other.write("# Other\n", to: "notes.md")
         try #require(await state.openWorkspace(at: other.url))
-        #expect(try await viewer(of: "notes.md", in: state) == "markdown")
+        state.panes.open(.file("notes.md"))
+        #expect(try await focusedViewer(in: state) == "markdown")
     }
 }
 
@@ -750,7 +794,7 @@ extension TextViewerTests {
 
             // The file is there and empty, and nothing more is written until something is typed.
             #expect(hosted.onDisk("draft.md") == "")
-            #expect(hosted.panes.focusedPane?.route == .file("draft.md"))
+            #expect(hosted.panes.focusedPane?.route == .file("draft.md", viewer: "text"))
             for _ in 0..<100 where !(hosted.window.firstResponder is NSTextView) {
                 try await Task.sleep(for: .milliseconds(50))
             }
@@ -815,7 +859,7 @@ extension TextViewerTests {
 
             try await pressReturn(in: field, in: hosted)
             #expect(hosted.onDisk("notes.txt2") == "")
-            #expect(hosted.panes.focusedPane?.route == .file("notes.txt2"))
+            #expect(hosted.panes.focusedPane?.route == .file("notes.txt2", viewer: "text"))
             #expect(!hosted.panes.isPalettePresented)
 
             // And the file is typed into, with no click.
