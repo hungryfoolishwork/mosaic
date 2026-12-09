@@ -154,6 +154,17 @@ import Testing
             return field
         }
 
+        /// Puts a view in the window's title bar and returns what holds it there, to be taken out with
+        /// `removeFromParent()`. The view is then in the window but outside what SwiftUI lays out: a hosting
+        /// view is not to be given subviews of its own.
+        func addToTitleBar(_ view: NSView) -> NSTitlebarAccessoryViewController {
+            let accessory = NSTitlebarAccessoryViewController()
+            accessory.view = view
+            accessory.layoutAttribute = .trailing
+            window.addTitlebarAccessoryViewController(accessory)
+            return accessory
+        }
+
         /// Lets SwiftUI and the window's keyboard focus catch up with a change.
         func settle() async throws {
             window.contentView?.layoutSubtreeIfNeeded()
@@ -673,7 +684,7 @@ import Testing
         try await hosted.waitForCaret(in: text)
 
         let view = KeyView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
-        hosted.window.contentView?.addSubview(view)
+        let accessory = hosted.addToTitleBar(view)
         #expect(hosted.window.makeFirstResponder(view))
         try await Task.sleep(for: .milliseconds(500))
         #expect(hosted.window.firstResponder === view)
@@ -682,7 +693,7 @@ import Testing
 
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: hosted.window)
         try await hosted.waitForCaret(in: text)
-        view.removeFromSuperview()
+        accessory.removeFromParent()
     }
 
     @Test func textBeingEditedElsewhereInTheWindowKeepsTheKeyboard() async throws {
@@ -692,7 +703,7 @@ import Testing
 
         // Stands in for any field that isn't in a pane.
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
-        hosted.window.contentView?.addSubview(field)
+        let accessory = hosted.addToTitleBar(field)
         #expect(hosted.window.makeFirstResponder(field))
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: hosted.window)
         try await Task.sleep(for: .milliseconds(500))
@@ -702,7 +713,7 @@ import Testing
         #expect(text.string == "one\ntwo\n")
 
         #expect(hosted.window.makeFirstResponder(nil))
-        field.removeFromSuperview()
+        accessory.removeFromParent()
         try await hosted.waitForCaret(in: text)
     }
 

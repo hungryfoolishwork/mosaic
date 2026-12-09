@@ -377,7 +377,7 @@ struct AgentChatView: View {
     static let startCommand = "noah-claude --continue"
 
     /// The coordinate space of everything the conversation scrolls: its top is the top of the first row.
-    private static let space = "conversation"
+    private nonisolated static let space = "conversation"
 
     enum Metrics {
         static let spacing: CGFloat = 8

@@ -83,7 +83,7 @@ private struct EditorFocusHolder: NSViewRepresentable {
             observation = window?.observe(\.firstResponder) { [weak self] _, _ in
                 // Focus passes through the window on its way from one view to another, so look once it settles.
                 RunLoop.main.perform {
-                    MainActor.assumeIsolated { self?.claim(on: .change) }
+                    MainActor.assumeIsolated { _ = self?.claim(on: .change) }
                 }
             }
             NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
@@ -98,7 +98,7 @@ private struct EditorFocusHolder: NSViewRepresentable {
         @objc private func windowDidBecomeKey(_ notification: Notification) {
             // The click that brings the window forward may be about to move focus, so look once it has.
             RunLoop.main.perform { [weak self] in
-                MainActor.assumeIsolated { self?.claim(on: .arrival) }
+                MainActor.assumeIsolated { _ = self?.claim(on: .arrival) }
             }
         }
 
