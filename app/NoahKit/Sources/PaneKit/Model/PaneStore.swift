@@ -19,7 +19,17 @@ public final class PaneStore<Route: PaneRoute> {
     public var isPalettePresented = false
 
     /// The ID of the command whose prompt the palette is showing, when it is asking for a command's input.
-    public var palettePromptID: String?
+    public var palettePromptID: String? {
+        didSet {
+            // What a prompt said goes with the prompt.
+            if palettePromptID != oldValue { paletteRefusal = nil }
+        }
+    }
+
+    /// What the prompt said when it refused the text typed into it, which the palette shows under its field.
+    /// It is nil once that text is edited or the prompt is left, and for a prompt that refused without saying
+    /// anything.
+    public internal(set) var paletteRefusal: String?
 
     /// The tab whose title is being edited in the tab bar.
     public internal(set) var renamingTabID: UUID?
@@ -105,6 +115,32 @@ public final class PaneStore<Route: PaneRoute> {
         }
         palettePromptID = command.id
         isPalettePresented = !showsPaletteInPlace
+    }
+
+    /// Gives a prompt the text typed into the palette, as Return does.
+    ///
+    /// When the prompt takes the text the palette is dismissed. When it refuses, the palette stays on the
+    /// prompt and what the prompt said, if anything, is kept in `paletteRefusal`.
+    ///
+    /// - Returns: Whether the prompt took the text. False for a prompt that takes no text.
+    @discardableResult
+    public func submit(_ text: String, to prompt: PaneCommandPrompt) -> Bool {
+        guard let submit = prompt.submit else { return false }
+        let promptID = palettePromptID
+        do {
+            try submit(text)
+        } catch let refusal as PaneCommandRefusal {
+            paletteRefusal = refusal.message
+            return false
+        } catch {
+            paletteRefusal = error.localizedDescription
+            return false
+        }
+        // A prompt that went on to ask for something else has the palette for that.
+        if palettePromptID == promptID {
+            dismissPalette()
+        }
+        return true
     }
 
     /// Shows the palette over the panes, or hides it. Does nothing in an empty tab or pane, where it is always

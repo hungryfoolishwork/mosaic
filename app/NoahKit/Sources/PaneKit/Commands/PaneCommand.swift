@@ -86,25 +86,62 @@ public struct PaneCommand: Identifiable {
 /// While a prompt is showing, the palette's field holds the command's title as a token followed by what the user
 /// types. Return runs the selected command from `sections`, or calls `submit` with the text when none is
 /// selected.
+///
+/// A prompt can have a `note`, a line of its own under the field that says something the person should keep in
+/// view while typing, such as where a new item will go. It stays whatever is typed.
+///
+/// `submit` can refuse the text by throwing. The palette then stays on the prompt with the text as it was
+/// typed, and shows what a `PaneCommandRefusal` says under the field, below the note, until the text is edited:
+///
+/// ```swift
+/// PaneCommandPrompt(placeholder: "Name") { name in
+///     guard !name.isEmpty else { throw PaneCommandRefusal() }
+///     guard !names.contains(name) else { throw PaneCommandRefusal("“\(name)” is taken.") }
+///     add(name)
+/// }
+/// ```
 public struct PaneCommandPrompt {
     public var placeholder: String
     /// What the field starts with.
     public var text: String
+    /// A line shown under the field for as long as the prompt is up. It is not one of the choices: it isn't
+    /// narrowed by what is typed, and it can't be selected or run.
+    public var note: PaneLabel?
     /// Commands to choose from, narrowed by what is typed.
     public var sections: [PaneCommandSection]
     /// Called with the typed text. Leave nil for a prompt that only offers `sections`.
-    public var submit: (@MainActor (String) -> Void)?
+    ///
+    /// Returning takes the text, and the palette is dismissed. Throwing refuses it: nothing is dismissed or
+    /// cleared, so the text can be put right where it stands and given again. Throw a `PaneCommandRefusal`
+    /// to choose what the palette says. Any other error is shown by its `localizedDescription`.
+    public var submit: (@MainActor (String) throws -> Void)?
 
     public init(
         placeholder: String = "",
         text: String = "",
+        note: PaneLabel? = nil,
         sections: [PaneCommandSection] = [],
-        submit: (@MainActor (String) -> Void)? = nil
+        submit: (@MainActor (String) throws -> Void)? = nil
     ) {
         self.placeholder = placeholder
         self.text = text
+        self.note = note
         self.sections = sections
         self.submit = submit
+    }
+}
+
+/// A prompt's answer to text it can't use, thrown from `PaneCommandPrompt.submit`.
+///
+/// The message says what is wrong with the text, such as that a name is taken. The palette shows it under its
+/// field, as a warning that can't be chosen, until the text is edited or the prompt is left. Leave it out when
+/// there is nothing to say that the prompt doesn't already, as when nothing was typed: the prompt is then left
+/// as it is.
+public struct PaneCommandRefusal: Error, Equatable, Sendable {
+    public var message: String?
+
+    public init(_ message: String? = nil) {
+        self.message = message
     }
 }
 

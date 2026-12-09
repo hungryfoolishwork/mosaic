@@ -195,7 +195,8 @@ import Testing
 }
 
 /// New File and New Folder as the palette runs them: where the item goes, what the pane shows afterwards, and
-/// what the prompt does with a name it can't use.
+/// what the prompt does with a name it can't use. The palette is not shown: a name is given to the prompt
+/// through the store, which is what the palette's field does when Return is pressed.
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct NewItemCommandTests {
 
@@ -210,13 +211,13 @@ import Testing
     }
 
     /// Types a name into a command's prompt and presses Return.
-    private func submit(_ name: String, to kind: NewItem, in state: AppState) throws {
+    ///
+    /// - Returns: Whether the prompt took the name.
+    @discardableResult
+    private func submit(_ name: String, to kind: NewItem, in state: AppState) throws -> Bool {
         let command = try #require(state.newItemCommand(kind))
         state.panes.run(command)
-        let submit = try #require(command.prompt?().submit)
-        // The palette closes before it hands the name over.
-        state.panes.dismissPalette()
-        submit(name)
+        return state.panes.submit(name, to: try #require(command.prompt?()))
     }
 
     private func exists(_ path: String, in scratch: Scratch) -> Bool {
@@ -235,19 +236,84 @@ import Testing
         #expect(AppState.newItemFolder(for: .settings) == "")
     }
 
-    @Test func thePromptSaysWhichFolder() async throws {
+    /// What the prompt of a command says under its field about where the item goes.
+    private func place(_ kind: NewItem, in state: AppState) -> String? {
+        state.newItemCommand(kind)?.prompt?().note?.title
+    }
+
+    @Test func thePromptSaysWhichFolderUnderItsFieldForBoth() async throws {
+        let (state, scratch) = try await open()
+        try scratch.makeFolder("Notes/World Brain")
+        #expect(state.newItemCommands.map(\.title) == ["New File", "New Folder"])
+        #expect(state.newItemCommands.map(\.id) == ["file.new", "folder.new"])
+        // The field's own words only ask for a name, so nothing is lost when one is typed.
+        #expect(state.newItemCommand(.file)?.prompt?().placeholder == "File name")
+        #expect(state.newItemCommand(.folder)?.prompt?().placeholder == "Folder name")
+
+        /// Both commands say the same place, with the folder's icon.
+        func expectPlace(_ place: String, sourceLocation: SourceLocation = #_sourceLocation) {
+            for kind in [NewItem.file, .folder] {
+                let note = state.newItemCommand(kind)?.prompt?().note
+                #expect(note?.title == place, sourceLocation: sourceLocation)
+                #expect(note?.icon != nil, sourceLocation: sourceLocation)
+            }
+        }
+
+        // A pane showing the top of the workspace, which goes by the workspace's name.
+        expectPlace("Workspace")
+        // A pane showing a folder: the path from the top, which tells it from the other "World Brain".
+        state.panes.open(.folder("Books/World Brain"))
+        expectPlace("Books/World Brain")
+        state.panes.open(.folder("Notes/World Brain"))
+        expectPlace("Notes/World Brain")
+        state.panes.open(.folder("Books"))
+        expectPlace("Books")
+        // A pane showing a file: the folder the file is in.
+        state.panes.open(.file("Books/World Brain/Chapter 1.md"))
+        expectPlace("Books/World Brain")
+        state.panes.open(.file("notes.txt"))
+        expectPlace("Workspace")
+        // A pane showing an agent's conversation: the folder the agent is in.
+        state.panes.open(.agent("Books"))
+        expectPlace("Books")
+        state.panes.open(.agent(""))
+        expectPlace("Workspace")
+        // A pane showing nothing of the workspace, an empty pane, and an empty tab: the top.
+        state.panes.open(.settings)
+        expectPlace("Workspace")
+        state.panes.split(.right)
+        #expect(state.panes.focusedPane?.route == nil)
+        expectPlace("Workspace")
+        state.panes.newTab()
+        #expect(state.panes.focusedPane == nil)
+        expectPlace("Workspace")
+    }
+
+    @Test func thePlaceStaysWhateverIsTypedAndWhenANameIsRefusedAndIsNotAResult() async throws {
         let (state, scratch) = try await open()
         // The folder is removed when its scratch goes.
         defer { withExtendedLifetime(scratch) {} }
-        #expect(state.newItemCommands.map(\.title) == ["New File", "New Folder"])
-        #expect(state.newItemCommands.map(\.id) == ["file.new", "folder.new"])
-        #expect(state.newItemCommand(.file)?.prompt?().placeholder == "File name, in “Workspace”")
-        #expect(state.newItemCommand(.folder)?.prompt?().placeholder == "Folder name, in “Workspace”")
+        state.panes.open(.folder("Books/World Brain"))
+        for kind in [NewItem.file, .folder] {
+            let command = try #require(state.newItemCommand(kind))
+            state.panes.run(command)
+            let prompt = try #require(command.prompt?())
+            #expect(prompt.note?.title == "Books/World Brain")
+            // It is the prompt's own, which no typing changes. The palette lists and selects from the
+            // prompt's choices, and there are none, so the arrow keys and Return have nothing of it to act on.
+            #expect(prompt.sections.isEmpty)
 
-        state.panes.open(.file("Books/World Brain/Chapter 1.md"))
-        #expect(state.newItemCommand(.file)?.prompt?().placeholder == "File name, in “World Brain”")
-        state.panes.open(.folder("Books"))
-        #expect(state.newItemCommand(.folder)?.prompt?().placeholder == "Folder name, in “Books”")
+            // A name that is refused leaves it where it was, with the reason beside it and not in its place.
+            #expect(!state.panes.submit("Chapter 1.md", to: prompt))
+            #expect(state.panes.paletteRefusal == "“Chapter 1.md” is already in “World Brain”.")
+            #expect(place(kind, in: state) == "Books/World Brain")
+            #expect(state.newItemCommand(kind)?.prompt?().sections.isEmpty == true)
+            // So does a name of nothing, which is refused without a reason.
+            #expect(!state.panes.submit("", to: prompt))
+            #expect(state.panes.paletteRefusal == nil)
+            #expect(place(kind, in: state) == "Books/World Brain")
+            state.panes.dismissPalette()
+        }
     }
 
     @Test func aNewFileFromAFolderGoesInThatFolderAndOpensInThePane() async throws {
@@ -337,69 +403,75 @@ import Testing
         #expect(state.newFolder?.pane == state.panes.focusedPane?.id)
     }
 
-    @Test func aNameThatIsTakenBringsThePromptBackWithTheNameAndTheReason() async throws {
+    @Test func aNameThatIsTakenIsRefusedWithTheReasonAndThePromptStays() async throws {
         let (state, scratch) = try await open()
 
-        try submit("notes.txt", to: .file, in: state)
+        #expect(try !submit("notes.txt", to: .file, in: state))
         #expect(try String(contentsOf: scratch.url.appending(path: "notes.txt"), encoding: .utf8) == "one\n")
         #expect(state.panes.focusedPane?.route == .folder(""))
 
-        // The prompt is up again, as a command the palette hasn't shown, so its field takes the name.
+        // The prompt is still up, as the command it was, with the reason for the palette to show under its field.
         #expect(state.panes.isPalettePresented)
-        #expect(state.panes.palettePromptID == "file.new.1")
+        #expect(state.panes.palettePromptID == "file.new")
+        #expect(state.panes.paletteRefusal == "“notes.txt” is already in “Workspace”.")
         let command = try #require(state.newItemCommand(.file))
-        #expect(command.id == "file.new.1")
+        #expect(command.id == "file.new")
+        // The prompt itself is as it was. The name stays in the palette's field, which was never cleared, and
+        // the reason is not something to choose.
         let prompt = try #require(command.prompt?())
-        #expect(prompt.text == "notes.txt")
-        #expect(prompt.placeholder == "File name, in “Workspace”")
-        let reason = try #require(prompt.sections.first?.commands.first)
-        #expect(prompt.sections.flatMap(\.commands).count == 1)
-        #expect(reason.title == "“notes.txt” is already in “Workspace”.")
-        // It can't be run, and the palette finds it by the name that was typed.
-        #expect(!reason.isEnabled)
-        #expect(reason.keywords == ["notes.txt"])
-        // The other command is as it was.
+        #expect(prompt.text == "")
+        #expect(prompt.sections.isEmpty)
+        #expect(prompt.placeholder == "File name")
+        #expect(prompt.note?.title == "Workspace")
         #expect(state.newItemCommand(.folder)?.id == "folder.new")
 
-        // A second refusal is a new prompt again, and a name that can be used ends it.
-        let again = try #require(prompt.submit)
-        again("Books")
-        #expect(state.panes.palettePromptID == "file.new.2")
-        #expect(state.newItemCommand(.file)?.prompt?().text == "Books")
-        #expect(state.newItemCommand(.file)?.prompt?().sections.first?.commands.first?.title == "“Books” is already in “Workspace”.")
-        try submit("notes 2.txt", to: .file, in: state)
+        // A second refusal gives its own reason, and a name that can be used ends it.
+        #expect(!state.panes.submit("Books", to: prompt))
+        #expect(state.panes.palettePromptID == "file.new")
+        #expect(state.panes.paletteRefusal == "“Books” is already in “Workspace”.")
+        #expect(!exists("Books/Books", in: scratch))
+        #expect(state.panes.submit("notes 2.txt", to: prompt))
         #expect(exists("notes 2.txt", in: scratch))
         #expect(state.panes.focusedPane?.route == .file("notes 2.txt"))
         #expect(!state.panes.isPalettePresented)
         #expect(state.panes.palettePromptID == nil)
+        #expect(state.panes.paletteRefusal == nil)
     }
 
     @Test func leavingThePromptForgetsTheNameItTurnedDown() async throws {
         let (state, scratch) = try await open()
         // The folder is removed when its scratch goes.
         defer { withExtendedLifetime(scratch) {} }
-        try submit("a/b", to: .folder, in: state)
-        #expect(state.panes.palettePromptID == "folder.new.1")
-        #expect(state.newItemCommand(.folder)?.prompt?().text == "a/b")
-        #expect(state.newItemCommand(.folder)?.prompt?().sections.first?.commands.first?.title == "A name can’t have “/” in it.")
+        #expect(try !submit("a/b", to: .folder, in: state))
+        #expect(state.panes.palettePromptID == "folder.new")
+        #expect(state.panes.paletteRefusal == "A name can’t have “/” in it.")
+        #expect(!exists("a", in: scratch))
 
         // Escape, and the command is asked for again.
         state.panes.dismissPalette()
+        #expect(state.panes.paletteRefusal == nil)
         let command = try #require(state.newItemCommand(.folder))
         #expect(command.id == "folder.new")
+        state.panes.run(command)
+        #expect(state.panes.palettePromptID == "folder.new")
+        #expect(state.panes.paletteRefusal == nil)
         #expect(command.prompt?().text == "")
         #expect(command.prompt?().sections.isEmpty == true)
     }
 
     @Test func returnWithNoNameLeavesThePromptAsking() async throws {
         let (state, scratch) = try await open()
-        try submit("   ", to: .file, in: state)
+        #expect(try !submit("   ", to: .file, in: state))
 
+        // The prompt is as it was, with nothing said: the field's own words already ask for a name.
         #expect(state.panes.isPalettePresented)
+        #expect(state.panes.palettePromptID == "file.new")
+        #expect(state.panes.paletteRefusal == nil)
         let prompt = try #require(state.newItemCommand(.file)?.prompt?())
         #expect(prompt.text == "")
         #expect(prompt.sections.isEmpty)
-        #expect(prompt.placeholder == "File name, in “Workspace”")
+        #expect(prompt.placeholder == "File name")
+        #expect(prompt.note?.title == "Workspace")
         #expect(try FileManager.default.contentsOfDirectory(atPath: scratch.url.path(percentEncoded: false)).sorted() == ["Books", "notes.txt"])
     }
 
@@ -410,12 +482,57 @@ import Testing
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: books) }
         state.panes.open(.folder("Books"))
 
-        try submit("a.md", to: .file, in: state)
+        #expect(try !submit("a.md", to: .file, in: state))
         #expect(state.panes.isPalettePresented)
-        #expect(state.newItemCommand(.file)?.prompt?().text == "a.md")
-        #expect(state.newItemCommand(.file)?.prompt?().sections.first?.commands.first?.title == "“Books” can’t be written to.")
+        #expect(state.panes.palettePromptID == "file.new")
+        #expect(state.panes.paletteRefusal == "“Books” can’t be written to.")
         #expect(state.panes.focusedPane?.route == .folder("Books"))
         #expect(!exists("Books/a.md", in: scratch))
+    }
+
+    @Test(arguments: [
+        ("..", "“..” can’t be used as a name."),
+        ("10:30 notes", "A name can’t have “:” in it."),
+        ("../escaped", "A name can’t have “/” in it."),
+        (" Books ", "“Books” is already in “Workspace”."),
+    ])
+    func everyNameThatCantBeUsedIsRefusedForBothWithItsReason(typed: String, reason: String) async throws {
+        let (state, scratch) = try await open()
+        for kind in [NewItem.file, .folder] {
+            #expect(try !submit(typed, to: kind, in: state))
+            #expect(state.panes.palettePromptID == kind.commandID)
+            #expect(state.panes.paletteRefusal == reason)
+            state.panes.dismissPalette()
+        }
+        // Nothing was made, in the folder or above it.
+        #expect(try FileManager.default.contentsOfDirectory(atPath: scratch.url.path(percentEncoded: false)).sorted() == ["Books", "notes.txt"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: scratch.url.deletingLastPathComponent().path(percentEncoded: false)) == ["Workspace"])
+        #expect(state.panes.focusedPane?.route == .folder(""))
+    }
+
+    @Test func aNameIsRefusedInAnEmptyTabAndAnEmptyPaneWhereThePaletteIsInPlace() async throws {
+        let (state, scratch) = try await open()
+        state.panes.split(.right)
+        let empty = try #require(state.panes.focusedPane?.id)
+        #expect(try !submit("notes.txt", to: .file, in: state))
+        #expect(!state.panes.isPalettePresented)
+        #expect(state.panes.palettePromptID == "file.new")
+        #expect(state.panes.paletteRefusal == "“notes.txt” is already in “Workspace”.")
+        // Put right, the file fills the pane the name was asked for in.
+        #expect(try submit("notes 2.txt", to: .file, in: state))
+        #expect(state.panes.focusedPane?.id == empty)
+        #expect(state.panes.focusedPane?.route == .file("notes 2.txt"))
+        #expect(state.panes.palettePromptID == nil)
+
+        state.panes.newTab()
+        #expect(try !submit("Books", to: .folder, in: state))
+        #expect(!state.panes.isPalettePresented)
+        #expect(state.panes.palettePromptID == "folder.new")
+        #expect(state.panes.paletteRefusal == "“Books” is already in “Workspace”.")
+        #expect(try submit("Drafts", to: .folder, in: state))
+        #expect(exists("Drafts", in: scratch))
+        #expect(state.panes.focusedPane?.route == .folder(""))
+        #expect(state.panes.paletteRefusal == nil)
     }
 
     @Test func theShortcutsAreFindersAndNothingElseHasThem() async throws {
@@ -445,7 +562,7 @@ import Testing
         // Asked for anyway, as a pane's menu would, nothing is shown and nothing is made.
         phone.beginNewItem(.file, from: try #require(phone.panes.focusedPane?.id))
         #expect(!phone.panes.isPalettePresented)
-        phone.makeNewItem(.file, named: "made.md", in: "")
+        try phone.makeNewItem(.file, named: "made.md", in: "")
         #expect(!FileManager.default.fileExists(atPath: world.studioFolder.url.appending(path: "made.md").path(percentEncoded: false)))
 
         // Its own folder, on this device, has both.
@@ -538,8 +655,10 @@ extension TextViewerTests {
     /// SwiftUI has one field editor for every window in the process, and a window that isn't the key window
     /// doesn't take it back. A palette shown here can take the typing from a test in another suite that is
     /// running in between, and lose its own to one. So only one test here types into the palette's field, and
-    /// it waits for its turn (`waitForTurn`). The rest hand the name to the command's prompt, as the palette
-    /// does when Return is pressed, without the palette being shown.
+    /// it waits for its turn (`waitForTurn`). It is the one that sees the field itself keep a name that is
+    /// refused. What a refusal is otherwise is tested with no window, in `NewItemCommandTests` and PaneKit's
+    /// `PanePromptRefusalTests`. The rest hand the name to the command's prompt, as the palette does when
+    /// Return is pressed, without the palette being shown.
     @MainActor
     @Suite struct NewItems {
 
@@ -553,7 +672,7 @@ extension TextViewerTests {
         /// Gives a name to a command's prompt, as the palette does when Return is pressed.
         private func submit(_ name: String, to kind: NewItem, in hosted: Hosted) throws {
             let submit = try #require(hosted.state.newItemCommand(kind)?.prompt?().submit)
-            submit(name)
+            try submit(name)
         }
 
         /// Waits until no other window in the process has text being edited, so that taking the field editor
@@ -584,27 +703,35 @@ extension TextViewerTests {
             return field
         }
 
-        /// Types into the palette's field, then presses Return. Before each of the two, a field that another
-        /// suite's window took the typing from is given it back once that window is done, with the caret at
-        /// the end as it was.
+        /// Gives the palette's field the typing back when another suite's window took it, once that window
+        /// is done, with the caret at the end as it was.
         ///
-        /// - Returns: Whether the field was still being typed in each time, with nothing given back.
+        /// - Returns: Whether the field was still being typed in, with nothing given back.
+        private func resume(_ field: NSTextField, in hosted: Hosted) async throws -> Bool {
+            guard field.currentEditor() == nil else { return true }
+            try await waitForTurn(hosted)
+            hosted.window.makeFirstResponder(field)
+            field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
+            return false
+        }
+
+        /// Types into the palette's field.
+        ///
+        /// - Returns: Whether the field was still being typed in, with nothing given back.
         @discardableResult
-        private func enter(_ name: String, into field: NSTextField, in hosted: Hosted) async throws -> Bool {
-            var kept = true
-            for step in 0..<2 {
-                if field.currentEditor() == nil {
-                    kept = false
-                    try await waitForTurn(hosted)
-                    hosted.window.makeFirstResponder(field)
-                    field.currentEditor()?.selectedRange = NSRange(location: (field.stringValue as NSString).length, length: 0)
-                }
-                if step == 0 {
-                    try await hosted.type(name)
-                } else {
-                    try await hosted.press(TextViewerTests.return)
-                }
-            }
+        private func type(_ name: String, into field: NSTextField, in hosted: Hosted) async throws -> Bool {
+            let kept = try await resume(field, in: hosted)
+            try await hosted.type(name)
+            return kept
+        }
+
+        /// Presses Return in the palette's field.
+        ///
+        /// - Returns: Whether the field was still being typed in, with nothing given back.
+        @discardableResult
+        private func pressReturn(in field: NSTextField, in hosted: Hosted) async throws -> Bool {
+            let kept = try await resume(field, in: hosted)
+            try await hosted.press(TextViewerTests.return)
             return kept
         }
 
@@ -644,13 +771,15 @@ extension TextViewerTests {
         @Test func aNameTypedIntoThePaletteStaysInItsFieldWhenItIsTakenAndMakesTheFileOnceItIsPutRight() async throws {
             let hosted = try await host()
             let field = try await begin(.file, in: hosted)
-            let kept = try await enter("notes.txt", into: field, in: hosted)
+            var kept = try await type("notes.txt", into: field, in: hosted)
+            kept = try await pressReturn(in: field, in: hosted) && kept
             try await hosted.settle()
 
             #expect(hosted.onDisk("notes.txt") == "one\ntwo\n")
             #expect(hosted.panes.focusedPane?.route == .folder(""))
             #expect(hosted.panes.isPalettePresented)
-            #expect(hosted.panes.palettePromptID == "file.new.1")
+            #expect(hosted.panes.palettePromptID == "file.new")
+            #expect(hosted.panes.paletteRefusal == "“notes.txt” is already in “Workspace”.")
             // The same field, with the name as it was.
             #expect(field.window === hosted.window)
             #expect(field.stringValue == "notes.txt")
@@ -661,9 +790,30 @@ extension TextViewerTests {
                 #expect(isElsewhere, "The field stopped being typed in when its name was turned down")
             }
 
-            // The name is put right where it stands.
-            try await enter("2", into: field, in: hosted)
-            #expect(field.stringValue != "notes.txt")
+            // The caret is after the name. Return selects all of a field's text on a Mac, and if it were left
+            // selected the next key would replace the name instead of adding to it.
+            if let editor = field.currentEditor() {
+                #expect(editor.selectedRange == NSRange(location: ("notes.txt" as NSString).length, length: 0))
+            }
+
+            // The reason is not a result: Down has nothing to select, and Return only asks again.
+            try await hosted.press(TextViewerTests.down)
+            try await pressReturn(in: field, in: hosted)
+            try await hosted.settle()
+            #expect(hosted.panes.palettePromptID == "file.new")
+            #expect(hosted.panes.paletteRefusal == "“notes.txt” is already in “Workspace”.")
+            #expect(field.stringValue == "notes.txt")
+            #expect(hosted.panes.focusedPane?.route == .folder(""))
+
+            // The name is put right where it stands, and the reason goes as soon as it is touched.
+            try await type("2", into: field, in: hosted)
+            try await hosted.settle()
+            #expect(field.stringValue == "notes.txt2")
+            #expect(hosted.panes.paletteRefusal == nil)
+            #expect(hosted.panes.palettePromptID == "file.new")
+            #expect(hosted.onDisk("notes.txt2") == nil)
+
+            try await pressReturn(in: field, in: hosted)
             #expect(hosted.onDisk("notes.txt2") == "")
             #expect(hosted.panes.focusedPane?.route == .file("notes.txt2"))
             #expect(!hosted.panes.isPalettePresented)
@@ -805,7 +955,7 @@ extension TextViewerTests {
 
             #expect(hosted.panes.focusedPane?.id == first)
             #expect(hosted.panes.palettePromptID == "folder.new")
-            #expect(hosted.state.newItemCommand(.folder)?.prompt?().placeholder == "Folder name, in “Workspace”")
+            #expect(hosted.state.newItemCommand(.folder)?.prompt?().note?.title == "Workspace")
             hosted.panes.dismissPalette()
         }
 
