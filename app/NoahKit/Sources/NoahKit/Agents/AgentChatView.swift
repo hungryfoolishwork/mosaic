@@ -23,6 +23,22 @@ struct AgentChatView: View {
     #endif
     /// The agent's messages as they have been read, kept while the conversation is on show.
     @State private var documents = MessageDocuments()
+    /// Where the conversation is scrolled to, which is how it is sent to its end.
+    @State private var position = ScrollPosition(edge: .bottom)
+    /// Whether the conversation is being read at its end, and so stays there as it grows and as the room
+    /// it has changes. It stops being when the reader scrolls away, and is again when they come back.
+    @State private var followsEnd = true
+    /// Whether the reader is moving the conversation, with a finger on it or on a trackpad.
+    @State private var isDragged = false
+    /// How far short of its end the scroll view may say it is without the reader having scrolled there: the
+    /// room it has lost since it was last at the end. `keepPlace` says why.
+    @State private var shortfall: CGFloat = 0
+    /// The first message there was when the conversation was last measured, which tells messages added
+    /// above from messages added below.
+    @State private var firstID: String?
+    /// Where each message that has been the first one is in the conversation, measured from its top, for
+    /// putting it back where it was in the pane when earlier ones are added above it.
+    @State private var firstPlaces: [String: CGRect] = [:]
 
     var body: some View {
         layout
@@ -87,12 +103,20 @@ struct AgentChatView: View {
                             .padding(.top, index > 0 ? 8 : 0)
                             .padding(.bottom, Metrics.timestampGap)
                     }
-                    if let approval = message.approval {
-                        ApprovalCard(message: message, approval: approval, canDecide: chat.isRunning) { allow in
-                            Task { await chat.decide(message, allow: allow) }
+                    Group {
+                        if let approval = message.approval {
+                            ApprovalCard(message: message, approval: approval, canDecide: chat.isRunning) { allow in
+                                Task { await chat.decide(message, allow: allow) }
+                            }
+                        } else {
+                            MessageBubble(message: message, documents: documents)
                         }
-                    } else {
-                        MessageBubble(message: message, documents: documents)
+                    }
+                    .id(message.id)
+                    .onGeometryChange(for: CGRect?.self) { geometry in
+                        index == 0 ? geometry.frame(in: .named(Self.space)) : nil
+                    } action: { place in
+                        if let place { firstPlaces[message.id] = place }
                     }
                 }
                 if !chat.choices.isEmpty {
@@ -103,9 +127,24 @@ struct AgentChatView: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity)
+            .coordinateSpace(.named(Self.space))
         }
-        // Opens at the newest message, and stays there as more arrive.
+        // Opens at the newest message. It also keeps to the end as the conversation grows, in the same pass
+        // that lays the new message out, but only for a reader who is exactly at the end, and not when it
+        // is the room that changes. `keepPlace` holds the end in view in every case.
         .defaultScrollAnchor(.bottom)
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: Viewport.self, of: Viewport.init, action: keepPlace)
+        .onScrollPhaseChange { _, phase in
+            isDragged = phase == .tracking || phase == .interacting
+            if isDragged { shortfall = 0 }
+        }
+        .onChange(of: chat.messages.last?.id) {
+            // What the owner writes is shown, wherever they had scrolled to.
+            guard chat.messages.last?.author == .user else { return }
+            followsEnd = true
+            position.scrollTo(edge: .bottom)
+        }
         .overlay {
             if chat.isLoaded, chat.messages.isEmpty {
                 ContentUnavailableView(
@@ -113,6 +152,51 @@ struct AgentChatView: View {
                     description: Text(chat.isRunning ? "Write to \(name) below." : "Nothing has been said to \(name) yet.")
                 )
             }
+        }
+    }
+
+    /// Puts the conversation where it belongs when its scroll view reports a change: at the end if it was
+    /// being read there, and otherwise where the reader was.
+    ///
+    /// A change in how much there is or in how much room it has is something that happened to the reader:
+    /// a message arrived or grew, answers appeared under it, the field got taller, the pane was resized,
+    /// the keyboard came up. A change in place alone is the reader scrolling, or the scroll this asks for.
+    private func keepPlace(from old: Viewport, to new: Viewport) {
+        let first = chat.messages.first?.id
+        defer { firstID = first }
+        guard !isDragged, new.length != old.length || new.room != old.room || new.covered != old.covered else {
+            // While the reader moves the conversation it goes where they take it, and nothing is asked of
+            // it: a finger that pulls the keyboard down changes the room at every step.
+            if new.above != old.above {
+                followsEnd = new.below <= Metrics.endSlack + shortfall
+                if new.below <= 0.5 { shortfall = 0 }
+            }
+            return
+        }
+        if followsEnd || old.below <= Metrics.endSlack {
+            followsEnd = true
+            #if os(macOS)
+            // A scroll view on a Mac that is given less room reports that it is at the end, stays short of
+            // it by the room it lost, and only then reports where it is. So it is sent to the end whatever
+            // it reports, and being that far from the end is not taken for the reader scrolling away: more
+            // room can go, as a pane closes a step at a time, before it has got there.
+            shortfall = max(shortfall + old.room - new.room, 0)
+            #else
+            // Where the scroll view kept to the end itself, as it may while the keyboard comes up, it is
+            // left to.
+            guard new.below > 0.5 else { return }
+            #endif
+            position.scrollTo(edge: .bottom)
+        } else if let firstID, first != firstID, chat.messages.contains(where: { $0.id == firstID }),
+                  let place = firstPlaces[firstID]?.offsetBy(dx: 0, dy: -old.above),
+                  place.maxY > 0, place.minY < old.room {
+            // Earlier messages were added above the first one, which was in view. It goes back where it
+            // was in the pane. Only it can be asked for: nothing above it has been laid out, so how far
+            // down the conversation it is now is a guess. A point this far down the message is put as far
+            // down the pane, and for one taller than the pane that point is its top.
+            let spare = new.room - place.height
+            let anchor = spare > 0 ? UnitPoint(x: 0.5, y: min(max(place.minY / spare, 0), 1)) : .top
+            position.scrollTo(id: firstID, anchor: anchor)
         }
     }
 
@@ -292,10 +376,15 @@ struct AgentChatView: View {
     /// What starts a session as the folder's agent, picking its last conversation back up.
     static let startCommand = "noah-claude --continue"
 
+    /// The coordinate space of everything the conversation scrolls: its top is the top of the first row.
+    private static let space = "conversation"
+
     enum Metrics {
         static let spacing: CGFloat = 8
         /// How far the conversation and what is under it stay from the sides.
         static let margin: CGFloat = 16
+        /// How far from its end a conversation still counts as being read there: a bubble or so.
+        static let endSlack: CGFloat = 48
         #if os(iOS)
         static let fieldHeight: CGFloat = 48
         /// How far a bubble stays from the side it doesn't belong to.
@@ -323,6 +412,32 @@ struct AgentChatView: View {
         /// The space between a time and the message under it, on top of the space between messages.
         static let timestampGap: CGFloat = 4
         #endif
+    }
+}
+
+/// How much there is of a conversation, how much room it has to show in, and where it is scrolled to.
+private struct Viewport: Equatable {
+    /// How tall the whole conversation is.
+    var length: CGFloat
+    /// How tall the part of the scroll view it can be read in is: what the field, the keyboard and the bars
+    /// that float over it leave clear.
+    var room: CGFloat
+    /// How much of the scroll view is under those.
+    var covered: CGFloat
+    /// How much of the conversation is above the room. Nothing, at the top.
+    var above: CGFloat
+    /// How much of the conversation is below the room. Nothing, at the end.
+    var below: CGFloat
+
+    init(_ geometry: ScrollGeometry) {
+        // The scroll view counts from its own top edge, which is under a bar where one floats over it. Its
+        // container is the part that is clear, and its visible rectangle is all of it, covered or not.
+        let insets = geometry.contentInsets
+        length = geometry.contentSize.height
+        room = geometry.containerSize.height
+        covered = insets.top + insets.bottom
+        above = geometry.contentOffset.y + insets.top
+        below = length + insets.bottom - geometry.visibleRect.maxY
     }
 }
 
