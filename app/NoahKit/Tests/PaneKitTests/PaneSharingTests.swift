@@ -60,6 +60,41 @@ import Testing
         #expect(changed.shared != shared)
     }
 
+    @Test func balancingIsSharedTheWayADividerDragIs() throws {
+        var mine = threePanes()
+        var theirs = mine
+        let (a, b) = (try id("a", in: mine), try id("b", in: mine))
+        guard case .split(let split) = mine.layout else {
+            Issue.record("Expected a split")
+            return
+        }
+
+        // A drag changes what is shared, so it is offered to the host. So does the balance that undoes it.
+        let even = mine.shared
+        mine.resize(split: split.id, divider: 0, to: 0.6)
+        let dragged = mine.shared
+        #expect(dragged != even)
+        theirs.adopt(dragged)
+        #expect(theirs.layout == mine.layout)
+
+        let balanced = mine.balancePanes()
+        #expect(balanced)
+        #expect(mine.shared != dragged)
+        #expect(mine.shared == even, "The same splits, by ID, with the shares they started with")
+
+        // The other client takes the balance and goes on looking at the tab as it was.
+        theirs.focus(a)
+        theirs.toggleExpanded(b)
+        theirs.adopt(mine.shared)
+        #expect(theirs.layout == mine.layout)
+        #expect(theirs.focusedPaneID == b && theirs.expandedPaneID == b)
+
+        // Balancing what is already balanced changes nothing, so there is nothing to offer.
+        let again = mine.balancePanes()
+        #expect(!again)
+        #expect(mine.shared == even)
+    }
+
     @Test func adoptingKeepsHowThisClientWasLooking() throws {
         var mac = threePanes()
         var phone = mac

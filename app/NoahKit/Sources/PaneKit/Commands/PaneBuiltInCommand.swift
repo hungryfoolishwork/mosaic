@@ -7,6 +7,8 @@ public enum PaneBuiltInCommand: String, CaseIterable, Sendable {
     case splitRight
     case splitUp
     case splitDown
+    /// Evens out the tab's split, so that its panes come out the same size along each axis.
+    case balancePanes
     case expandPane
     /// Lifts the focused pane out of the split to float over the others, or puts it back.
     case floatPane
@@ -42,7 +44,8 @@ extension PaneBuiltInCommand {
     /// palette is left out, since the palette is already showing.
     static let paletteGroups: [(title: String, commands: [PaneBuiltInCommand])] = [
         (PaneCommandSection.panesTitle, [
-            .splitLeft, .splitRight, .splitUp, .splitDown, .expandPane, .floatPane, .minimizePane, .closePane,
+            .splitLeft, .splitRight, .splitUp, .splitDown, .balancePanes,
+            .expandPane, .floatPane, .minimizePane, .closePane,
             .nextPane, .previousPane, .focusLeft, .focusRight, .focusUp, .focusDown,
             .movePaneLeft, .movePaneRight, .movePaneUp, .movePaneDown,
         ]),
@@ -67,6 +70,7 @@ public struct PaneKeymap: Sendable {
             .splitRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .shift]),
             .splitUp: KeyboardShortcut(.upArrow, modifiers: [.command, .shift]),
             .splitDown: KeyboardShortcut(.downArrow, modifiers: [.command, .shift]),
+            .balancePanes: KeyboardShortcut("=", modifiers: [.command, .control]),
             .expandPane: KeyboardShortcut(.return, modifiers: [.command, .shift]),
             .floatPane: KeyboardShortcut("/", modifiers: [.command, .shift]),
             .closePane: KeyboardShortcut("w", modifiers: .command),
@@ -112,7 +116,10 @@ extension PaneStore {
     public var builtInCommandGroups: [[PaneCommand]] {
         let groups: [[PaneBuiltInCommand]] = [
             [.commandPalette],
-            [.splitLeft, .splitRight, .splitUp, .splitDown, .expandPane, .floatPane, .minimizePane, .closePane],
+            [
+                .splitLeft, .splitRight, .splitUp, .splitDown, .balancePanes,
+                .expandPane, .floatPane, .minimizePane, .closePane,
+            ],
             [.focusLeft, .focusRight, .focusUp, .focusDown, .nextPane, .previousPane],
             [.movePaneLeft, .movePaneRight, .movePaneUp, .movePaneDown],
             [.back, .forward],
@@ -161,6 +168,10 @@ extension PaneStore {
             return make(title, enabled: pane != nil && !isFloating) {
                 self.split(direction)
             }
+        case .balancePanes:
+            guard configuration.allowsSplits else { return nil }
+            // Floating panes are outside the split, so they don't count toward there being something to balance.
+            return make("Balance Panes", enabled: tab?.canBalancePanes == true) { self.balancePanes() }
         case .expandPane:
             guard configuration.allowsSplits else { return nil }
             let isExpanded = tab?.expandedPaneID != nil

@@ -242,6 +242,13 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                     }
                     .onEnded { _ in dragOrigin = nil }
             )
+            // A double click evens out the two sides. It is heard alongside the drag, which a click that
+            // doesn't move never starts.
+            .simultaneousGesture(
+                TapGesture(count: 2).onEnded {
+                    store.balance(tab: tab.id, split: divider.splitID, divider: divider.index)
+                }
+            )
             .accessibilityHidden(true)
     }
 }

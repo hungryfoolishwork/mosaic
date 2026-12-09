@@ -81,6 +81,11 @@ import Testing
         store.toggleFloating()
         let tab = try #require(store.tab)
         #expect(routes(tab.tiledPaneIDs, in: store) == ["a", "c", "b"])
+        guard case .split(let split) = tab.layout else {
+            Issue.record("Expected a split")
+            return
+        }
+        #expect(split.shares.allSatisfy { abs($0 - 1.0 / 3) < 1e-9 }, "It joins the row with an equal share")
         #expect(tab.floats.isEmpty)
         #expect(tab.focusedPane?.route == "c")
         #expect(store.command(.floatPane)?.title == "Float Pane")

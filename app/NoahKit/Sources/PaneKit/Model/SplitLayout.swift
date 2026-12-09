@@ -51,7 +51,11 @@ public enum SplitLayout: Hashable, Codable, Sendable {
             return fractions.map { $0 / total }
         }
 
-        /// Adds a child with an equal share of the split, scaling the others down to make room.
+        /// Adds a child with an equal share of the split, scaling the others down to make room: two children
+        /// at 50/50 become three at a third each, and two at 70/30 keep 7:3 between them beside the new third.
+        ///
+        /// This is the one rule for the size of whatever joins a row or column, whether it is a new pane or
+        /// one that was moved there.
         mutating func insertEvenly(_ child: SplitLayout, at index: Int) {
             let count = Double(children.count)
             var shares = shares.map { $0 * count / (count + 1) }
@@ -75,8 +79,9 @@ public enum SplitLayout: Hashable, Codable, Sendable {
 
     // MARK: Editing
 
-    /// Places `new` next to `target`. A neighbor on the same axis joins the existing split and takes half of
-    /// the target's share; otherwise the target is replaced by a new two-way split.
+    /// Places `new` next to `target`. A neighbor on the same axis joins the existing split with an equal share
+    /// of it, and the panes already there shrink in proportion to make room. Otherwise the target is replaced
+    /// by a new two-way split, which it shares half and half.
     @discardableResult
     public mutating func insert(_ new: UUID, beside target: UUID, direction: SplitDirection) -> Bool {
         switch self {
@@ -88,13 +93,7 @@ public enum SplitLayout: Hashable, Codable, Sendable {
 
         case .split(var split):
             if split.axis == direction.axis, let index = split.children.firstIndex(of: .pane(target)) {
-                var shares = split.shares
-                let half = shares[index] / 2
-                shares[index] = half
-                let position = direction.isTrailing ? index + 1 : index
-                shares.insert(half, at: position)
-                split.children.insert(.pane(new), at: position)
-                split.fractions = shares
+                split.insertEvenly(.pane(new), at: direction.isTrailing ? index + 1 : index)
                 self = .split(split)
                 return true
             }
@@ -237,6 +236,59 @@ public enum SplitLayout: Hashable, Codable, Sendable {
         switch self {
         case .pane(let id): .pane(id)
         case .split(let split): .split(split.axis, split.children.map(\.shape))
+        }
+    }
+
+    // MARK: Balancing
+
+    /// The layout with every split's shares set so that panes come out the same size along each axis, however
+    /// the splits are nested. What the shares were before makes no difference.
+    ///
+    /// A child's share of a split is in proportion to how many panes it spans along the split's axis, so a
+    /// row of three is thirds, and a pane beside a column holding a row of two takes one third of the width.
+    public func balanced() -> SplitLayout {
+        guard case .split(var split) = self else { return self }
+        split.children = split.children.map { $0.balanced() }
+        split.fractions = Self.balancedShares(of: split.children, along: split.axis)
+        return .split(split)
+    }
+
+    /// The layout with the divider after child `index` of a split moved to balance the two children on either
+    /// side of it. They keep the share they have between them, and nothing else changes.
+    public func balancing(split id: UUID, divider index: Int) -> SplitLayout {
+        guard case .split(var split) = self else { return self }
+        if split.id == id {
+            var shares = split.shares
+            guard shares.indices.contains(index), shares.indices.contains(index + 1) else { return self }
+            let pair = shares[index] + shares[index + 1]
+            let leading = Self.balancedShares(of: Array(split.children[index...index + 1]), along: split.axis)[0]
+            shares[index] = pair * leading
+            shares[index + 1] = pair - shares[index]
+            split.fractions = shares
+        } else {
+            split.children = split.children.map { $0.balancing(split: id, divider: index) }
+        }
+        return .split(split)
+    }
+
+    /// The share each of a split's children takes when they are balanced along its axis: in proportion to the
+    /// panes each spans, and summing to one.
+    private static func balancedShares(of children: [SplitLayout], along axis: SplitAxis) -> [Double] {
+        let spans = children.map { Double($0.span(along: axis)) }
+        let total = spans.reduce(0, +)
+        return spans.map { $0 / total }
+    }
+
+    /// How many panes the layout spans along an axis. A pane spans one. A split on that axis spans the sum of
+    /// its children, which sit end to end. A split on the other axis spans as many as its widest child, since
+    /// its children lie alongside each other.
+    private func span(along axis: SplitAxis) -> Int {
+        switch self {
+        case .pane:
+            return 1
+        case .split(let split):
+            let spans = split.children.map { $0.span(along: axis) }
+            return max(split.axis == axis ? spans.reduce(0, +) : spans.max() ?? 1, 1)
         }
     }
 
