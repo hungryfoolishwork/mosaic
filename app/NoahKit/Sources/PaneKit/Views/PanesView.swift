@@ -141,6 +141,8 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
                     placeholder: store.configuration.palettePlaceholder,
                     placement: isInline ? .tab : .floating,
                     promptID: Binding { store.palettePromptID } set: { store.palettePromptID = $0 },
+                    refusal: Binding { store.paletteRefusal } set: { store.paletteRefusal = $0 },
+                    onSubmit: { prompt, text in store.submit(text, to: prompt) },
                     onDismiss: { store.dismissPalette() }
                 )
                 .padding(.top, PaneMetrics.paletteOffset)

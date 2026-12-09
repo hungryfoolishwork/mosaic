@@ -466,7 +466,7 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
     }
 
     /// The palette for an empty pane. Each empty pane shows one, and the focused pane's is the one that takes
-    /// the keyboard and shows a command's prompt.
+    /// the keyboard and shows a command's prompt, with what the prompt said if it refused.
     private func palette(isFocused: Bool) -> some View {
         PaneCommandPalette(
             sections: commands,
@@ -478,6 +478,12 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
             } set: { id in
                 if isFocused { store.palettePromptID = id }
             },
+            refusal: Binding {
+                isFocused ? store.paletteRefusal : nil
+            } set: { message in
+                if isFocused { store.paletteRefusal = message }
+            },
+            onSubmit: { prompt, text in store.submit(text, to: prompt) },
             onDismiss: { store.dismissPalette() }
         )
         // Puts the palette where it sits in an empty tab, for a pane at the top of the tab.

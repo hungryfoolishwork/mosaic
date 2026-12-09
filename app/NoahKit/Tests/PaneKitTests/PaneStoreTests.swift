@@ -803,9 +803,9 @@ import Testing
         #expect(store.renamingTabID == nil)
 
         let prompt = try #require(rename.prompt?())
-        prompt.submit?("  Session ")
+        try prompt.submit?("  Session ")
         #expect(store.tab?.customTitle == "Session")
-        prompt.submit?("")
+        try prompt.submit?("")
         #expect(store.tab?.customTitle == nil, "An empty name goes back to following the pane")
 
         store.dismissPalette()

@@ -112,6 +112,10 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
             // A prompt starts from what it already has, such as a tab's name, and leaving one starts over.
             query = search.prompt?.text ?? ""
         }
+        .onChange(of: query) {
+            // What a prompt said was about the text as it was.
+            if store.paletteRefusal != nil { store.paletteRefusal = nil }
+        }
     }
 
     // MARK: Navigation

@@ -7,6 +7,10 @@ import SwiftUI
 ///
 /// A command that needs further input turns the field into its prompt: the command's title becomes a token and
 /// what is typed next goes to the command. Deleting past the start of the text leaves the prompt.
+///
+/// A prompt's note is a line under the field for as long as the prompt is showing. A prompt can also refuse the
+/// text it is given. The field then keeps the text, and what the prompt said about it is a warning below the
+/// note until the text is edited. Neither line is one of the results: the arrow keys and return pass them by.
 struct PaneCommandPalette: View {
     /// Where a palette is showing.
     enum Placement {
@@ -26,9 +30,16 @@ struct PaneCommandPalette: View {
     var isActive = true
     /// The command whose prompt is showing.
     @Binding var promptID: String?
+    /// What the prompt said when it refused the text in the field.
+    @Binding var refusal: String?
+    /// Gives a prompt the text typed for it and returns whether the prompt took it. A prompt that takes the
+    /// text dismisses the palette.
+    let onSubmit: (PaneCommandPrompt, String) -> Bool
     let onDismiss: () -> Void
 
     @State private var query = ""
+    /// Where the caret is in the field, which is how it is put back after text that a prompt refused.
+    @State private var selection: TextSelection?
     @State private var selectedID: String?
     /// The row to scroll into view. Only the arrow keys set it, so pointing at a row doesn't move the list.
     @State private var revealedID: String?
@@ -54,6 +65,17 @@ struct PaneCommandPalette: View {
 
         VStack(spacing: 8) {
             field(command: command, prompt: prompt, results: results)
+            if let prompt, prompt.note != nil || refusal != nil {
+                // The note keeps its place under the field, and a refusal comes and goes below it.
+                VStack(spacing: 0) {
+                    if let note = prompt.note {
+                        noteLine(note)
+                    }
+                    if let refusal {
+                        refusalLine(refusal)
+                    }
+                }
+            }
             if !results.isEmpty {
                 // The list is as tall as its rows until it runs out of room, then it scrolls.
                 ViewThatFits(in: .vertical) {
@@ -85,6 +107,8 @@ struct PaneCommandPalette: View {
         .frame(maxHeight: PaneMetrics.paletteMaxHeight, alignment: .top)
         .onAppear {
             query = prompt?.text ?? ""
+            // A refusal is of text typed here, and nothing has been yet.
+            if refusal != nil { refusal = nil }
             isFieldFocused = isActive
         }
         .onChange(of: isActive) {
@@ -100,6 +124,8 @@ struct PaneCommandPalette: View {
             let prompt = promptCommand?.prompt?()
             let matches = self.results(for: prompt).flatMap(\.commands)
             selectedID = query.isEmpty || prompt?.submit != nil ? nil : matches.first(where: \.isEnabled)?.id
+            // What a prompt said was about the text as it was.
+            if refusal != nil { refusal = nil }
         }
     }
 
@@ -133,7 +159,10 @@ struct PaneCommandPalette: View {
                     .frame(width: 24, height: 24)
                     .accessibilityHidden(true)
             }
-            TextField(placeholder, text: $query, prompt: Text(placeholder).foregroundStyle(Color.paneTertiaryLabel))
+            TextField(
+                placeholder, text: $query, selection: $selection,
+                prompt: Text(placeholder).foregroundStyle(Color.paneTertiaryLabel)
+            )
                 .textFieldStyle(.plain)
                 .foregroundStyle(Color.paneLabel)
                 .focused($isFieldFocused)
@@ -168,6 +197,44 @@ struct PaneCommandPalette: View {
         // Typing always goes to the palette while it is up. Something else can borrow focus, such as renaming
         // a tab in the tab bar, and the field takes it back when that ends.
         .holdsKeyboardFocus(isEnabled: isActive)
+    }
+
+    /// A prompt's own line, such as where a new item will go. It is quieter than a row and is not one, so it
+    /// can't be pointed at, selected or run.
+    private func noteLine(_ note: PaneLabel) -> some View {
+        HStack(spacing: 8) {
+            if let icon = note.icon {
+                PaneIconView(icon)
+            }
+            Text(note.title)
+                .foregroundStyle(Color.paneSecondaryLabel)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: 16)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// What a prompt said about the text it refused. It is a line of its own between the field and the results,
+    /// not a row, so it can't be pointed at, selected or run.
+    private func refusalLine(_ message: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.orange)
+                .frame(width: 16)
+                .accessibilityHidden(true)
+            Text(message)
+                .foregroundStyle(Color.paneLabel)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Results
@@ -259,10 +326,18 @@ struct PaneCommandPalette: View {
     private func submit(prompt: PaneCommandPrompt?, results: [PaneCommandSection]) {
         if let command = results.flatMap(\.commands).first(where: { $0.id == selectedID }) {
             run(command)
-        } else if let submit = prompt?.submit {
-            let text = query
-            finish()
-            submit(text)
+        } else if let prompt, prompt.submit != nil {
+            if onSubmit(prompt, query) {
+                query = ""
+                selectedID = nil
+            } else {
+                // Text that is refused stays as it is, to be put right. Return selects all of a field's text
+                // on a Mac, where the next key would replace it, so the caret goes back after the text. The
+                // field selects its text once this has returned, so the caret is moved after that.
+                Task { @MainActor in
+                    selection = TextSelection(insertionPoint: query.endIndex)
+                }
+            }
         }
     }
 

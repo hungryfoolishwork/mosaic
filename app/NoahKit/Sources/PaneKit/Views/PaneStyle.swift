@@ -229,7 +229,7 @@ public struct PaneIcon {
     }
 }
 
-/// A title with an optional icon, used for workspaces.
+/// A title with an optional icon, used for workspaces and for the note under a prompt's field.
 public struct PaneLabel {
     public var title: String
     public var icon: PaneIcon?

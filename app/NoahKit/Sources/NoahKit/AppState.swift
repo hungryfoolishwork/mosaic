@@ -44,10 +44,6 @@ public final class AppState {
     /// Which stream has the sound, and when streams are found again.
     let streams = StreamControls()
 
-    /// The name the prompt for a new file or folder last turned down. It counts while the prompt it came back
-    /// in is showing, and is left behind when that prompt goes.
-    var newItemRefusal: NewItemRefusal?
-
     /// A folder that was just made, until the list in the pane it was made from has selected it.
     var newFolder: NewFolder?
 

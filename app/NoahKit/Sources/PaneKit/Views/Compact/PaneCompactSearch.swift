@@ -8,6 +8,10 @@ import SwiftUI
 ///
 /// A command that needs further input turns the field into its prompt: the command's title becomes a token and
 /// what is typed next goes to the command. Deleting the token leaves the prompt.
+///
+/// A prompt's note is a line above the results for as long as the prompt is showing. A prompt can also refuse
+/// the text it is given. The search then stays as it is, text and all, and what the prompt said is a warning
+/// below the note until the text is edited.
 @MainActor
 struct PaneCompactSearch<Route: PaneRoute> {
     let store: PaneStore<Route>
@@ -37,6 +41,11 @@ struct PaneCompactSearch<Route: PaneRoute> {
         } set: { tokens in
             if tokens.isEmpty { store.palettePromptID = nil }
         }
+    }
+
+    /// What the prompt said when it refused the text in the field.
+    var refusal: String? {
+        prompt == nil ? nil : store.paletteRefusal
     }
 
     /// What to list: the prompt's choices, or the commands, narrowed by what has been typed.
@@ -72,11 +81,10 @@ struct PaneCompactSearch<Route: PaneRoute> {
     }
 
     /// What return does: gives a prompt the text it asked for, or runs the best match for what was typed.
+    /// Text a prompt refuses stays in the field.
     func submit() {
-        if let submit = prompt?.submit {
-            let text = query
-            finish()
-            submit(text)
+        if let prompt, prompt.submit != nil {
+            if store.submit(query, to: prompt) { query = "" }
         } else if !query.trimmingCharacters(in: .whitespaces).isEmpty,
                   let best = results.flatMap(\.commands).first(where: \.isEnabled) {
             run(best)
@@ -121,16 +129,62 @@ struct PaneCompactSearchResults<Route: PaneRoute>: View {
         let results = search.results
 
         ScrollView {
-            PaneCompactCommandList(sections: results, run: search.run)
-                .padding(.vertical, 8)
+            VStack(spacing: 0) {
+                if let note = search.prompt?.note {
+                    noteLine(note)
+                }
+                if let refusal = search.refusal {
+                    refusalLine(refusal)
+                }
+                PaneCompactCommandList(sections: results, run: search.run)
+            }
+            .padding(.vertical, 8)
         }
         .scrollDismissesKeyboard(.interactively)
         .overlay {
-            if results.isEmpty, !search.query.isEmpty {
+            if results.isEmpty, !search.query.isEmpty, search.refusal == nil {
                 ContentUnavailableView.search(text: search.query)
             }
         }
         .background(Color.paneSurface, ignoresSafeAreaEdges: .all)
+    }
+
+    /// A prompt's own line, such as where a new item will go, ahead of the results. It is quieter than a row
+    /// and is not one: it can't be tapped.
+    private func noteLine(_ note: PaneLabel) -> some View {
+        HStack(spacing: 10) {
+            if let icon = note.icon {
+                PaneIconView(icon, size: PaneCompactMetrics.rowIconSize)
+            }
+            Text(note.title)
+                .foregroundStyle(Color.paneSecondaryLabel)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(PaneCompactMetrics.rowFont)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// What a prompt said about the text it refused, below the note and ahead of the results. It is not a
+    /// row: it can't be tapped.
+    private func refusalLine(_ message: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(Color.orange)
+                .frame(width: PaneCompactMetrics.rowIconSize)
+                .accessibilityHidden(true)
+            Text(message)
+                .foregroundStyle(Color.paneLabel)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(PaneCompactMetrics.rowFont)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
     }
 }
 
