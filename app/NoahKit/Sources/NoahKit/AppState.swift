@@ -47,6 +47,9 @@ public final class AppState {
     /// The devices paired with this device's own host, which may attach to it from elsewhere.
     public private(set) var pairedDevices: [PairedDevice] = []
 
+    /// Every folder this device's own host keeps an agent for, in an open workspace or not.
+    public private(set) var agentFolders: [AgentFolder] = []
+
     /// The hosts on other devices that this one is paired with. Their workspaces are listed with its own.
     public private(set) var hosts: [KnownHost]
 
@@ -342,6 +345,10 @@ public final class AppState {
                 guard let devices = try? await session.devices() else { return }
                 self?.pairedDevices = devices
             }
+            Task { [weak self, session = link.session] in
+                guard let folders = try? await session.agentFolders() else { return }
+                self?.agentFolders = folders
+            }
         }
     }
 
@@ -370,6 +377,9 @@ public final class AppState {
             // A workspace is one host's, and only that host speaks for the agents in it.
             guard known[workspace]?.host == link.id else { break }
             chats[AgentChat.id(workspace: workspace, path: path)]?.note(message)
+        case .agentFolders(let folders):
+            // Only a host's owner is sent these, and this device owns only its own.
+            if link === home { agentFolders = folders }
         }
         checkWaiters()
     }
@@ -526,8 +536,18 @@ public final class AppState {
 
     /// What the agent in a folder is called: its folder's name, as a name is written.
     public func agentName(in folder: String) -> String {
-        let name = folder.isEmpty ? workspace?.name ?? "Agent" : WorkspacePath.name(of: folder)
-        return name.prefix(1).uppercased() + name.dropFirst()
+        Self.agentName(for: folder.isEmpty ? workspace?.name ?? "Agent" : WorkspacePath.name(of: folder))
+    }
+
+    /// A folder's name as an agent's name is written, with a capital.
+    static func agentName(for folder: String) -> String {
+        folder.prefix(1).uppercased() + folder.dropFirst()
+    }
+
+    /// Forgets the agent this device's host keeps for a folder, and deletes its conversation. The folder is
+    /// left as it is. The host refuses while a session is running there, and the list stays as it was.
+    public func forgetAgent(_ agent: AgentFolder) async {
+        try? await session.forgetAgent(in: agent.path)
     }
 
     /// Shows the conversation with a folder's agent, floating over the tab's other panes. One that is already

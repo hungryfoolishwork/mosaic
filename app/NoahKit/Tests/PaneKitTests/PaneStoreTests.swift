@@ -107,10 +107,37 @@ import Testing
             "In the order given, without the command that shows the palette"
         )
 
-        let all = store.paletteSections(
-            commands: [], workspaceLabel: { PaneLabel($0) }, describe: { PaneDescription($0) }
+    }
+
+    @Test func thePaletteListsTheBuiltInCommandsUnderHeadings() {
+        let store = makeStore()
+        store.open("a")
+        store.addWorkspace("two", select: false)
+        let command = { (id: String) in PaneCommand(id: id, title: id) {} }
+        let own = [
+            PaneCommandSection("Workspaces", commands: [command("close")]),
+            PaneCommandSection("Navigation", commands: [command("up")]),
+            PaneCommandSection("Mine", commands: [command("mine")]),
+        ]
+
+        let sections = store.paletteSections(
+            commands: own, workspaceLabel: { PaneLabel($0) }, describe: { PaneDescription($0) }
         )
-        #expect(all[0].commands.map(\.id) == store.builtInCommands.map(\.id).filter { $0 != "panekit.commandPalette" })
+        #expect(sections.map(\.title) == ["Panes", "Tabs", "Navigation", "Mine", "Workspaces"])
+        #expect(sections[0].commands.prefix(5).map(\.title) == [
+            "Split Pane Left", "Split Pane Right", "Split Pane Up", "Split Pane Down", "Expand Pane",
+        ])
+        #expect(sections[1].commands.map(\.title) == ["New Tab", "Close Tab", "Rename Tab", "Next Tab", "Previous Tab"])
+
+        // A section with a heading the palette already has joins it, after what is there. One for the
+        // workspaces is the last, ahead of the workspaces to switch to.
+        #expect(sections[2].commands.map(\.id) == ["panekit.back", "panekit.forward", "up"])
+        #expect(sections[4].commands.map(\.title) == ["close", "Switch to one", "Switch to two"])
+
+        // Every built-in command is under one heading or another, or its shortcut would do nothing.
+        let listed = Set(sections.flatMap(\.commands).map(\.id))
+        let missing = store.builtInCommands.map(\.id).filter { !listed.contains($0) }
+        #expect(missing == ["panekit.commandPalette"])
     }
 
     @Test func thePaletteOffersTheOtherTabsAndWorkspaces() {

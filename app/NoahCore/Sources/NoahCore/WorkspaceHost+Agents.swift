@@ -33,6 +33,7 @@ extension WorkspaceHost {
         guard seats[folder]?.link == nil else { return false }
         seats[folder, default: AgentSeat()].link = link
         publishAgents()
+        publishAgentFolders()
         return true
     }
 
@@ -42,6 +43,7 @@ extension WorkspaceHost {
         seats[folder]?.activity = nil
         expireApprovals(in: folder)
         publishAgents()
+        publishAgentFolders()
     }
 
     /// Something the agent wrote. A helper sends a message again when it isn't sure the first one arrived, so
@@ -133,6 +135,33 @@ extension WorkspaceHost {
         publish { _ in .agents(agents) }
     }
 
+    /// Every folder with an agent's seat, in an open workspace or not, by path.
+    public func agentFolders() -> [AgentFolder] {
+        // Reading a conversation keeps it in its seat, so the seats can't be gone through as they change.
+        seats.keys.sorted().map { folder in
+            AgentFolder(
+                path: folder, name: URL(filePath: folder).lastPathComponent,
+                isRunning: seats[folder]?.link != nil, lastActive: log(of: folder).last?.date
+            )
+        }
+    }
+
+    /// Forgets a folder's agent and deletes its conversation. The folder is left as it is. An agent with a
+    /// session running is refused: the session would go on speaking for a folder nobody keeps.
+    public func forgetAgent(in folder: String) throws {
+        guard let seat = seats[folder] else { throw HostError.noSuchAgent }
+        guard seat.link == nil else { throw HostError.notAllowed }
+        seats[folder] = nil
+        chats?.remove(folder)
+        publishAgents()
+        publishAgentFolders()
+    }
+
+    func publishAgentFolders() {
+        let folders = agentFolders()
+        publish { $0 == .owner ? .agentFolders(folders) : nil }
+    }
+
     /// Where a folder is in each open workspace that holds it.
     private func places(of folder: String) -> [(workspace: String, path: String)] {
         folders.compactMap { open in
@@ -176,6 +205,7 @@ extension WorkspaceHost {
         for place in places(of: folder) {
             publish { _ in .message(workspace: place.workspace, path: place.path, message) }
         }
+        publishAgentFolders()
     }
 
     private func expireApprovals(in folder: String) {

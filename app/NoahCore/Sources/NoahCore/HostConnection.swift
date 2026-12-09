@@ -93,6 +93,14 @@ public enum HostConnection {
             case .decide(let workspace, let path, let message, let allow):
                 try await host.decide(message, allow: allow, for: path, in: workspace)
                 return .done
+            case .agentFolders:
+                // These are paths on the host's disk, which only a client on its own machine is told.
+                guard role == .owner else { return .failure(.notAllowed) }
+                return .agentFolders(await host.agentFolders())
+            case .forgetAgent(let folder):
+                guard role == .owner else { return .failure(.notAllowed) }
+                try await host.forgetAgent(in: folder)
+                return .done
             }
         } catch let error as HostError {
             return .failure(error)

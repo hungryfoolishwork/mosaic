@@ -216,6 +216,9 @@ public struct PaneIcon {
         PaneIcon(source: .symbol(name, tint))
     }
 
+    /// What stands for a tab when the app gives no icon of its own.
+    public static var tab: PaneIcon { .symbol("rectangle.on.rectangle") }
+
     /// An image scaled to fit the 16 point icon box.
     public static func image(_ image: Image) -> PaneIcon {
         PaneIcon(source: .image(image))

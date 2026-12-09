@@ -33,6 +33,7 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
     private let store: PaneStore<Route>
     private let workspaceLabel: (String) -> PaneLabel
     private let workspaceMenu: () -> [PaneCommandSection]
+    private let tabIcon: PaneIcon
     private let describe: (Route) -> PaneDescription<Route>
     private let commands: () -> [PaneCommandSection]
     private let content: (PaneContext<Route>) -> Content
@@ -46,6 +47,7 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
     ///     or close a workspace.
     ///   - commands: Your sections for the command palette, listed after the built-in shortcuts. Commands with
     ///     a shortcut respond to it whenever the window is active.
+    ///   - tabIcon: The icon beside each tab the command palette lists to go to.
     ///   - describe: The title, icon and breadcrumb for a route.
     ///   - content: The view for a pane.
     public init(
@@ -53,12 +55,14 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
         workspaceLabel: @escaping (String) -> PaneLabel = { PaneLabel($0) },
         workspaceMenu: @escaping () -> [PaneCommandSection] = { [] },
         commands: @escaping () -> [PaneCommandSection] = { [] },
+        tabIcon: PaneIcon = .tab,
         describe: @escaping (Route) -> PaneDescription<Route>,
         @ViewBuilder content: @escaping (PaneContext<Route>) -> Content
     ) {
         self.store = store
         self.workspaceLabel = workspaceLabel
         self.workspaceMenu = workspaceMenu
+        self.tabIcon = tabIcon
         self.describe = describe
         self.commands = commands
         self.content = content
@@ -155,7 +159,7 @@ public struct PanesView<Route: PaneRoute, Content: View>: View {
     // MARK: Commands
 
     private var sections: [PaneCommandSection] {
-        store.paletteSections(commands: commands(), workspaceLabel: workspaceLabel, describe: describe)
+        store.paletteSections(commands: commands(), workspaceLabel: workspaceLabel, tabIcon: tabIcon, describe: describe)
     }
 
     /// Every command that has a keyboard shortcut, including the one that shows the palette.
@@ -177,19 +181,42 @@ extension PaneStore {
         return configuration.newTabTitle
     }
 
-    /// Everything the palette can run: the built-in commands, the app's sections, then ways to jump to another
-    /// tab or workspace. The command that shows the palette is left out, since the palette is already showing.
+    /// Everything the palette can run: the built-in commands under their headings, the app's sections, then
+    /// ways to jump to another tab or workspace. The command that shows the palette is left out, since the
+    /// palette is already showing.
     ///
-    /// - Parameter builtIn: The built-in commands to list, in order. Nil lists them all.
+    /// A section of the app's with the title of one already listed joins it. One titled
+    /// `PaneCommandSection.workspacesTitle` goes last, ahead of the workspaces to switch to.
+    ///
+    /// - Parameter builtIn: The built-in commands to list, in order and under no heading. Nil lists them all,
+    ///   under the palette's headings.
     func paletteSections(
         builtIn: [PaneBuiltInCommand]? = nil,
         commands: [PaneCommandSection],
         workspaceLabel: (String) -> PaneLabel,
+        tabIcon: PaneIcon = .tab,
         describe: (Route) -> PaneDescription<Route>
     ) -> [PaneCommandSection] {
-        let listed = builtIn.map { $0.compactMap(command) } ?? builtInCommands
-        var sections = [PaneCommandSection(commands: listed.filter { $0.id != PaneBuiltInCommand.commandPalette.commandID })]
-        sections += commands
+        var sections: [PaneCommandSection]
+        if let builtIn {
+            let listed = builtIn.filter { $0 != .commandPalette }.compactMap(command)
+            sections = [PaneCommandSection(commands: listed)]
+        } else {
+            sections = PaneBuiltInCommand.paletteGroups
+                .map { PaneCommandSection($0.title, commands: $0.commands.compactMap(command)) }
+                .filter { !$0.commands.isEmpty }
+        }
+
+        var workspaceCommands: [PaneCommand] = []
+        for section in commands {
+            if section.title == PaneCommandSection.workspacesTitle {
+                workspaceCommands += section.commands
+            } else if !section.title.isEmpty, let index = sections.firstIndex(where: { $0.title == section.title }) {
+                sections[index].commands += section.commands
+            } else {
+                sections.append(section)
+            }
+        }
 
         // A minimized pane takes no focus, so this is how the keyboard brings one back.
         if let tab, !tab.minimizedPanes.isEmpty {
@@ -207,20 +234,22 @@ extension PaneStore {
             let commands = workspace.tabs.map { tab in
                 PaneCommand(
                     id: "panekit.tab.\(tab.id)", title: "Go to \(title(of: tab, describe: describe))",
-                    icon: .symbol("rectangle.on.rectangle"), keywords: ["tab"], isEnabled: tab.id != workspace.selectedTabID
+                    icon: tabIcon, keywords: ["tab"], isEnabled: tab.id != workspace.selectedTabID
                 ) { self.selectTab(tab.id) }
             }
-            sections.append(PaneCommandSection("Tabs", commands: commands))
+            sections.append(PaneCommandSection(PaneCommandSection.tabsTitle, commands: commands))
         }
         if configuration.showsSwitcher, workspaces.count > 1 {
-            let commands = workspaces.map { workspace in
+            workspaceCommands += workspaces.map { workspace in
                 let label = workspaceLabel(workspace.id)
                 return PaneCommand(
                     id: "panekit.workspace.\(workspace.id)", title: "Switch to \(label.title)", icon: label.icon,
                     keywords: ["workspace"], isEnabled: workspace.id != state.selectedWorkspaceID
                 ) { self.selectWorkspace(workspace.id) }
             }
-            sections.append(PaneCommandSection("Workspaces", commands: commands))
+        }
+        if !workspaceCommands.isEmpty {
+            sections.append(PaneCommandSection(PaneCommandSection.workspacesTitle, commands: workspaceCommands))
         }
         return sections
     }

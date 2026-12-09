@@ -208,6 +208,49 @@ private final class Office {
         #expect(store.folders() == [office.folder])
     }
 
+    @Test func anOwnerListsEveryAgentAndForgetsOne() async throws {
+        let store = ChatStore(directory: FileManager.default.temporaryDirectory.appending(path: "noah-chats-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: store.directory) }
+        let office = try await Office(chats: store)
+        let (client, server) = PipeTransport.pair()
+        Task { await HostConnection.serve(server, host: office.host, role: .owner) }
+        let owner = HostSession(deviceName: "Test Mac")
+        try await owner.attach(over: client)
+
+        // An agent is listed whether or not its folder is in a workspace, and only to the host's owner.
+        let outside = FileManager.default.temporaryDirectory.appending(path: "noah-outside-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let elsewhere = ChatStore.key(for: outside)
+        let inbox = Inbox()
+        #expect(await office.host.agentConnected(inbox.link, folder: office.folder))
+        #expect(await office.host.agentConnected(Inbox().link, folder: elsewhere))
+        var folders = try await owner.agentFolders()
+        #expect(Set(folders.map(\.path)) == [office.folder, elsewhere])
+        #expect(folders.allSatisfy { $0.isRunning && $0.lastActive == nil })
+        await #expect(throws: HostError.notAllowed) { try await office.session.agentFolders() }
+        await #expect(throws: HostError.notAllowed) { try await office.session.forgetAgent(in: office.folder) }
+
+        // Something said in a conversation is when its agent was last active.
+        try await office.session.say("Hello", to: "researcher", in: office.workspace.id)
+        folders = try await owner.agentFolders()
+        #expect(folders.first { $0.path == office.folder }?.lastActive != nil)
+        #expect(folders.first { $0.path == elsewhere }?.lastActive == nil)
+
+        // An agent whose session is running is kept. Once the session ends it can go, and its
+        // conversation goes with it.
+        await #expect(throws: HostError.notAllowed) { try await owner.forgetAgent(in: office.folder) }
+        await office.host.agentDisconnected(inbox.link, folder: office.folder)
+        #expect(store.folders() == [office.folder])
+        try await owner.forgetAgent(in: office.folder)
+        #expect(try await owner.agentFolders().map(\.path) == [elsewhere])
+        #expect(store.folders().isEmpty)
+        await office.agents { $0.isEmpty }
+        await #expect(throws: HostError.noSuchAgent) {
+            try await office.session.history(of: "researcher", in: office.workspace.id)
+        }
+        await #expect(throws: HostError.noSuchAgent) { try await owner.forgetAgent(in: office.folder) }
+    }
+
     @Test func aHelperReachesTheHostOverTheSocket() async throws {
         let office = try await Office()
         // Short on purpose: the temporary directory's own path can push a socket's past its limit.

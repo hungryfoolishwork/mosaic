@@ -37,6 +37,18 @@ public enum PaneBuiltInCommand: String, CaseIterable, Sendable {
 extension PaneBuiltInCommand {
     /// The `PaneCommand.id` of the built-in command.
     public var commandID: String { "panekit.\(rawValue)" }
+
+    /// The built-in commands as the palette lists them, under its headings. The command that shows the
+    /// palette is left out, since the palette is already showing.
+    static let paletteGroups: [(title: String, commands: [PaneBuiltInCommand])] = [
+        (PaneCommandSection.panesTitle, [
+            .splitLeft, .splitRight, .splitUp, .splitDown, .expandPane, .floatPane, .minimizePane, .closePane,
+            .nextPane, .previousPane, .focusLeft, .focusRight, .focusUp, .focusDown,
+            .movePaneLeft, .movePaneRight, .movePaneUp, .movePaneDown,
+        ]),
+        (PaneCommandSection.tabsTitle, [.newTab, .closeTab, .renameTab, .nextTab, .previousTab]),
+        (PaneCommandSection.navigationTitle, [.back, .forward]),
+    ]
 }
 
 /// The keyboard shortcuts for the built-in commands. Assign nil to leave a command without one.
@@ -56,6 +68,7 @@ public struct PaneKeymap: Sendable {
             .splitUp: KeyboardShortcut(.upArrow, modifiers: [.command, .shift]),
             .splitDown: KeyboardShortcut(.downArrow, modifiers: [.command, .shift]),
             .expandPane: KeyboardShortcut(.return, modifiers: [.command, .shift]),
+            .floatPane: KeyboardShortcut("/", modifiers: [.command, .shift]),
             .closePane: KeyboardShortcut("w", modifiers: .command),
             .focusLeft: KeyboardShortcut(.leftArrow, modifiers: [.command, .option]),
             .focusRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .option]),

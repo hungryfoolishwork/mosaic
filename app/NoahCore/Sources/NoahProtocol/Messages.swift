@@ -2,7 +2,7 @@ import Foundation
 
 public enum NoahWire {
     /// Goes up whenever a message is added or changed.
-    public static let version = 2
+    public static let version = 3
     /// The largest frame either side accepts.
     public static let maxFrameBytes = 8 << 20
     /// The most of a file one read returns.
@@ -95,6 +95,10 @@ public enum Request: Codable, Sendable {
     case say(workspace: String, path: String, text: String)
     /// Answers an approval, which is the message with this ID.
     case decide(workspace: String, path: String, message: String, allow: Bool)
+    /// Every folder the host keeps an agent for. Only an owner may ask.
+    case agentFolders
+    /// Forgets the agent of a folder on the host's disk, and deletes its conversation. Only an owner may ask.
+    case forgetAgent(folder: String)
 }
 
 /// Part of a file.
@@ -120,6 +124,7 @@ public enum Response: Codable, Sendable {
     case devices([PairedDevice])
     case messages([ChatMessage])
     case message(ChatMessage)
+    case agentFolders([AgentFolder])
     /// The request was carried out, and there is nothing to send back.
     case done
     case failure(HostError)
@@ -159,6 +164,9 @@ public enum Event: Codable, Sendable {
     case agents([AgentInfo])
     /// A message that is new, or one that changed: the same `id` replaces what was there.
     case message(workspace: String, path: String, ChatMessage)
+    /// The folders the host keeps an agent for, in full, whenever one is added or forgotten, starts or
+    /// stops, or has something said in it. Only owners are sent this.
+    case agentFolders([AgentFolder])
 }
 
 public enum Frame: Codable, Sendable {

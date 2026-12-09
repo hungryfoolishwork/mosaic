@@ -45,6 +45,7 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
     ///     behind the "•••" button beside the workspace's name.
     ///   - commands: Your sections for the command palette, listed with the built-in commands.
     ///   - paneActions: Your commands for the "•••" menu of the pane that is showing.
+    ///   - tabIcon: The icon beside each tab the search lists to go to.
     ///   - starters: What a new tab can start from, such as the files at the top of a workspace. Listed below
     ///     the tabs in the tab overview, where choosing one opens it in a new tab.
     ///   - addWorkspace: Called by the "+" button below the list of workspaces. Without it there is no button.
@@ -59,6 +60,7 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
         workspaceActions: @escaping (String) -> [PaneCommand] = { _ in [] },
         commands: @escaping () -> [PaneCommandSection] = { [] },
         paneActions: @escaping () -> [PaneCommand] = { [] },
+        tabIcon: PaneIcon = .tab,
         starters: @escaping () -> [PaneMenuItem<Route>] = { [] },
         addWorkspace: (@MainActor () -> Void)? = nil,
         showSettings: (@MainActor () -> Void)? = nil,
@@ -67,8 +69,8 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
     ) {
         self.chrome = PaneCompactChrome(
             store: store, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu,
-            workspaceActions: workspaceActions, commands: commands, paneActions: paneActions, starters: starters,
-            describe: describe, content: content
+            workspaceActions: workspaceActions, commands: commands, paneActions: paneActions, tabIcon: tabIcon,
+            starters: starters, describe: describe, content: content
         )
         self.addWorkspace = addWorkspace
         self.showSettings = showSettings
@@ -206,7 +208,7 @@ public struct PanesCompactView<Route: PaneRoute, Content: View>: View {
     private var sections: [PaneCommandSection] {
         store.paletteSections(
             builtIn: Self.builtInCommands, commands: chrome.commands(), workspaceLabel: chrome.workspaceLabel,
-            describe: chrome.describe
+            tabIcon: chrome.tabIcon, describe: chrome.describe
         )
     }
 
@@ -226,6 +228,7 @@ struct PaneCompactChrome<Route: PaneRoute, Content: View> {
     let workspaceActions: (String) -> [PaneCommand]
     let commands: () -> [PaneCommandSection]
     let paneActions: () -> [PaneCommand]
+    let tabIcon: PaneIcon
     let starters: () -> [PaneMenuItem<Route>]
     let describe: (Route) -> PaneDescription<Route>
     let content: (PaneContext<Route>) -> Content

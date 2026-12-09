@@ -10,6 +10,7 @@ public struct SettingsMain: View {
     public var body: some View {
         Form {
             #if os(macOS)
+            AgentsSection()
             DevicesSection()
             // A Mac shows other Macs' workspaces only once it has been paired with one.
             if !state.hosts.isEmpty {

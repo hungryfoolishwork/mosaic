@@ -22,6 +22,27 @@ public struct AgentInfo: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
+/// A folder a host keeps an agent for, wherever it is on the host's disk: every one that has a conversation
+/// or a session speaking for it, in an open workspace or not. Only an owner is told of these.
+public struct AgentFolder: Identifiable, Hashable, Codable, Sendable {
+    /// The folder's path on the host's disk.
+    public var path: String
+    public var name: String
+    /// Whether a session is connected and can be written to.
+    public var isRunning: Bool
+    /// When something was last said in the conversation. Nil when nothing has been.
+    public var lastActive: Date?
+
+    public var id: String { path }
+
+    public init(path: String, name: String, isRunning: Bool, lastActive: Date? = nil) {
+        self.path = path
+        self.name = name
+        self.isRunning = isRunning
+        self.lastActive = lastActive
+    }
+}
+
 /// One entry in a conversation with an agent.
 public struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     public enum Author: String, Codable, Sendable {

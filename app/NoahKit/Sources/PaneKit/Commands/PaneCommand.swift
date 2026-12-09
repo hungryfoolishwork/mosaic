@@ -119,6 +119,15 @@ public struct PaneCommandSection: Identifiable {
         self.title = title
         self.commands = commands
     }
+
+    /// The headings the palette lists the built-in commands under. A section of yours with one of these
+    /// titles joins that section, after the built-in commands.
+    public static let panesTitle = "Panes"
+    public static let tabsTitle = "Tabs"
+    public static let navigationTitle = "Navigation"
+    /// The heading over the other workspaces to switch to, which is the palette's last section. A section of
+    /// yours with this title joins it, before the workspaces.
+    public static let workspacesTitle = "Workspaces"
 }
 
 /// Narrows the palette's commands to what the user typed.

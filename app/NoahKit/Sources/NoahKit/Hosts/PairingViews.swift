@@ -10,13 +10,15 @@ struct DevicesSection: View {
     var body: some View {
         Section {
             ForEach(state.pairedDevices) { device in
-                LabeledContent {
-                    Button("Remove", role: .destructive) {
-                        Task { try? await state.session.forget(device: device.id) }
+                SettingsRow(
+                    icon: FileEntry.deviceIcon(named: device.name), title: device.name,
+                    detail: "Paired \(device.added.formatted(date: .abbreviated, time: .omitted))"
+                ) {
+                    SettingsRowMenu {
+                        Button("Remove", role: .destructive) {
+                            Task { try? await state.session.forget(device: device.id) }
+                        }
                     }
-                } label: {
-                    Text(device.name)
-                    Text("Paired \(device.added.formatted(date: .abbreviated, time: .omitted))")
                 }
             }
             Button("Pair a Device…") {

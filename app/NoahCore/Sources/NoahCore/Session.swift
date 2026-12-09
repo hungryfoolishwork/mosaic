@@ -131,6 +131,15 @@ public final class HostSession: Session {
         _ = try await send(.forget(device: device))
     }
 
+    public func agentFolders() async throws -> [AgentFolder] {
+        guard case .agentFolders(let folders) = try await send(.agentFolders) else { throw HostError.unexpected }
+        return folders
+    }
+
+    public func forgetAgent(in folder: String) async throws {
+        _ = try await send(.forgetAgent(folder: folder))
+    }
+
     public func history(
         of path: String, in workspace: String, before: String? = nil, limit: Int = 50
     ) async throws -> [ChatMessage] {

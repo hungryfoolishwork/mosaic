@@ -38,6 +38,7 @@ do {
             case .devices(let devices): print("devices: \(devices.map(\.name))")
             case .agents(let agents): print("agents: \(agents.map { "\($0.name) \($0.isRunning ? $0.activity ?? "running" : "not running")" })")
             case .message(_, let path, let message): print("message: [\(path)] \(message.author.rawValue): \(message.text)")
+            case .agentFolders(let folders): print("agent folders: \(folders.map { "\($0.path) \($0.isRunning ? "running" : "not running")" })")
             }
         }
     default:

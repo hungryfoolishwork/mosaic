@@ -56,6 +56,11 @@ public struct ChatStore: Sendable {
         try? handle.write(contentsOf: line)
     }
 
+    /// Deletes a folder's conversation, and with it the record that the folder has one.
+    public func remove(_ folder: String) {
+        try? FileManager.default.removeItem(at: home(of: folder))
+    }
+
     /// Where a folder's conversation is kept: named by a hash, since a path can't be a file name.
     private func home(of folder: String) -> URL {
         let hash = SHA256.hash(data: Data(folder.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()

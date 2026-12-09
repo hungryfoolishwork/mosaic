@@ -48,4 +48,10 @@ public protocol Session: AnyObject, Observable, Sendable {
     func say(_ text: String, to path: String, in workspace: String) async throws -> ChatMessage
     /// Answers an approval, which is the message with the ID `message`.
     func decide(_ message: String, allow: Bool, for path: String, in workspace: String) async throws
+
+    /// Every folder the host keeps an agent for, in an open workspace or not. Only its owner may ask.
+    func agentFolders() async throws -> [AgentFolder]
+    /// Forgets the agent of a folder on the host's disk, and deletes its conversation. The folder is left as
+    /// it is. An agent with a session running is not forgotten.
+    func forgetAgent(in folder: String) async throws
 }

@@ -81,7 +81,7 @@ public struct AppRoot: View {
             PanesCompactView(
                 state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu,
                 workspaceActions: workspaceActions, commands: { commands() + [settingsSection] },
-                paneActions: paneActions, starters: starters,
+                paneActions: paneActions, tabIcon: FileEntry.tabIcon, starters: starters,
                 addWorkspace: { state.isChoosingWorkspace = true }, showSettings: { isShowingSettings = true },
                 describe: describe, content: content
             )
@@ -99,12 +99,13 @@ public struct AppRoot: View {
         // the settings.
         PanesView(
             state.panes, workspaceLabel: workspaceLabel, workspaceMenu: { workspaceMenu() + [settingsSection] },
-            commands: { commands() + [settingsSection] }, describe: describe, content: content
+            commands: { commands() + [settingsSection] }, tabIcon: FileEntry.tabIcon, describe: describe,
+            content: content
         )
         #else
         PanesView(
             state.panes, workspaceLabel: workspaceLabel, workspaceMenu: workspaceMenu, commands: commands,
-            describe: describe, content: content
+            tabIcon: FileEntry.tabIcon, describe: describe, content: content
         )
         #endif
     }
@@ -218,45 +219,49 @@ public struct AppRoot: View {
 
     // MARK: Commands
 
-    /// Noah's own sections in the command palette, after the built-in commands. An empty tab or pane suggests
-    /// what is at the top of the workspace. With no workspace open, it suggests opening one.
+    /// Noah's own sections in the command palette. Going up a folder is listed with the palette's own ways
+    /// of getting about, and what is done with workspaces with the workspaces to switch to. Between them are
+    /// what the focused file can do, the agents, and what is at the top of the workspace, which an empty tab
+    /// or pane suggests. With no workspace open, it suggests opening one.
     private func commands() -> [PaneCommandSection] {
-        let files = state.workspace
-        var general = [openWorkspaceCommand]
-        let agents = agentCommands
-        if files != nil {
+        var sections: [PaneCommandSection] = []
+        var workspace = [openWorkspaceCommand]
+        if let files = state.workspace {
             let enclosing = state.panes.focusedPane?.route.flatMap(enclosingFolder)
-            general.append(PaneCommand(
-                id: "folder.enclosing", title: "Go to Enclosing Folder", icon: FileEntry.folderIcon,
+            sections.append(PaneCommandSection(PaneCommandSection.navigationTitle, commands: [PaneCommand(
+                id: "folder.enclosing", title: "Go to Enclosing Folder",
                 shortcut: KeyboardShortcut(.upArrow, modifiers: .command), isEnabled: enclosing != nil,
                 action: { if let enclosing { state.panes.open(enclosing) } }
-            ))
-            // With no agent to list, the command is still there to be found, and can't be run.
-            if agents.isEmpty { general.append(talkToAgentCommand) }
-            general.append(closeWorkspaceCommand)
-        }
-
-        var sections = [PaneCommandSection(commands: general)]
-        if !agents.isEmpty {
-            sections.append(PaneCommandSection("Agents", commands: agents))
-        }
-        if let files, !files.topLevel.isEmpty {
-            let entries = files.topLevel.prefix(Self.suggestionLimit).map { entry in
-                PaneCommand(id: "open.\(entry.path)", title: entry.name, icon: entry.icon, isSuggested: true) {
-                    state.panes.open(entry.route)
+            )]))
+            // What the focused pane's file can do depends on the viewer showing it.
+            if let file = state.focusedFile {
+                let commands = state.fileCommands(for: file)
+                if !commands.isEmpty {
+                    sections.append(PaneCommandSection(file.viewer.name, commands: commands))
                 }
             }
-            sections.append(PaneCommandSection(files.name, commands: entries))
+            // With no agent to list, the command is still there to be found, and can't be run.
+            let agents = agentCommands
+            sections.append(PaneCommandSection("Agents", commands: agents.isEmpty ? [talkToAgentCommand] : agents))
+            if !files.topLevel.isEmpty {
+                let entries = files.topLevel.prefix(Self.suggestionLimit).map { entry in
+                    PaneCommand(id: "open.\(entry.path)", title: entry.name, icon: entry.icon, isSuggested: true) {
+                        state.panes.open(entry.route)
+                    }
+                }
+                sections.append(PaneCommandSection(files.name, commands: entries))
+            }
+            workspace.append(PaneCommand(
+                id: "workspace.folder", title: "Go to Workspace Folder", icon: FileEntry.folderIcon,
+                keywords: ["top", "root"]
+            ) {
+                state.panes.open(.folder(WorkspacePath.root))
+            })
+            workspace.append(closeWorkspaceCommand)
         }
+        sections.append(PaneCommandSection(PaneCommandSection.workspacesTitle, commands: workspace))
         if !state.recentWorkspaces.isEmpty {
             sections.append(PaneCommandSection("Recent Workspaces", commands: recentWorkspaceCommands))
-        }
-        // What the focused pane's file can do depends on the viewer showing it.
-        if let file = state.focusedFile {
-            let commands = state.fileCommands(for: file)
-            if !commands.isEmpty {
-                sections.append(PaneCommandSection(file.viewer.name, commands: commands))
-            }
         }
         return sections
     }
@@ -306,8 +311,8 @@ public struct AppRoot: View {
 
     private var openWorkspaceCommand: PaneCommand {
         PaneCommand(
-            id: "workspace.open", title: "Open Workspace…", icon: FileEntry.workspaceIcon,
-            shortcut: KeyboardShortcut("o", modifiers: .command), keywords: ["folder"], isSuggested: true
+            id: "workspace.open", title: "New Workspace…", icon: FileEntry.newWorkspaceIcon,
+            shortcut: KeyboardShortcut("o", modifiers: .command), keywords: ["open", "folder"], isSuggested: true
         ) {
             state.isChoosingWorkspace = true
         }
@@ -414,7 +419,7 @@ public struct AppCommands: Commands {
             }
         }
         CommandGroup(replacing: .newItem) {
-            Button("Open Workspace…") { state.isChoosingWorkspace = true }
+            Button("New Workspace…") { state.isChoosingWorkspace = true }
                 .keyboardShortcut("o", modifiers: .command)
             Button("Close Workspace") { Task { await state.closeWorkspace() } }
                 .disabled(state.workspace == nil)

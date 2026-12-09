@@ -16,6 +16,18 @@ extension FileEntry {
     @MainActor static var missingFolderIcon: PaneIcon { icon("Folder/Missing") }
     @MainActor static var missingFileIcon: PaneIcon { icon("File/Missing") }
     @MainActor static var workspaceIcon: PaneIcon { icon("Device/Desktop") }
+    /// The icon of the command that opens another folder as a workspace.
+    @MainActor static var newWorkspaceIcon: PaneIcon { icon("Device/Desktop New") }
+    /// The icon of a paired device, going by what it calls itself: a device's name says what it is unless
+    /// its owner has given it another.
+    @MainActor
+    static func deviceIcon(named name: String) -> PaneIcon {
+        if name.localizedCaseInsensitiveContains("iPad") { return icon("Device/Tablet") }
+        if name.localizedCaseInsensitiveContains("Mac") { return icon("Device/Desktop") }
+        return icon("Device/Phone")
+    }
+    /// The icon of a tab to go to.
+    @MainActor static var tabIcon: PaneIcon { icon("Feature/Tab") }
     /// The icon of a conversation with a folder's agent.
     @MainActor static var chatIcon: PaneIcon { icon("Feature/Chat") }
     @MainActor static var unreachableWorkspaceIcon: PaneIcon { .symbol("desktopcomputer.trianglebadge.exclamationmark") }

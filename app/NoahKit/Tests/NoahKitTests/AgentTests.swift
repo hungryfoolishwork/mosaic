@@ -112,6 +112,52 @@ private final class Helper: Sendable {
         #expect(mac.panes.tab?.panes.map(\.route) == [.agent("designer")])
     }
 
+    @Test func theSettingsListEveryAgentTheHostKeeps() async throws {
+        let office = try await Office()
+        let mac = AppState(defaults: nil, home: .shared(office.host))
+        await mac.ready()
+        #expect(mac.agentFolders.isEmpty)
+
+        // A session anywhere on the Mac is listed, in a workspace or not.
+        let outside = try Scratch()
+        let elsewhere = ChatStore.key(for: outside.url)
+        let helper = Helper(), other = Helper()
+        #expect(await office.host.agentConnected(helper.link, folder: office.researcher))
+        #expect(await office.host.agentConnected(other.link, folder: elsewhere))
+        #expect(await eventually { Set(mac.agentFolders.map(\.path)) == [office.researcher, elsewhere] })
+        #expect(mac.agentFolders.allSatisfy { $0.status() == "Active" })
+
+        // One that is running is kept. Once its session ends it can be forgotten.
+        let researcher = try #require(mac.agentFolders.first { $0.path == office.researcher })
+        await mac.forgetAgent(researcher)
+        #expect(mac.agentFolders.count == 2)
+        await office.host.agentDisconnected(helper.link, folder: office.researcher)
+        #expect(await eventually { mac.agentFolders.first { $0.path == office.researcher }?.isRunning == false })
+        await mac.forgetAgent(researcher)
+        #expect(await eventually { mac.agentFolders.map(\.path) == [elsewhere] })
+    }
+
+    @Test func anAgentsStatusSaysWhenItWasLastActive() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let now = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 9)))
+        let agent = { (hoursAgo: Double?, isRunning: Bool) in
+            AgentFolder(
+                path: "/Users/someone/Office/manager", name: "manager", isRunning: isRunning,
+                lastActive: hoursAgo.map { now.addingTimeInterval(-$0 * 3600) }
+            )
+        }
+        #expect(agent(30, true).status(now: now, calendar: calendar) == "Active")
+        #expect(agent(nil, false).status(now: now, calendar: calendar) == nil)
+        #expect(agent(2, false).status(now: now, calendar: calendar) == "Last active today")
+        #expect(agent(12, false).status(now: now, calendar: calendar) == "Last active yesterday")
+        // Further back it is the day, and the year too once that has changed.
+        let earlier = try #require(agent(24 * 3, false).status(now: now, calendar: calendar))
+        #expect(earlier.hasPrefix("Last active ") && earlier.contains("5") && !earlier.contains("2026"))
+        #expect(agent(24 * 400, false).status(now: now, calendar: calendar)?.contains("2025") == true)
+        #expect(AppState.agentName(for: "manager") == "Manager")
+    }
+
     @Test func aConversationShowsWhatTheHostReports() async throws {
         let office = try await Office()
         let mac = AppState(defaults: nil, home: .shared(office.host))
