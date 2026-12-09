@@ -104,6 +104,7 @@ Three of the modules are kept apart on purpose. NoahProtocol depends on nothing.
 | `make build` | Builds the Mac app |
 | `make build-ios` | Builds the iPhone app for the simulator |
 | `make test` | Runs every test target through Xcode |
+| `make test-fast` | Runs every test but the suites that drive a window, with `swift test` |
 | `make run` | Builds and opens the Mac app. `make run-release` for a release build. |
 | `make run-ios` | Builds, installs and launches on a connected iPhone. `make run-ios-release` for a release build. |
 | `make build-host` | Builds `noah-host` |

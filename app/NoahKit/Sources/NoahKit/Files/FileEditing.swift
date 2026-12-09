@@ -101,9 +101,11 @@ final class FileEditing {
     /// How long a failed save waits before trying again.
     static let retryDelay: Duration = .seconds(5)
 
-    /// - Parameter isCopy: Whether the file at `url` is a copy of one on another device. A copy is shown and
-    ///   can't be changed: nothing written to it would reach the file it was made from.
-    init(url: URL, isCopy: Bool = false, saveDelay: Duration = .seconds(1)) {
+    /// - Parameters:
+    ///   - isCopy: Whether the file at `url` is a copy of one on another device. A copy is shown and can't be
+    ///     changed: nothing written to it would reach the file it was made from.
+    ///   - saveDelay: How long typing has to pause before a save (`AppState.saveDelay`).
+    init(url: URL, isCopy: Bool = false, saveDelay: Duration) {
         self.url = url
         self.isCopy = isCopy
         self.saveDelay = saveDelay

@@ -17,7 +17,7 @@ define UDID_FILTER
 endef
 
 # Build and test without launching. build-ios targets the simulator, so it needs no device.
-.PHONY: build build-ios test
+.PHONY: build build-ios test test-fast
 
 build:
 	$(XCB) -scheme $(NAME) -destination 'platform=macOS' build
@@ -27,6 +27,13 @@ build-ios:
 
 test:
 	$(XCB) -scheme $(NAME) -destination 'platform=macOS' test
+
+# Every test but the suites that drive a window, which run one test at a time and take most of the minute.
+# Run with `swift test`, which also starts sooner than Xcode does.
+test-fast:
+	swift test --package-path app/NoahCore
+	swift test --package-path app/NoahKit \
+		--skip TextViewerTests --skip AgentChatScrollTests --skip FolderKeyRoutingTests
 
 # Build and launch. Debug by default; pass CONFIG=Release or use the -release targets.
 # run-ios installs to a connected iPhone (see DEVICE above).

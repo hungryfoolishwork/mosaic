@@ -247,9 +247,13 @@ import Testing
     /// A window on a workspace with two text files, a Markdown file and a folder with a text file in it. One
     /// pane shows `route`, which is the first text file unless another is asked for.
     ///
-    /// - Parameter prepare: Changes the files before the workspace is opened.
+    /// - Parameters:
+    ///   - saveDelay: How long typing has to pause before a save. Much shorter than the app's, which every
+    ///     test that waits for a save would otherwise wait out.
+    ///   - prepare: Changes the files before the workspace is opened.
     func host(
-        showing route: Route = .file("notes.txt"), prepare: (Scratch) throws -> Void = { _ in }
+        showing route: Route = .file("notes.txt"), saveDelay: Duration = .milliseconds(50),
+        prepare: (Scratch) throws -> Void = { _ in }
     ) async throws -> Hosted {
         _ = NSApplication.shared
         let scratch = try Scratch()
@@ -260,6 +264,7 @@ import Testing
         try prepare(scratch)
 
         let state = AppState(defaults: nil)
+        state.saveDelay = saveDelay
         await state.openWorkspace(at: scratch.url)
         state.panes.open(route)
         return show(state, scratch: scratch)
@@ -307,7 +312,8 @@ import Testing
     }
 
     @Test func leavingTheFileSavesWhatWasTyped() async throws {
-        let hosted = try await host()
+        // A pause too long to end here, so the save is the one made on leaving.
+        let hosted = try await host(saveDelay: .seconds(60))
         let text = try await hosted.waitForEditor(showing: "one")
         hosted.click(into: text, at: 0)
         text.insertText("zero\n", replacementRange: text.selectedRange())
@@ -482,7 +488,7 @@ import Testing
         hosted.click(into: text, at: 0)
         try await hosted.type("x")
         #expect(text.string == "one\ntwo\n")
-        try await Task.sleep(for: .milliseconds(1300))
+        try await Task.sleep(for: .milliseconds(300))
         #expect(hosted.onDisk("notes.txt") == "one\ntwo\n")
     }
 
@@ -524,7 +530,7 @@ import Testing
         // Any other key that was held through it is kept out the same way.
         try await hosted.type("x", isRepeat: true)
         #expect(text.string == "held\n")
-        try await Task.sleep(for: .milliseconds(1300))
+        try await Task.sleep(for: .milliseconds(300))
         #expect(hosted.onDisk("Drafts/held.txt") == "held\n")
 
         // The next key pressed is typed, and holding it down goes on typing it.

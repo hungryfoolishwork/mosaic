@@ -96,7 +96,7 @@ import Testing
     }
 
     @Test func theFirstLookShowsTheFile() async {
-        let editing = FileEditing(url: url)
+        let editing = FileEditing(url: url, saveDelay: .seconds(60))
         #expect(!editing.isLoaded)
         #expect(!editing.hasText)
 
@@ -276,7 +276,7 @@ import Testing
     @Test func aLinkIsWrittenThroughToItsFile() async throws {
         let link = scratch.url.appending(path: "link.md")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
-        let editing = FileEditing(url: link)
+        let editing = FileEditing(url: link, saveDelay: .seconds(60))
         await editing.diskCheck()
         #expect(editing.text == "one")
 

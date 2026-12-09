@@ -32,6 +32,7 @@ struct TextViewer: FileViewer {
 private struct TextFileView: View {
     let file: OpenFile
 
+    @Environment(AppState.self) private var state
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     /// Nil until the file has been looked at.
@@ -84,7 +85,7 @@ private struct TextFileView: View {
         }
         // The workspace's folder was found somewhere else, and the file with it.
         editing?.leave()
-        let opened = FileEditing(url: file.url, isCopy: !file.files.isLocal)
+        let opened = FileEditing(url: file.url, isCopy: !file.files.isLocal, saveDelay: state.saveDelay)
         #if !os(macOS)
         // Nothing watches the folder here, so this is how another pane showing the file hears of a save.
         let folder = WorkspacePath.parent(of: file.path) ?? WorkspacePath.root

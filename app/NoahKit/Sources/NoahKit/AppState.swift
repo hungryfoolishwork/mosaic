@@ -35,6 +35,9 @@ public final class AppState {
         didSet { defaults?.set(markdownTheme.id, forKey: Self.themeKey) }
     }
 
+    /// How long typing in a file has to pause before the file is saved.
+    var saveDelay: Duration = .seconds(1)
+
     /// Which stream has the sound, and when streams are found again.
     let streams = StreamControls()
 
