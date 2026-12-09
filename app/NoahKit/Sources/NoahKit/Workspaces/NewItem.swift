@@ -104,7 +104,7 @@ extension AppState {
     static func newItemFolder(for route: Route?) -> String {
         switch route {
         case .folder(let path): path
-        case .file(let path): WorkspacePath.parent(of: path) ?? WorkspacePath.root
+        case .file(let path, _): WorkspacePath.parent(of: path) ?? WorkspacePath.root
         case .agent(let folder): folder
         case .settings, nil: WorkspacePath.root
         }
@@ -147,9 +147,11 @@ extension AppState {
 
     /// Makes a new file or folder with the name that was typed.
     ///
-    /// A new file opens in the focused pane, as text to be typed into whatever its type's viewer is
-    /// (`newFiles`). A new folder is not opened: the focused pane shows the folder it was made in, and its
-    /// row there is the selected one.
+    /// A new file opens in the focused pane as text, whatever its type's viewer is, so it can be typed into:
+    /// a new Markdown file would otherwise open as an empty page to read. That is the pane's choice of
+    /// viewer for the file (`Route.file`), as "Show as Text" would make it, and lasts as long as one does. A
+    /// new folder is not opened: the focused pane shows the folder it was made in, and its row there is the
+    /// selected one.
     ///
     /// When nothing was made, the name is refused: the prompt stays, holding what was typed over a line that
     /// says why.
@@ -159,8 +161,7 @@ extension AppState {
             switch kind {
             case .file:
                 let path = try files.createFile(named: typed, in: folder)
-                newFiles[files.id, default: []].insert(path)
-                panes.open(.file(path))
+                panes.open(.file(path, viewer: TextViewer().id))
             case .folder:
                 let path = try files.createFolder(named: typed, in: folder)
                 if panes.focusedPane?.route != .folder(folder) {
@@ -173,11 +174,6 @@ extension AppState {
             // With no name there is nothing to say that the empty field doesn't.
             throw PaneCommandRefusal(error == .noName ? nil : error.reason(in: folderName(folder, in: files)))
         }
-    }
-
-    /// Whether a file was made with New File since launch, and so is shown as text.
-    func isNewFile(_ path: String) -> Bool {
-        workspace.map { newFiles[$0.id]?.contains(path) == true } ?? false
     }
 
     /// Where a new item goes, as its prompt says it: the workspace's name for the workspace's own folder, and

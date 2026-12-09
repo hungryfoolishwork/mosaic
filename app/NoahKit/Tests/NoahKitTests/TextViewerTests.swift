@@ -77,6 +77,28 @@ import Testing
             return window.contentView.flatMap(find)
         }
 
+        /// Every editor in the window that isn't a field's.
+        var editors: [NSTextView] {
+            func find(in view: NSView) -> [NSTextView] {
+                if let text = view as? NSTextView, !text.isFieldEditor { return [text] }
+                return view.subviews.flatMap(find)
+            }
+            return window.contentView.map(find) ?? []
+        }
+
+        /// Whether text laid out for reading in the window, as the Markdown viewer lays it out, says
+        /// `words` somewhere. Each run of text that can be selected has a view of its own there, which gives
+        /// its words as its accessibility value. An editor's text doesn't count: it is looked for with
+        /// `editor(showing:)`.
+        func reads(_ words: String) -> Bool {
+            func says(_ view: NSView) -> Bool {
+                guard !(view is NSTextView) else { return false }
+                if (view.accessibilityValue() as? String)?.contains(words) == true { return true }
+                return view.subviews.contains(where: says)
+            }
+            return window.contentView.map(says) ?? false
+        }
+
         /// Waits for an editor to show text that starts with `prefix`.
         func waitForEditor(showing prefix: String) async throws -> NSTextView {
             for _ in 0..<100 where editor(showing: prefix) == nil {
@@ -286,8 +308,7 @@ import Testing
 
     @Test func markdownIsEditedWhenItIsShownAsText() async throws {
         let hosted = try await host()
-        hosted.state.viewerChoices = [FileType.markdown.id: "text"]
-        hosted.panes.open(.file("README.md"))
+        hosted.panes.open(.file("README.md", viewer: "text"))
         let text = try await hosted.waitForEditor(showing: "# Title")
 
         hosted.click(into: text, at: (text.string as NSString).length)
@@ -296,6 +317,36 @@ import Testing
         text.insertText("\n", replacementRange: text.selectedRange())
         text.insertText("two", replacementRange: text.selectedRange())
         try await hosted.waitForDisk("README.md", toBe: "# Title\n- one\n- two")
+    }
+
+    @Test func aFileIsReadInOnePaneWhileItIsWrittenInThePaneBesideIt() async throws {
+        let hosted = try await host(showing: .file("README.md"))
+        // Laid out for reading, with no editor in the window.
+        #expect(await eventually { hosted.reads("Title") })
+        #expect(hosted.editor(showing: "# Title") == nil)
+        let reading = try #require(hosted.panes.focusedPane?.id)
+
+        // The same file beside it, shown as text there by that pane's choice.
+        hosted.panes.open(.file("README.md"), in: .split(.right))
+        #expect(await eventually { hosted.state.focusedFile != nil })
+        let beside = try #require(hosted.state.focusedFile)
+        try #require(hosted.state.fileCommands(for: beside).first { $0.title == "Show as Text" }).action()
+        let text = try await hosted.waitForEditor(showing: "# Title")
+        #expect(hosted.panes.tab?.panes.map(\.route) == [.file("README.md"), .file("README.md", viewer: "text")])
+        #expect(hosted.panes.tab?.focusedPaneID != reading)
+        // The first pane goes on reading: the one editor is the second pane's.
+        #expect(hosted.editors.count == 1)
+        #expect(hosted.reads("Title"))
+        #expect(!hosted.reads("Added beside it."))
+
+        // What is typed is saved as it ever was, and the reading pane lays the file out again.
+        hosted.click(into: text, at: (text.string as NSString).length)
+        text.insertText("Added beside it.", replacementRange: text.selectedRange())
+        try await hosted.waitForDisk("README.md", toBe: "# Title\nAdded beside it.")
+        #expect(await eventually { hosted.reads("Added beside it.") })
+        // Still one editor, and the pane it is in is still the one being typed in.
+        #expect(hosted.editors.count == 1)
+        #expect(hosted.hasCaret(text))
     }
 
     @Test func theArrowKeysWithCommandMoveThroughTheTextWhileTheCaretIsInIt() async throws {

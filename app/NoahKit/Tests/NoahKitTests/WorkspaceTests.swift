@@ -505,6 +505,59 @@ func eventually(_ condition: () -> Bool) async -> Bool {
         #expect(mac.recentWorkspaces.map(\.id) == [id])
     }
 
+    @Test func aPanesChoiceOfViewerIsSharedAsWhatThePaneShowsIs() async throws {
+        let scratch = try Scratch()
+        try scratch.write("# A\n", to: "a.md")
+        let host = WorkspaceHost(name: "Test Mac")
+        let mac = AppState(defaults: nil, home: .shared(host))
+        let phone = AppState(defaults: nil, home: .shared(host))
+        await mac.ready()
+        await phone.ready()
+        let id = try #require(await mac.openWorkspace(at: scratch.url))
+        #expect(await eventually { phone.workspace?.id == id })
+        func viewers(in state: AppState) async throws -> [String?] {
+            var viewers: [String?] = []
+            for pane in state.panes.workspace?.tabs.first?.panes ?? [] {
+                guard case .file(let path, let viewer) = pane.route else { continue }
+                let info = try #require(await state.workspace?.inspect(path))
+                viewers.append(state.shownFile(at: path, info: info, viewer: viewer)?.viewer.id)
+            }
+            return viewers
+        }
+
+        // One file in two panes on the Mac, read in the first and written in the second.
+        mac.panes.open(.file("a.md"))
+        mac.panes.open(.file("a.md"), in: .split(.right))
+        await mac.workspace?.inspect("a.md")
+        mac.show(try #require(mac.focusedFile), with: "text")
+        #expect(mac.panes.tab?.panes.map(\.route) == [.file("a.md"), .file("a.md", viewer: "text")])
+
+        // The phone has the two panes as pages, each shown as the Mac shows it.
+        #expect(await eventually { self.shared(phone) == self.shared(mac) })
+        #expect(phone.panes.tab?.panes.map(\.route) == [.file("a.md"), .file("a.md", viewer: "text")])
+        #expect(try await viewers(in: phone) == ["markdown", "text"])
+        // The host holds the choice in the layout it keeps for whoever attaches next.
+        let held = try #require(await host.attach(as: .guest).welcome.layouts[id])
+        let arrangement = try JSONDecoder().decode(Workspace<Route>.self, from: held.data)
+        #expect(arrangement.tabs.first?.panes.map(\.route) == [.file("a.md"), .file("a.md", viewer: "text")])
+
+        // A choice made on the phone is the page's, and the Mac follows it in that pane alone.
+        let first = try #require(phone.panes.tab?.panes.first?.id)
+        phone.panes.focus(first)
+        phone.show(try #require(phone.focusedFile), with: "quicklook")
+        #expect(await eventually { self.shared(mac) == self.shared(phone) })
+        #expect(mac.panes.tab?.panes.map(\.route) == [.file("a.md", viewer: "quicklook"), .file("a.md", viewer: "text")])
+        #expect(try await viewers(in: mac) == ["quicklook", "text"])
+        // The Mac is still in the pane it was writing in.
+        #expect(mac.panes.focusedPane?.route == .file("a.md", viewer: "text"))
+
+        // A window that attaches later is shown the same.
+        let later = AppState(defaults: nil, home: .shared(host))
+        await later.ready()
+        #expect(await eventually { self.shared(later) == self.shared(mac) })
+        #expect(try await viewers(in: later) == ["quicklook", "text"])
+    }
+
     @Test func aWindowAttachesToAHostInAnotherProcessAndAgainWhenItComesBack() async throws {
         let scratch = try Scratch()
         try scratch.write("", to: "a.md")

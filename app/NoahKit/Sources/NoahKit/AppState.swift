@@ -35,23 +35,11 @@ public final class AppState {
         didSet { defaults?.set(markdownTheme.id, forKey: Self.themeKey) }
     }
 
-    /// The viewer the user chose for files of a type, by the type's ID. A type that isn't listed is shown by
-    /// the viewer that suits it best.
-    public var viewerChoices: [String: String] {
-        didSet { defaults?.set(viewerChoices, forKey: Self.viewersKey) }
-    }
-
     /// Which stream has the sound, and when streams are found again.
     let streams = StreamControls()
 
     /// A folder that was just made, until the list in the pane it was made from has selected it.
     var newFolder: NewFolder?
-
-    /// The files made with New File since launch, by workspace ID. Each is shown as text whatever viewer its
-    /// type has, so it can be typed into: a new Markdown file would otherwise open as an empty page to read.
-    /// Choosing a viewer for one takes it out. Nothing of this is saved, so the next launch shows the file as
-    /// any other of its type.
-    var newFiles: [String: Set<String>] = [:]
 
     /// The devices paired with this device's own host, which may attach to it from elsewhere.
     public private(set) var pairedDevices: [PairedDevice] = []
@@ -126,7 +114,6 @@ public final class AppState {
         self.hosts = hosts
         self.remote = remote
         self.markdownTheme = .named(defaults?.string(forKey: Self.themeKey))
-        self.viewerChoices = Self.restoredViewerChoices(from: defaults)
 
         let session = HostSession(deviceName: Self.deviceName)
         self.session = session
@@ -324,7 +311,6 @@ public final class AppState {
         known[id] = nil
         workspaces[id] = nil
         settled[id] = nil
-        newFiles[id] = nil
         chats = chats.filter { $0.value.workspace != id }
         panes.removeWorkspace(id)
     }
@@ -638,15 +624,6 @@ public final class AppState {
         save(panes.titleBarParts, forKey: Self.titleBarKey)
     }
 
-    /// The saved choices of viewer. Showing Markdown as written used to be a setting of its own, and is read
-    /// as the choice it now is when nothing newer was saved.
-    private static func restoredViewerChoices(from defaults: UserDefaults?) -> [String: String] {
-        if let saved = defaults?.dictionary(forKey: viewersKey) as? [String: String] {
-            return saved
-        }
-        return defaults?.bool(forKey: sourceKey) == true ? [FileType.markdown.id: "text"] : [:]
-    }
-
     private func save(_ value: some Encodable, forKey key: String) {
         guard let defaults, let data = try? JSONEncoder().encode(value) else { return }
         defaults.set(data, forKey: key)
@@ -677,8 +654,6 @@ public final class AppState {
     private static let knownKey = "workspaces.known"
     private static let hostsKey = "hosts.known"
     private static let themeKey = "markdown.theme"
-    private static let viewersKey = "viewers.choices"
-    private static let sourceKey = "markdown.showsSource"
     private let defaults: UserDefaults?
     private let saveDebouncer = Debouncer(delay: .milliseconds(500))
 

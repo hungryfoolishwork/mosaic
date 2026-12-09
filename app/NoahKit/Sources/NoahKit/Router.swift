@@ -4,15 +4,23 @@ import NoahProtocol
 public enum Route: Identifiable, Hashable, Codable, Sendable {
     case settings
     case folder(String)
-    case file(String)
+    /// The file at a path, and the viewer chosen for it in the pane showing it, by the viewer's ID
+    /// (`FileViewer.id`). Nil is no choice: the file is shown by the viewer that suits it best, which is how a
+    /// file is opened. A viewer that can't show the file, or is no longer one Noah has, counts as no choice.
+    ///
+    /// The choice is part of what the pane shows, so it goes wherever that goes: each entry of the pane's
+    /// history has its own, and it is saved and shared with the layout. A route saved before there was a
+    /// choice reads as one without, and one without is written as it was then.
+    case file(String, viewer: String? = nil)
     /// The conversation with the agent whose folder is at a path.
     case agent(String)
 
+    /// Where the route leads. A file's is the same however the file is shown.
     public var path: String {
         switch self {
         case .settings: "settings"
         case .folder(let path): "folder/\(path)"
-        case .file(let path): "file/\(path)"
+        case .file(let path, _): "file/\(path)"
         case .agent(let folder): "agent/\(folder)"
         }
     }
@@ -24,7 +32,7 @@ public enum Route: Identifiable, Hashable, Codable, Sendable {
         switch self {
         // A conversation isn't the folder it is held in.
         case .settings, .agent: nil
-        case .folder(let path), .file(let path): path
+        case .folder(let path), .file(let path, _): path
         }
     }
 

@@ -121,9 +121,9 @@ public struct AppRoot: View {
                 FolderView(files: files, path: path, context: context)
                     .id(path)
             }
-        case .file(let path):
+        case .file(let path, let viewer):
             if let files = state.workspace {
-                FileView(files: files, path: path, context: context)
+                FileView(files: files, path: path, viewer: viewer, context: context)
                     .id(path)
             }
         case .agent(let folder):
@@ -159,8 +159,9 @@ public struct AppRoot: View {
                 }
             }
             return PaneDescription(name, icon: icon, ancestors: ancestors)
-        case .folder(let path), .file(let path):
+        case .folder(let path), .file(let path, _):
             let isFolder = if case .folder = route { true } else { false }
+            let viewer: String? = if case .file(_, let viewer) = route { viewer } else { nil }
             let name = WorkspacePath.name(of: path)
             let missingIcon = isFolder ? FileEntry.missingFolderIcon : FileEntry.missingFileIcon
             let symbol = isFolder ? "folder" : "doc"
@@ -171,7 +172,8 @@ public struct AppRoot: View {
             // What is known of a file once its pane has looked at it: the name it gives itself, and how the
             // viewer showing it wants its pane to look.
             let info = isFolder ? nil : files.info(for: path)
-            let style = info.flatMap { state.shownFile(at: path, info: $0) }?.viewer.paneStyle ?? .standard
+            let shown = info.flatMap { state.shownFile(at: path, info: $0, viewer: viewer) }
+            let style = shown?.viewer.paneStyle ?? .standard
             // A dark pane takes the white icons.
             let isProminent = style.colorScheme == .dark
             let type = info?.type ?? FileType(name: name)
@@ -193,7 +195,7 @@ public struct AppRoot: View {
                 }
             }
             var description = PaneDescription(info?.title ?? name, icon: icon, symbol: symbol, ancestors: ancestors) {
-                menuItems(beside: path, in: files)
+                menuItems(beside: path, in: files, showing: isFolder ? nil : route)
             }
             description.colorScheme = style.colorScheme
             description.surface = style.surface
@@ -202,14 +204,23 @@ public struct AppRoot: View {
     }
 
     /// Everything in the same folder as `path`, itself included. Read from disk as the menu opens.
-    private func menuItems(beside path: String, in files: WorkspaceFiles) -> [PaneMenuItem<Route>] {
-        menuItems(in: WorkspacePath.parent(of: path) ?? WorkspacePath.root, of: files)
+    ///
+    /// - Parameter shown: The route of the pane the menu is for, when that is a file. The file's item is
+    ///   that route, with the pane's choice of viewer, so the menu opens on it as the item the pane is
+    ///   showing, and choosing it changes nothing.
+    private func menuItems(
+        beside path: String, in files: WorkspaceFiles, showing shown: Route? = nil
+    ) -> [PaneMenuItem<Route>] {
+        menuItems(in: WorkspacePath.parent(of: path) ?? WorkspacePath.root, of: files, showing: shown)
     }
 
     /// A folder's contents as menu items. Folders get a submenu, read when it opens.
-    private func menuItems(in folder: String, of files: WorkspaceFiles) -> [PaneMenuItem<Route>] {
+    private func menuItems(
+        in folder: String, of files: WorkspaceFiles, showing shown: Route? = nil
+    ) -> [PaneMenuItem<Route>] {
         (files.entries(in: folder) ?? []).map { entry in
-            var item = PaneMenuItem<Route>(entry.name, icon: entry.icon, route: entry.route)
+            let isShown = entry.kind != .folder && shown?.workspacePath == entry.path
+            var item = PaneMenuItem<Route>(entry.name, icon: entry.icon, route: isShown ? shown : entry.route)
             if entry.kind == .folder {
                 item.children = { menuItems(in: entry.path, of: files) }
             }
@@ -368,7 +379,7 @@ public struct AppRoot: View {
     private func enclosingFolder(of route: Route) -> Route? {
         switch route {
         case .settings: nil
-        case .folder(let path), .file(let path): WorkspacePath.parent(of: path).map { .folder($0) }
+        case .folder(let path), .file(let path, _): WorkspacePath.parent(of: path).map { .folder($0) }
         // The conversation is held in the agent's folder.
         case .agent(let folder): .folder(folder)
         }
