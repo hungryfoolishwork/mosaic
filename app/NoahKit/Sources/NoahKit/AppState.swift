@@ -44,6 +44,19 @@ public final class AppState {
     /// Which stream has the sound, and when streams are found again.
     let streams = StreamControls()
 
+    /// The name the prompt for a new file or folder last turned down. It counts while the prompt it came back
+    /// in is showing, and is left behind when that prompt goes.
+    var newItemRefusal: NewItemRefusal?
+
+    /// A folder that was just made, until the list in the pane it was made from has selected it.
+    var newFolder: NewFolder?
+
+    /// The files made with New File since launch, by workspace ID. Each is shown as text whatever viewer its
+    /// type has, so it can be typed into: a new Markdown file would otherwise open as an empty page to read.
+    /// Choosing a viewer for one takes it out. Nothing of this is saved, so the next launch shows the file as
+    /// any other of its type.
+    var newFiles: [String: Set<String>] = [:]
+
     /// The devices paired with this device's own host, which may attach to it from elsewhere.
     public private(set) var pairedDevices: [PairedDevice] = []
 
@@ -315,6 +328,7 @@ public final class AppState {
         known[id] = nil
         workspaces[id] = nil
         settled[id] = nil
+        newFiles[id] = nil
         chats = chats.filter { $0.value.workspace != id }
         panes.removeWorkspace(id)
     }

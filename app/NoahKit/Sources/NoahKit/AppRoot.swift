@@ -221,8 +221,9 @@ public struct AppRoot: View {
 
     /// Noah's own sections in the command palette. Going up a folder is listed with the palette's own ways
     /// of getting about, and what is done with workspaces with the workspaces to switch to. Between them are
-    /// what the focused file can do, the agents, and what is at the top of the workspace, which an empty tab
-    /// or pane suggests. With no workspace open, it suggests opening one.
+    /// making a new file or folder, what the focused file can do, the agents, and what is at the top of the
+    /// workspace. An empty tab or pane suggests the new file and folder, the agents and what is at the top.
+    /// With no workspace open, it suggests opening one.
     private func commands() -> [PaneCommandSection] {
         var sections: [PaneCommandSection] = []
         var workspace = [openWorkspaceCommand]
@@ -233,6 +234,11 @@ public struct AppRoot: View {
                 shortcut: KeyboardShortcut(.upArrow, modifiers: .command), isEnabled: enclosing != nil,
                 action: { if let enclosing { state.panes.open(enclosing) } }
             )]))
+            // A folder on another device can't be written to yet, so its workspace lists neither command.
+            let new = state.newItemCommands
+            if !new.isEmpty {
+                sections.append(PaneCommandSection("Files", commands: new))
+            }
             // What the focused pane's file can do depends on the viewer showing it.
             if let file = state.focusedFile {
                 let commands = state.fileCommands(for: file)

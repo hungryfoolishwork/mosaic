@@ -129,11 +129,12 @@ struct ShownFile {
 
 extension AppState {
 
-    /// How a file is shown: the viewer the user chose for files of its type, or the first that suits it. Nil
-    /// when no viewer can show it.
+    /// How a file is shown: the viewer the user chose for files of its type, or the first that suits it. A
+    /// file that was just made with New File is shown as text, to be written. Nil when no viewer can show it.
     func shownFile(at path: String, info: FileInfo) -> ShownFile? {
         let viewers = FileViewers.viewers(for: info)
-        let chosen = viewerChoices[info.type.id].flatMap { id in viewers.first { $0.id == id } }
+        let choice = isNewFile(path) ? TextViewer().id : viewerChoices[info.type.id]
+        let chosen = choice.flatMap { id in viewers.first { $0.id == id } }
         guard let viewer = chosen ?? viewers.first else { return nil }
         return ShownFile(path: path, info: info, viewers: viewers, viewer: viewer)
     }
@@ -147,6 +148,10 @@ extension AppState {
     /// Shows a file, and every other file of its type, with another of its viewers.
     func show(_ file: ShownFile, with viewerID: String) {
         guard file.viewers.contains(where: { $0.id == viewerID }) else { return }
+        // A file made here was shown as text for the writing of it. Saying how to show it ends that.
+        if let workspace {
+            newFiles[workspace.id]?.remove(file.path)
+        }
         // The default needs no record, so a later change to the defaults is followed.
         viewerChoices[file.info.type.id] = viewerID == file.viewers.first?.id ? nil : viewerID
     }

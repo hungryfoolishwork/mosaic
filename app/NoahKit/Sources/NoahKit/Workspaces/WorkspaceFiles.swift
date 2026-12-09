@@ -173,6 +173,52 @@ public final class WorkspaceFiles: Identifiable {
         FileInfo.inspect(url)
     }
 
+    // MARK: Creating
+
+    /// Makes an empty file in a folder, and returns its path. The name is used as typed, with the white space
+    /// around it taken off (`NewItemError.name(from:)`). Nothing is written over: a name that is taken throws
+    /// `NewItemError.taken` and leaves what is there alone.
+    ///
+    /// Only a folder on this device can be written to. When the host learns to create, this is where it is
+    /// asked.
+    @discardableResult
+    public func createFile(named name: String, in folder: String) throws -> String {
+        try create(named: name, in: folder) { url in
+            try Data().write(to: url, options: .withoutOverwriting)
+        }
+    }
+
+    /// Makes an empty folder in a folder, and returns its path. See `createFile(named:in:)`.
+    @discardableResult
+    public func createFolder(named name: String, in folder: String) throws -> String {
+        try create(named: name, in: folder) { url in
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        }
+    }
+
+    private func create(named name: String, in folder: String, make: (URL) throws -> Void) throws -> String {
+        guard isLocal else { throw NewItemError.notLocal }
+        let name = try NewItemError.name(from: name)
+        let path = WorkspacePath.join(folder, name)
+        guard let url = url(for: path) else { throw NewItemError.noFolder }
+        do {
+            try make(url)
+        } catch let error as CocoaError {
+            switch error.code {
+            case .fileWriteFileExists: throw NewItemError.taken(name)
+            case .fileNoSuchFile, .fileReadNoSuchFile: throw NewItemError.noFolder
+            case .fileWriteNoPermission, .fileWriteVolumeReadOnly: throw NewItemError.noPermission
+            default: throw NewItemError.failed(error.localizedDescription)
+            }
+        } catch {
+            throw NewItemError.failed(error.localizedDescription)
+        }
+        // The folder's list shows the item at once, and where nothing watches the folder this is the only
+        // word of it.
+        noteChanges(in: [folder], rescan: false)
+        return path
+    }
+
     // MARK: Changes
 
     /// A number that goes up each time something directly inside a folder changes.

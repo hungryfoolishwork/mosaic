@@ -7,6 +7,7 @@ Noah is a Mac and iPhone app for working in folders. A folder you open is a work
 - **Workspaces, tabs and panes.** Panes split in four directions, move, expand to fill the tab, and float over the others. Each pane has its own back and forward history. On a phone each pane is a page you swipe between.
 - **A command palette** (⇧⌘P) for every command, the files in the folder you are in, and recent workspaces.
 - **File viewers.** Markdown as a reading view or as source, text and code in an editor with syntax colors, images, and Quick Look for the rest. "Show As" changes the viewer for a file.
+- **New files and folders.** New File (⌘N) and New Folder (⇧⌘N) ask for a name and make it in the folder the focused pane is in. A new file opens in the editor, ready to type in. A folder on another device can't be added to yet.
 - **Stream packages.** A folder named `something.stream` with a `config.json` plays a live feed from YouTube, Rumble or Kick:
 
   ```json
