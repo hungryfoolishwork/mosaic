@@ -13,10 +13,12 @@ extension View {
     /// reads its keys as they arrive in the window (`onFolderKey`). Text needs the caret.
     ///
     /// Text being edited somewhere else in the window keeps the keyboard: the command palette's field, a
-    /// tab's name, a conversation's message, the editor's own find bar. So does any view the person has moved
-    /// the keyboard to since the editor took it, such as a control reached with Full Keyboard Access, until
-    /// the window next becomes the key window. A sheet or another window has a keyboard focus of its own,
-    /// which this doesn't touch.
+    /// tab's name, the editor's own find bar. So does any view the person has moved the keyboard to since the
+    /// editor took it, such as a control reached with Full Keyboard Access, until the window next becomes the
+    /// key window. A sheet or another window has a keyboard focus of its own, which this doesn't touch.
+    ///
+    /// Text in another pane is that pane's to give up when it stops being the focused one, as a
+    /// conversation's message does (`AgentChatView`). The editor then picks up the keyboard it left.
     ///
     /// Turning it off takes nothing away. Whoever turns it off says whether the caret goes too.
     @ViewBuilder

@@ -15,19 +15,40 @@ struct AgentChatView: View {
     let context: PaneContext<Route>
 
     @FocusState private var isWriting: Bool
+    #if os(macOS)
+    /// Where the caret is in the message.
+    @State private var selection: TextSelection?
+    /// Whether the field is being given the keyboard because its pane came into use, until it has it.
+    @State private var resumesWriting = false
+    #endif
 
     var body: some View {
         layout
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onChange(of: context.isFocused, initial: true) { _, isFocused in
+                // A pane that is no longer the one in use gives up the keyboard: on a Mac to whatever is in
+                // the pane that is, such as a file's text, and on a phone because it was swiped away.
+                if !isFocused { isWriting = false }
                 #if os(macOS)
                 // The pane is for writing in, so having the focus means the field has it.
-                if isFocused, chat.isRunning { isWriting = true }
-                #else
-                // A pane that was swiped away takes its keyboard with it.
-                if !isFocused { isWriting = false }
+                // A click in the field has given it the keyboard already, with the caret where the click was.
+                if isFocused, chat.isRunning, !isWriting {
+                    resumesWriting = true
+                    isWriting = true
+                } else {
+                    resumesWriting = false
+                }
                 #endif
             }
+            #if os(macOS)
+            .onChange(of: isWriting) {
+                guard isWriting, resumesWriting else { return }
+                resumesWriting = false
+                // A field selects all it holds when it is given the keyboard, and the next key would replace
+                // a message that was being written. It goes on from the end instead.
+                selection = TextSelection(insertionPoint: chat.draft.endIndex)
+            }
+            #endif
     }
 
     /// The conversation over the field. Where the field is glass it floats, and the conversation scrolls
@@ -177,7 +198,7 @@ struct AgentChatView: View {
 
     private var field: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            TextField("Message", text: $chat.draft, axis: .vertical)
+            TextField("Message", text: $chat.draft, selection: $selection, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
                 .lineLimit(1...8)

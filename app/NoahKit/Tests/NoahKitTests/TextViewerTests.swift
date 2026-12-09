@@ -226,13 +226,19 @@ import Testing
         try scratch.write("held\n", to: "Drafts/held.txt")
         try prepare(scratch)
 
+        let state = AppState(defaults: nil)
+        await state.openWorkspace(at: scratch.url)
+        state.panes.open(route)
+        return show(state, scratch: scratch)
+    }
+
+    /// A window on what `state` has open.
+    func show(_ state: AppState, scratch: Scratch) -> Hosted {
+        _ = NSApplication.shared
         // The window of the test before is put away, with everything in it that listens for keys.
         Self.window?.contentView = nil
         Self.window?.close()
 
-        let state = AppState(defaults: nil)
-        await state.openWorkspace(at: scratch.url)
-        state.panes.open(route)
         let window = TypingWindow(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
             styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false
@@ -654,7 +660,7 @@ import Testing
         let text = try await hosted.waitForEditor(showing: "one")
         try await hosted.waitForCaret(in: text)
 
-        // Stands in for any field, such as a conversation's message.
+        // Stands in for any field that isn't in a pane.
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
         hosted.window.contentView?.addSubview(field)
         #expect(hosted.window.makeFirstResponder(field))
@@ -668,6 +674,48 @@ import Testing
         #expect(hosted.window.makeFirstResponder(nil))
         field.removeFromSuperview()
         try await hosted.waitForCaret(in: text)
+    }
+
+    @Test func theKeyboardGoesBetweenAFileAndAConversationWithTheFocus() async throws {
+        let office = try await AgentChatTests.Office()
+        try office.folder.write("one\n", to: "notes.txt")
+        let state = AppState(defaults: nil, home: .shared(office.host))
+        await state.ready()
+        state.panes.selectWorkspace(office.workspace.id)
+        state.panes.open(.file("notes.txt"))
+        // A session is running, so the conversation has a field to write in.
+        let link = AgentLink { _ in }
+        #expect(await office.host.agentConnected(link, folder: office.researcher))
+
+        let hosted = show(state, scratch: office.folder)
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+        let file = try #require(state.panes.focusedPane?.id)
+
+        // The conversation comes into use, and what is typed is a message.
+        state.talkToAgent(in: "researcher")
+        let agent = try #require(state.panes.focusedPane?.id)
+        let chat = try #require(state.chat(at: "researcher", in: office.workspace.id))
+        _ = try await hosted.waitForEditedField()
+        #expect(!hosted.hasCaret(text))
+        try await hosted.type("a")
+        #expect(chat.draft == "a")
+        #expect(text.string == "one\n")
+
+        // Back to the file, with the conversation still showing beside it.
+        state.panes.focus(file)
+        try await hosted.waitForCaret(in: text)
+        try await hosted.type("b")
+        #expect(text.string == "bone\n")
+        #expect(chat.draft == "a")
+
+        // And to the conversation again, where the message goes on.
+        state.panes.focus(agent)
+        _ = try await hosted.waitForEditedField()
+        #expect(!hosted.hasCaret(text))
+        try await hosted.type("c")
+        #expect(chat.draft == "ac")
+        #expect(text.string == "bone\n")
     }
 
     // MARK: The window's shortcuts with the caret in the text
