@@ -26,6 +26,11 @@ extension FileEntry {
         if name.localizedCaseInsensitiveContains("Mac") { return icon("Device/Desktop") }
         return icon("Device/Phone")
     }
+    /// The icon of the command that makes a new file or a new folder.
+    @MainActor
+    static func newItemIcon(_ kind: NewItem) -> PaneIcon {
+        icon(kind == .file ? "File/File New" : "Folder/Folder New")
+    }
     /// The icon of a tab to go to.
     @MainActor static var tabIcon: PaneIcon { icon("Feature/Tab") }
     /// The icon of a conversation with a folder's agent.
@@ -68,15 +73,23 @@ extension FileEntry {
 ///
 /// On the Mac the list in the focused pane also answers the keyboard: the up and down arrows move a selection
 /// through the rows, and Return opens the selected one.
+///
+/// A folder on this device has New File and New Folder in the menu of each row and, on the Mac, of the space
+/// around the rows. Either way the item is made in the folder being shown: beside a row, not inside the folder
+/// it names.
 struct FolderView: View {
     let files: WorkspaceFiles
     let path: String
     let context: PaneContext<Route>
 
+    @Environment(AppState.self) private var state
     /// Nil until the folder has been read. A folder that can't be read is `.failure`.
     @State private var listing: Result<[FileEntry], ListingError>?
     /// The row the keyboard has chosen. Pointing at a row doesn't move it.
     @State private var selection: FolderSelection
+    /// Goes up when the selection was put on a row by something other than a key, for the list to scroll the
+    /// row into view.
+    @State private var reveals = 0
 
     /// Why a folder couldn't be read: it is gone, the host wasn't let read it, or the host couldn't be asked.
     struct ListingError: Error, Equatable {
@@ -131,6 +144,12 @@ struct FolderView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(macOS)
+        // The space around the rows has a menu too, and an empty folder is all space. Only on the Mac: a
+        // touch that brings up a menu lifts the view the menu is on, which here would be the whole list.
+        .contentShape(Rectangle())
+        .contextMenu { newItemButtons }
+        #endif
         // Reads the folder when it first shows, and again whenever it changes on disk.
         .task(id: Load(path: path, root: files.root, revision: files.revision(of: path))) {
             let loaded: Result<[FileEntry], ListingError>
@@ -140,9 +159,26 @@ struct FolderView: View {
                 loaded = .failure(ListingError(error, isLocal: files.isLocal))
             }
             guard !Task.isCancelled else { return }
+            let entries = (try? loaded.get()) ?? []
             // The selection keeps its place in a list that has changed.
-            selection.follow((try? loaded.get()) ?? [], from: (try? listing?.get()) ?? [])
+            selection.follow(entries, from: (try? listing?.get()) ?? [])
+            // A folder just made from this pane is the selected row as soon as it is listed.
+            if let made = state.newFolder, made.pane == context.paneID, entries.contains(where: { $0.path == made.path }) {
+                state.newFolder = nil
+                selection = FolderSelection(path: made.path)
+                reveals += 1
+            }
             listing = loaded
+        }
+    }
+
+    /// New File and New Folder, for the menu of a row and of the space around the rows. Each asks for the name
+    /// in the palette. A folder on another device can't be written to yet, and has neither.
+    @ViewBuilder
+    private var newItemButtons: some View {
+        if files.isLocal {
+            Button("New File…") { state.beginNewItem(.file, from: context.paneID) }
+            Button("New Folder…") { state.beginNewItem(.folder, from: context.paneID) }
         }
     }
 
@@ -164,6 +200,10 @@ struct FolderView: View {
                             Button("Open in New Tab") { context.open(entry.route, in: .newTab) }
                             Button("Open to the Right") { context.open(entry.route, in: .split(.right)) }
                             Button("Open Below") { context.open(entry.route, in: .split(.down)) }
+                            if files.isLocal {
+                                Divider()
+                            }
+                            newItemButtons
                         }
                     }
                 }
@@ -173,6 +213,11 @@ struct FolderView: View {
                 // Arriving with a row selected, such as the folder just come back from, starts with it in view.
                 if let path = selection.path {
                     proxy.scrollTo(path, anchor: .center)
+                }
+            }
+            .onChange(of: reveals) {
+                if let path = selection.path {
+                    proxy.scrollTo(path)
                 }
             }
             // Only the focused pane's list answers, and not while the palette is up over it.
