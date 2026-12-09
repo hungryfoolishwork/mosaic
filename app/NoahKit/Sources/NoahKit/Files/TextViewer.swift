@@ -43,7 +43,7 @@ private struct TextFileView: View {
                 if editing.hasText {
                     FileEditorView(
                         editing: editing, type: file.info.type, inset: FileMetrics.inset(for: horizontalSizeClass),
-                        isFocused: file.pane.isFocused
+                        hasKeys: hasKeys
                     )
                 } else {
                     FileUnavailableView(name: file.name)
@@ -68,6 +68,13 @@ private struct TextFileView: View {
             handleLeave()
         }
         #endif
+    }
+
+    /// Whether keys pressed in the window are for this pane: it is the focused one and can be seen, and
+    /// neither the command palette nor a tab's name being edited is in front of it.
+    private var hasKeys: Bool {
+        let store = file.pane.store
+        return file.pane.isFocused && file.pane.isVisible && !store.isPalettePresented && store.renamingTabID == nil
     }
 
     private func handleVersion() async {
@@ -108,14 +115,27 @@ private struct TextFileView: View {
 /// The file's text in the editor, under a banner when saving has stopped, and over a line that says why when
 /// the text can't be changed.
 ///
-/// The caret is put in the text by a click and never by the pane coming into use, so a key pressed while
-/// looking through files doesn't change one. It goes when the pane stops being the one in use: keys belong
-/// to the focused pane, and the text would otherwise go on taking them from behind it.
+/// On the Mac the caret is in the text whenever the pane has the keys and the text can be changed, with no
+/// click first: a file that opens in the focused pane, or whose pane becomes the focused one, is typed into
+/// straight away (`holdsEditorFocus`). The caret is where it was last, at the start in text that has had
+/// none, and nothing scrolls. This gives up what the rule before it was for, which put the caret in the
+/// text by a click alone so that a key pressed while looking through files changed none of them. What is
+/// kept of that: a key pressed before the caret was in the text types nothing, however long it is held, so
+/// the Return that opens a file adds no lines to it (`EditorState.takeFocus`), and text that can't be
+/// changed gets a caret only by a click.
+///
+/// The caret goes when the pane stops having the keys: they belong to the focused pane, or to the palette or
+/// the tab's name in front of it, and the text would otherwise go on taking them from behind. It comes back
+/// when the pane has them again.
+///
+/// On iOS the caret is put in the text by a tap and nothing else, because the keyboard that comes with it
+/// covers half the file.
 private struct FileEditorView: View {
     @Bindable var editing: FileEditing
     let type: FileType
     let inset: CGFloat
-    let isFocused: Bool
+    /// Whether keys pressed in the window are for this file's pane.
+    let hasKeys: Bool
 
     @State private var editor = EditorState()
 
@@ -123,16 +143,19 @@ private struct FileEditorView: View {
         VStack(spacing: .zero) {
             FileEditorBanner(editing: editing)
             Editor(text: $editing.text, config: config, state: editor)
+                .holdsEditorFocus(editor, isEnabled: hasKeys && editing.isEditable)
         }
         .fileNotice(notice)
-        .onChange(of: isFocused) {
-            if !isFocused { editor.resignFocus() }
+        .onChange(of: hasKeys) {
+            if !hasKeys { editor.resignFocus() }
         }
     }
 
     /// Words are checked as they are typed in prose and not in code, where most of them are names. The arrow
     /// keys with ⌘ and ⇧⌘ move through text and select it, which the window's own shortcuts for going up a
-    /// folder and splitting a pane give way to while the caret is in the text.
+    /// folder and splitting a pane give way to while the caret is in the text. On the Mac that is for as
+    /// long as the file's pane is the focused one and its text can be changed, so in such a pane those
+    /// shortcuts are the text's alone.
     private var config: EditorConfig {
         let kind = DocumentKind(filename: editing.url.lastPathComponent)
         let isProse = type.family == .prose

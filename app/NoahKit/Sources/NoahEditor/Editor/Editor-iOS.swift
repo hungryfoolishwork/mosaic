@@ -44,6 +44,9 @@ public struct Editor: UIViewRepresentable {
         state?.revealHandler = { [weak view] range in
             view?.reveal(range)
         }
+        state?.takeFocusHandler = { [weak view] in
+            view?.takeFocus()
+        }
         state?.resignFocusHandler = { [weak view] in
             view?.resignFocus()
         }
@@ -307,6 +310,14 @@ public final class EditorView: UITextView {
         becomeFirstResponder()
         selectedRange = caret
         scrollRangeToVisible(caret)
+    }
+
+    /// Brings up the keyboard for the text, with the caret where it was last
+    /// (`EditorState.takeFocus`). In text that hasn't been tapped that is the
+    /// end, where assigning the text left it. A covered editor takes nothing.
+    func takeFocus() {
+        guard !isCovered, window != nil, !isFirstResponder else { return }
+        becomeFirstResponder()
     }
 
     /// Puts the keyboard and the find navigator away when the editor has them

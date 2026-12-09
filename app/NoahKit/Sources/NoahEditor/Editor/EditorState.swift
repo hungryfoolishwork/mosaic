@@ -3,7 +3,8 @@ import Observation
 import SwiftTreeSitter
 
 /// The editor's external surface for one document: live read-models the editor
-/// pushes out (stats, outline) plus commands you send in (find, reveal).
+/// pushes out (stats, outline) plus commands you send in (find, reveal, taking
+/// the keyboard and giving it up).
 ///
 /// Create one with `@State`, hand it to `Editor`, then read its properties in a
 /// SwiftUI `body` (Observation re-renders the views that read a changed one) and
@@ -100,6 +101,26 @@ public final class EditorState {
         revealHandler?(range)
     }
 
+    /// Takes the keyboard's attention, with no click in the text: the caret
+    /// shows where it was last, and typing goes on from there. For a host
+    /// with its own idea of what is in front, such as a pane that has become
+    /// the one in use. No-op until the editor's view is in a window, while
+    /// the editor is covered, and when the editor or its find bar has the
+    /// keyboard already.
+    ///
+    /// On the Mac nothing scrolls, and text that hasn't been clicked in has
+    /// the caret at its start. A key pressed before the keyboard is taken
+    /// types nothing. One that is still down has its repeats dropped until a
+    /// key is pressed afresh, so the Return that opened a file adds no lines
+    /// to it however long it is held. One that only arrives afterwards,
+    /// because the app was busy, is dropped too.
+    ///
+    /// On iOS this brings up the keyboard, and text that hasn't been tapped
+    /// has the caret at its end.
+    public func takeFocus() {
+        takeFocusHandler?()
+    }
+
     /// Gives up the keyboard's attention when the editor, or its find bar, has
     /// it: the caret goes, and typing no longer reaches the text. For a host
     /// with its own idea of what is in front, such as a pane that has stopped
@@ -115,6 +136,9 @@ public final class EditorState {
 
     /// Installed by the editor view; backs `reveal(_:)`.
     var revealHandler: ((NSRange) -> Void)?
+
+    /// Installed by the editor view; backs `takeFocus()`.
+    var takeFocusHandler: (() -> Void)?
 
     /// Installed by the editor view; backs `resignFocus()`.
     var resignFocusHandler: (() -> Void)?

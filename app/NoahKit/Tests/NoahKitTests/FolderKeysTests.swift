@@ -226,6 +226,12 @@ import AppKit
         override func sendEvent(_ event: NSEvent) {
             if event.type != .keyDown { super.sendEvent(event) }
         }
+
+        /// With no key window, the app offers a shortcut to every window in turn, and the windows of other
+        /// tests are still about. Only the window a key was sent to answers.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            event.window === self && super.performKeyEquivalent(with: event)
+        }
     }
 
     @MainActor
@@ -246,6 +252,9 @@ import AppKit
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: isRepeat, keyCode: keyCode
             ))
+            // Another suite's window may have asked to be key since this one did, and the app plays the
+            // alert sound for a key sent to a window that wasn't the last to ask.
+            window.makeKey()
             NSApp.sendEvent(event)
             try await settle()
         }
