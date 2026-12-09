@@ -14,7 +14,8 @@ import Testing
 /// The window is never on screen, so this shows where the scroll view ends up, not what is drawn on the way
 /// there. It is a Mac's window: nothing here says what a phone does. Nor can a wheel or a trackpad be turned
 /// here, so scrolling is done with Page Up, which the scroll view takes for a person's, and by moving the
-/// scroll view outright, which it doesn't.
+/// scroll view outright, which it doesn't. Page Up moves it in one step, not in the many of a smooth scroll:
+/// `turnsSmoothScrollingOff` says why.
 @MainActor
 @Suite(.serialized) struct AgentChatScrollTests {
 
@@ -83,6 +84,17 @@ import Testing
             layOut()
         }
 
+        /// Waits for a change that is animated, as the split of a pane is, to come to rest: until the
+        /// conversation has the room it had at the last look.
+        func rest() async throws {
+            var last = height
+            for _ in 0..<40 {
+                try await settle()
+                if height == last { return }
+                last = height
+            }
+        }
+
         /// What the agent writes, sent by its session and shown once the host reports it.
         @discardableResult
         func say(_ text: String, choices: [String] = []) async throws -> ChatMessage {
@@ -96,36 +108,35 @@ import Testing
         /// Scrolls as a person does, with the Page Up key: the scroll view takes it for theirs.
         func pageUp(_ pages: Int = 1) async throws {
             for _ in 0..<pages {
+                let before = above
                 scroll.pageUp(nil)
-                try await rest()
+                #expect(above < before, Self.leftToAnAnimation)
+                try await settle()
             }
         }
 
         /// Scrolls back to the end as a person does, a page at a time.
         func pageDownToTheEnd() async throws {
             for _ in 0..<40 where below > 0 {
+                let before = above
                 scroll.pageDown(nil)
-                try await rest()
+                #expect(above > before, Self.leftToAnAnimation)
+                try await settle()
             }
             #expect(below == 0)
         }
+
+        /// What is wrong when a page key has moved nothing by the time it returns: the scroll is an
+        /// animation, which goes no further than its first step while the display is asleep.
+        static let leftToAnAnimation: Comment = """
+            The page key left the scroll to an animation, which only the display's refresh moves on. Smooth \
+            scrolling was read before `turnsSmoothScrollingOff` turned it off.
+            """
 
         /// Scrolls without the scroll view being told who did it, as a mouse wheel that turns in clicks may.
         func jump(toAbove above: CGFloat) async throws {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: above))
             scroll.reflectScrolledClipView(scroll.contentView)
-            try await settle()
-        }
-
-        /// Waits for a scroll that is animated to come to rest.
-        private func rest() async throws {
-            var last = above
-            for _ in 0..<40 {
-                try await Task.sleep(for: .milliseconds(100))
-                let now = above
-                if now == last { break }
-                last = now
-            }
             try await settle()
         }
 
@@ -419,12 +430,13 @@ import Testing
             #expect(hosted.below == 0)
         }
 
-        // Another pane under it, which takes half its height.
+        // Another pane under it, which takes half its height. It takes it over a moment, and the end is
+        // looked for once it has.
         room = hosted.height
         let conversation = try #require(hosted.state.panes.tab?.panes.last?.id)
         hosted.state.panes.open(.file("researcher/notes.md"), in: .split(.down), from: conversation)
         hosted.state.panes.focus(try #require(hosted.state.panes.tab?.panes.first?.id))
-        try await hosted.settle()
+        try await hosted.rest()
         #expect(hosted.scroll.window === hosted.window)
         #expect(hosted.height < room - 100)
         #expect(hosted.below == 0)
@@ -462,5 +474,25 @@ import Testing
         let later = hosted.place(of: first)
         #expect(abs(try #require(later) - place) <= 1)
     }
+}
+
+/// Turns smooth scrolling off for every test in the bundle, so that Page Up and Page Down move a scroll view
+/// by the time they return.
+///
+/// With it on, a page key starts an animation that the display's refresh moves on a step at a time, and a
+/// display that is asleep has none: the scroll view stays where it was. On a Mac left to itself at night,
+/// every test here that scrolls away with Page Up failed for that, and passed again in the morning. With it
+/// off the scroll view still takes the key for a person's, and tells SwiftUI so. It moves once, where a
+/// smooth scroll moves a dozen times on the way.
+///
+/// AppKit reads the setting once, the first time anything in the process scrolls, which in a full run is a
+/// test of another suite typing into an editor. So this runs as the bundle is loaded, before any test. The
+/// setting goes among the arguments the tests were run with, which are kept for the process and saved
+/// nowhere.
+@used @section("__DATA,__mod_init_func")
+private let turnsSmoothScrollingOff: @convention(c) () -> Void = {
+    var arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+    arguments["NSScrollAnimationEnabled"] = false
+    UserDefaults.standard.setVolatileDomain(arguments, forName: UserDefaults.argumentDomain)
 }
 #endif
