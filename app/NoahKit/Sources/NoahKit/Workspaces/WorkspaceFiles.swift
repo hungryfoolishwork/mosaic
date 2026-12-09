@@ -33,6 +33,8 @@ public final class WorkspaceFiles: Identifiable {
     private var infos: [String: FileInfo] = [:]
     private var revisions: [String: Int] = [:]
     private var epoch = 0
+    /// The path that was last typed and the folder it led to (`folder(typed:)`), until something changes.
+    @ObservationIgnored private var typedFolder: (text: String, folder: (path: String, entries: [FileEntry])?)?
     /// Forgetting copies that are out of date. A fetch waits for it, so it never finds one about to go.
     @ObservationIgnored private var forgetting: Task<Void, Never>?
 
@@ -101,6 +103,48 @@ public final class WorkspaceFiles: Identifiable {
         if let listed = listings[path] { return listed }
         Task { _ = await loadEntries(in: path) }
         return nil
+    }
+
+    /// The folder a path leads to that a person typed from the top of the workspace, and what is directly
+    /// inside it, or nil when the path leads to no folder. The case of a name doesn't have to be the folder's
+    /// own, the "/" between names can be doubled or at either end, and ".." goes back up a folder. A path that
+    /// goes above the top of the workspace leads nowhere.
+    ///
+    /// Each folder on the way is looked for in the list of the one holding it, so the path can't go through
+    /// what a list hides, or into a package, which a list has as a file. It can go into a folder nothing else
+    /// looks inside, such as `node_modules`.
+    ///
+    /// This is for a text that is being typed, which is asked about again each time it is drawn. The disk is
+    /// read on the calling thread the first time a text is asked about, and what was found is kept until
+    /// another text is, or the host reports a change. Only a folder on this device is read: for one on another
+    /// device the answer is nil.
+    func folder(typed text: String) -> (path: String, entries: [FileEntry])? {
+        guard isLocal else { return nil }
+        if let typedFolder, typedFolder.text == text { return typedFolder.folder }
+        let folder = readFolder(typed: text)
+        typedFolder = (text, folder)
+        return folder
+    }
+
+    private func readFolder(typed text: String) -> (path: String, entries: [FileEntry])? {
+        var names: [String] = []
+        var listed = entries(in: WorkspacePath.root)
+        for part in text.split(separator: "/") where part != "." {
+            if part == ".." {
+                guard !names.isEmpty else { return nil }
+                names.removeLast()
+            } else {
+                let folders = listed?.filter { $0.kind == .folder } ?? []
+                // The name as it was typed, before one that differs from it only in its case or its accents'
+                // form: a disk can hold both.
+                guard let found = folders.first(where: { $0.name == part })
+                    ?? folders.first(where: { $0.name.caseInsensitiveCompare(part) == .orderedSame })
+                else { return nil }
+                names.append(found.name)
+            }
+            listed = entries(in: names.joined(separator: "/"))
+        }
+        return listed.map { (names.joined(separator: "/"), $0) }
     }
 
     /// Whether a folder holds an `AGENTS.md`, the file that says the folder is an agent's. For a folder on
@@ -238,6 +282,7 @@ public final class WorkspaceFiles: Identifiable {
 
     /// Records changes the host reported. `rescan` means anything may have changed.
     func noteChanges(in folders: Set<String>, rescan: Bool) {
+        typedFolder = nil
         for path in folders {
             revisions[path, default: 0] += 1
             listings[path] = nil

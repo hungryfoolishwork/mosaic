@@ -280,6 +280,52 @@ import Testing
         #expect(found("notes", in: listing, limit: 0).isEmpty)
     }
 
+    @Test func belowAFolderOnlyWhatIsDeeperInsideItIsFoundByItsPathFromThere() {
+        let listing = listing(
+            [
+                "chapter 0.md", "Books/chapter notes.md", "Books/World Brain/Chapter 1.md", "Books/World Brain/Chapter 2.md",
+                "Books/Other/Chapter 1.md", "Books/Other/Deep/chapter 9.md", "Bookshelf/Rows/chapter 5.md", "Brain/Books/chapter 7.md",
+            ],
+            folders: ["Books", "Bookshelf", "Brain", "Books/World Brain", "Books/Other", "Bookshelf/Rows", "Brain/Books", "Books/Other/Deep"]
+        )
+        func below(_ folder: String, _ typed: String, limit: Int = 50) -> [String] {
+            listing.best(limit, matching: PaneCommandQuery(typed), below: folder).map(\.path)
+        }
+        // Not what is directly in the folder, which its own list has, nor what is in a folder whose name
+        // only starts the same or that has the same name somewhere else.
+        #expect(below("Books", "chapter") == [
+            "Books/World Brain/Chapter 1.md", "Books/World Brain/Chapter 2.md", "Books/Other/Chapter 1.md", "Books/Other/Deep/chapter 9.md",
+        ])
+        // The folder's own name earns nothing: the path is matched from the folder on.
+        #expect(below("Books", "books").isEmpty)
+        #expect(below("Books", "brain") == ["Books/World Brain/Chapter 1.md", "Books/World Brain/Chapter 2.md"])
+        #expect(below("Books", "other/chap") == ["Books/Other/Chapter 1.md", "Books/Other/Deep/chapter 9.md"])
+        #expect(below("Books", "deep") == ["Books/Other/Deep", "Books/Other/Deep/chapter 9.md"])
+        // A folder inside a folder, in whatever case it is given.
+        #expect(below("Books/Other", "chapter") == ["Books/Other/Deep/chapter 9.md"])
+        #expect(below("books/OTHER", "chapter") == below("Books/Other", "chapter"))
+        #expect(below("Books/Other/Deep", "chapter").isEmpty)
+        #expect(below("Nowhere", "chapter").isEmpty)
+
+        // Below the top of the workspace is everything but what is at the top.
+        #expect(below("", "chapter 0").isEmpty)
+        #expect(Set(below("", "chapter")) == Set(found("chapter", in: listing)).subtracting(["chapter 0.md"]))
+        #expect(below("Books", "chapter", limit: 2) == ["Books/World Brain/Chapter 1.md", "Books/World Brain/Chapter 2.md"])
+        #expect(below("Books", "").isEmpty && below("Books", "chapter", limit: 0).isEmpty)
+
+        // With no folder given, the whole workspace is ranked as it was.
+        #expect(listing.best(50, matching: PaneCommandQuery("chapter"), below: nil).map(\.path) == found("chapter", in: listing))
+        #expect(found("chapter 0", in: listing) == ["chapter 0.md"])
+    }
+
+    @Test func aFolderWithAnAccentInItsNameIsLookedBelow() {
+        let listing = listing(["E\u{301}cole/Notes/plan.md", "日本語/メモ/ノート.md"], folders: ["E\u{301}cole", "E\u{301}cole/Notes", "日本語", "日本語/メモ"])
+        let below = { (folder: String, typed: String) in listing.best(50, matching: PaneCommandQuery(typed), below: folder).map(\.path) }
+        #expect(below("E\u{301}cole", "plan") == ["E\u{301}cole/Notes/plan.md"])
+        #expect(below("\u{C9}cole", "plan") == ["E\u{301}cole/Notes/plan.md"])
+        #expect(below("日本語", "ノート") == ["日本語/メモ/ノート.md"])
+    }
+
     @Test func namesInOtherAlphabetsAndWithAccentsAreFound() {
         let listing = listing(["Re\u{301}sume\u{301}.md", "日本語/ノート.md", "ÉCOLE/plan.md"])
         #expect(found("r\u{E9}sum\u{E9}", in: listing) == ["Re\u{301}sume\u{301}.md"])
@@ -494,6 +540,484 @@ import Testing
     }
 }
 
+/// Go to File given a path: what is listed for each kind of text with a "/" in it, what Tab completes to and
+/// what return opens. The palette is not shown: the row it would select and the text Tab would put in its
+/// field are worked out by the functions the palette uses.
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct GoToPathTests {
+
+    /// A workspace three folders deep, with things in it that a folder's list hides or the index doesn't look
+    /// inside, showing the top of the workspace in one pane, with its index read.
+    private func open() async throws -> (state: AppState, scratch: Scratch, files: WorkspaceFiles) {
+        let scratch = try Scratch()
+        try scratch.write("# Top\n", to: "README.md")
+        try scratch.write("one\n", to: "notes.txt")
+        try scratch.write("# Books\n", to: "Books/README.md")
+        try scratch.write("x\n", to: "Books/chores.md")
+        try scratch.write("hidden\n", to: "Books/.draft.md")
+        try scratch.write("# One\n", to: "Books/World Brain/Chapter 1.md")
+        try scratch.write("# Two\n", to: "Books/World Brain/Chapter 2.md")
+        try scratch.write("x\n", to: "Books/World Brain/Notes/changes.md")
+        try scratch.write("[core]\n", to: ".git/config")
+        try scratch.write("module.exports = 1\n", to: "node_modules/left-pad/index.js")
+        try scratch.write("{}\n", to: "node_modules/left-pad/package.json")
+        try scratch.write("x\n", to: "node_modules/.bin/tool")
+        try scratch.write(#"{ "kind": "youtube", "id": "x", "name": "Cams" }"#, to: "cams.stream/config.json")
+        let state = AppState(defaults: nil)
+        await state.openWorkspace(at: scratch.url)
+        let files = try #require(state.workspace)
+        _ = state.goToFileCommand
+        await files.index?.settle()
+        return (state, scratch, files)
+    }
+
+    /// What the command's prompt lists for what has been typed, a section at a time, as the palette asks it.
+    private func sections(for typed: String, in state: AppState) throws -> [PaneCommandSection] {
+        let search = try #require(state.goToFileCommand?.prompt?().search)
+        return search(typed)
+    }
+
+    /// The paths of the rows listed for what has been typed, which their IDs end with.
+    private func paths(for typed: String, in state: AppState) throws -> [String] {
+        try sections(for: typed, in: state).flatMap(\.commands).map { String($0.id.dropFirst("file.goTo.".count)) }
+    }
+
+    /// The row return runs for what has been typed when no row was chosen with the arrow keys or the pointer.
+    private func selected(for typed: String, in state: AppState) throws -> PaneCommand? {
+        let sections = try sections(for: typed, in: state)
+        let id = PaneCommandPalette.selection(nil, in: sections, isTyping: !typed.isEmpty)
+        return sections.flatMap(\.commands).first { $0.id == id }
+    }
+
+    /// What Tab puts in the field for what has been typed: the completion of the row that was chosen, or
+    /// with none chosen of the row typing selects. Nil when Tab changes nothing.
+    private func tab(_ typed: String, chosen: String? = nil, in state: AppState) throws -> String? {
+        let sections = try sections(for: typed, in: state)
+        let id = PaneCommandPalette.selection(chosen.map(GoToFile.resultID), in: sections, isTyping: !typed.isEmpty)
+        return PaneCommandPalette.completion(of: id, in: sections, replacing: typed)
+    }
+
+    @Test func whatIsTypedIsAPathOnceItHasASlashInIt() {
+        #expect(GoToFile.path("readme") == nil && GoToFile.path("") == nil && GoToFile.path("world ch 2") == nil)
+        #expect(GoToFile.path("~") == nil && GoToFile.path("..") == nil)
+        let path = { (typed: String) in GoToFile.path(typed).map { [$0.folder, $0.name] } }
+        #expect(path("Books/") == ["Books", ""])
+        #expect(path("Books/World Brain/ch") == ["Books/World Brain", "ch"])
+        #expect(path("/") == ["", ""] && path("/re") == ["", "re"])
+        #expect(path("/Books/World Brain/") == ["/Books/World Brain", ""])
+        // White space ahead of a path, as a pasted one may have, is not part of the first name in it.
+        #expect(path("  Books/ch") == ["Books", "ch"] && path(" /") == ["", ""])
+        #expect(path("Books/World Brain/ ch ") == ["Books/World Brain", " ch "])
+    }
+
+    @Test func aPathThatEndsAtAFolderListsTheFolderAndWhatItsOwnListShows() async throws {
+        let (state, scratch, files) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+
+        // The folder itself, and apart from it what is directly inside: folders first, as its list has
+        // them, and without what the list hides.
+        let listed = try sections(for: "Books/", in: state)
+        #expect(listed.map(\.title) == ["", ""])
+        #expect(listed.map { $0.commands.map(\.title) } == [["Books"], ["World Brain", "chores.md", "README.md"]])
+        #expect(try paths(for: "Books/", in: state).dropFirst() == FileEntry.list(in: "Books", root: scratch.url).map(\.path)[...])
+        // The folder's row says where the folder is. A row inside it doesn't repeat what the field says.
+        #expect(listed.map { $0.commands.map(\.detail) } == [[files.name], [nil, nil, nil]])
+        #expect(Set(listed.flatMap(\.commands).map(\.id)).count == 4)
+
+        // A folder inside a folder, which is said to be in the one holding it.
+        let deeper = try sections(for: "Books/World Brain/", in: state)
+        #expect(deeper.map { $0.commands.map(\.title) } == [["World Brain"], ["Notes", "Chapter 1.md", "Chapter 2.md"]])
+        #expect(deeper.first?.commands.first?.detail == "Books")
+        // Nothing here is ranked, so nothing from further down is brought up.
+        #expect(try !paths(for: "Books/", in: state).contains("Books/World Brain/Chapter 1.md"))
+
+        // A folder with nothing in it lists itself alone.
+        try FileManager.default.createDirectory(at: scratch.url.appending(path: "Empty"), withIntermediateDirectories: false)
+        files.noteChanges(in: [""], rescan: false)
+        #expect(try sections(for: "Empty/", in: state).map { $0.commands.map(\.title) } == [["Empty"]])
+        // White space after the "/" is no name yet.
+        #expect(try paths(for: "Books/ ", in: state) == paths(for: "Books/", in: state))
+    }
+
+    @Test func textAfterTheLastSlashNarrowsToWhatMatchesInsideTheFolder() async throws {
+        let (state, scratch, files) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+
+        // What is directly in the folder comes first, the folder before the file that matches as well, and
+        // then what is deeper inside, which says how much further down it is.
+        let found = try sections(for: "Books/ch", in: state)
+        #expect(found.count == 1, "The folder itself is listed only for a path that ends at it")
+        let rows = found.flatMap(\.commands)
+        #expect(rows.map(\.title) == ["chores.md", "Chapter 1.md", "Chapter 2.md", "changes.md"])
+        #expect(rows.map(\.detail) == [nil, "World Brain", "World Brain", "World Brain/Notes"])
+        #expect(try paths(for: "Books/ch", in: state) == [
+            "Books/chores.md", "Books/World Brain/Chapter 1.md", "Books/World Brain/Chapter 2.md", "Books/World Brain/Notes/changes.md",
+        ])
+
+        // Directly inside, the best match by name is first, and of equal ones the first in the folder's list.
+        #expect(try paths(for: "Books/World Brain/ch", in: state) == [
+            "Books/World Brain/Chapter 1.md", "Books/World Brain/Chapter 2.md", "Books/World Brain/Notes/changes.md",
+        ])
+        #expect(try paths(for: "Books/World Brain/chapter 2", in: state) == ["Books/World Brain/Chapter 2.md"])
+        #expect(try paths(for: "Books/r", in: state).first == "Books/README.md")
+        // A folder that matches is followed by what is in it, whose paths match as its name does.
+        #expect(try paths(for: "Books/wor", in: state) == [
+            "Books/World Brain", "Books/World Brain/Notes", "Books/World Brain/Chapter 1.md", "Books/World Brain/Chapter 2.md",
+            "Books/World Brain/Notes/changes.md",
+        ])
+        // Part of the name of a folder further down finds what is in it, as it does anywhere.
+        #expect(try paths(for: "Books/brain 2", in: state) == ["Books/World Brain/Chapter 2.md"])
+        // The folder's own name is not part of what is matched, and nothing outside the folder is found.
+        #expect(try paths(for: "Books/books", in: state).isEmpty)
+        #expect(try paths(for: "Books/notes.txt", in: state).isEmpty)
+        #expect(try paths(for: "Books/World Brain/readme", in: state).isEmpty)
+        #expect(try paths(for: "Books/draft", in: state).isEmpty, "What the folder's list hides stays hidden")
+
+        // A whole path, as Tab leaves one in the field, lists what it is the path of.
+        #expect(try paths(for: "Books/World Brain/Chapter 1.md", in: state) == ["Books/World Brain/Chapter 1.md"])
+        // That one comes first even when another name earns more for the same letters, as one does that
+        // has each of them at the start of a word.
+        try scratch.write("x", to: "Words/a-b-c-d-e-f")
+        try scratch.write("x", to: "Words/abcdef")
+        files.noteChanges(in: [""], rescan: false)
+        #expect(PaneCommandQuery("abcdef").score(in: "a-b-c-d-e-f")! > PaneCommandQuery("abcdef").score(in: "abcdef")!)
+        #expect(try paths(for: "Words/abcdef", in: state) == ["Words/abcdef", "Words/a-b-c-d-e-f"])
+        #expect(try paths(for: "words/ABCDEF", in: state).first == "Words/abcdef")
+        #expect(try paths(for: "Books/World Brain", in: state).first == "Books/World Brain")
+    }
+
+    @Test func aPathReachesIntoAFolderTheIndexDoesNotLookInside() async throws {
+        let (state, scratch, files) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+        // The index has the folder and nothing in it.
+        let index = try #require(files.index)
+        #expect(index.search("node").map(\.path) == ["node_modules"])
+        #expect(index.search("left-pad").isEmpty && index.search("index.js").isEmpty)
+
+        // A path is read from the disk. What a list hides is hidden here too.
+        #expect(try paths(for: "node_modules/", in: state) == ["node_modules", "node_modules/left-pad"])
+        #expect(try paths(for: "node_modules/left-pad/", in: state) == [
+            "node_modules/left-pad", "node_modules/left-pad/index.js", "node_modules/left-pad/package.json",
+        ])
+        #expect(try paths(for: "node_modules/left", in: state) == ["node_modules/left-pad"])
+        #expect(try paths(for: "node_modules/left-pad/ind", in: state) == ["node_modules/left-pad/index.js"])
+        #expect(try tab("node_modules/le", in: state) == "node_modules/left-pad/")
+        // Only what is directly in the folder is found there, since nothing below it was read.
+        #expect(try paths(for: "node_modules/index", in: state).isEmpty)
+
+        // Tab gets there from a few letters, and the file opens.
+        #expect(try tab("node", in: state) == "node_modules/")
+        try #require(try selected(for: "node_modules/left-pad/pack", in: state)).action()
+        #expect(state.panes.focusedPane?.route == .file("node_modules/left-pad/package.json"))
+
+        // A folder the lists hide is not gone into, and a package is a file.
+        #expect(try paths(for: ".git/", in: state).isEmpty)
+        #expect(try paths(for: "node_modules/.bin/", in: state).isEmpty)
+        #expect(try paths(for: "cams.stream/", in: state).isEmpty)
+        #expect(try tab("cams", in: state) == "cams.stream")
+    }
+
+    @Test func aPathThatLeadsNowhereListsNothing() async throws {
+        let (state, scratch, _) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+        let route = state.panes.focusedPane?.route
+        for typed in ["Books/Nope/", "Books/Nope/ch", "Nope/", "Books/World/ch", "notes.txt/", "Books/README.md/x", "Books/World Brain/Chapter 1.md/"] {
+            // Not even a section with nothing in it.
+            #expect(try sections(for: typed, in: state).isEmpty, "\(typed)")
+            // So no row is selected: return does nothing, and Tab has nothing to complete to.
+            #expect(try selected(for: typed, in: state) == nil, "\(typed)")
+            #expect(try tab(typed, in: state) == nil, "\(typed)")
+        }
+        #expect(state.panes.focusedPane?.route == route)
+        // The prompt keeps Tab all the same, so the keyboard stays in its field.
+        #expect(PaneCommandPalette.keepsTab(for: try #require(state.goToFileCommand?.prompt?())))
+    }
+
+    @Test func aPathIsMatchedWhateverItsCase() async throws {
+        let (state, scratch, _) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+        #expect(try paths(for: "books/", in: state) == paths(for: "Books/", in: state))
+        #expect(try paths(for: "BOOKS/world BRAIN/", in: state) == paths(for: "Books/World Brain/", in: state))
+        #expect(try paths(for: "books/WORLD brain/CH", in: state) == paths(for: "Books/World Brain/ch", in: state))
+        #expect(try paths(for: "books/ch", in: state) == paths(for: "Books/ch", in: state))
+        // Tab puts the names in the field as the disk has them.
+        #expect(try tab("books/", in: state) == "Books/")
+        #expect(try tab("BOOKS/WORLD", in: state) == "Books/World Brain/")
+        #expect(try tab("books/world brain/chapter 2", in: state) == "Books/World Brain/Chapter 2.md")
+    }
+
+    @Test func aPathStaysInsideTheWorkspace() async throws {
+        let (state, scratch, files) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+        let top = try FileEntry.list(in: "", root: scratch.url).map(\.path)
+        #expect(top == ["Books", "node_modules", "cams.stream", "notes.txt", "README.md"])
+
+        // A "/" at the start is the top of the workspace, which is listed under the workspace's own name.
+        let listed = try sections(for: "/", in: state)
+        #expect(listed.map { $0.commands.map(\.title) }.first == [files.name])
+        #expect(listed.first?.commands.first?.detail == nil)
+        #expect(try paths(for: "/", in: state) == [""] + top)
+        #expect(try paths(for: "/Books/", in: state) == paths(for: "Books/", in: state))
+        #expect(try paths(for: "/books/world brain/ch", in: state) == paths(for: "Books/World Brain/ch", in: state))
+        // A name after it is looked for at the top first, and then everywhere below.
+        #expect(try paths(for: "/re", in: state).first == "README.md")
+        #expect(try paths(for: "/re", in: state).contains("Books/README.md"))
+        let chapter = try #require(try sections(for: "/chapter 1", in: state).first?.commands.first)
+        #expect(chapter.title == "Chapter 1.md" && chapter.detail == "Books/World Brain")
+        // It is never the top of the disk.
+        #expect(try paths(for: "/Users/", in: state).isEmpty && paths(for: "/tmp/", in: state).isEmpty)
+        #expect(try paths(for: scratch.url.path(percentEncoded: false) + "/", in: state).isEmpty)
+        #expect(try paths(for: "//Books//World Brain//", in: state) == paths(for: "Books/World Brain/", in: state))
+
+        // ".." goes back up a folder, and "." stays in one.
+        #expect(try paths(for: "Books/World Brain/../", in: state) == paths(for: "Books/", in: state))
+        #expect(try paths(for: "Books/../", in: state) == paths(for: "/", in: state))
+        #expect(try paths(for: "Books/World Brain/../../no", in: state) == paths(for: "/no", in: state))
+        #expect(try paths(for: "./Books/./ch", in: state) == paths(for: "Books/ch", in: state))
+        #expect(try tab("Books/World Brain/../ch", in: state) == "Books/chores.md")
+        // Above the top there is nothing, however the path goes on.
+        for typed in ["../", "../Books/", "Books/../../", "Books/../../Workspace/", "../../etc/"] {
+            #expect(try paths(for: typed, in: state).isEmpty, "\(typed)")
+        }
+
+        // "~" is a name like any other: no folder here has it, and alone it is a name to search for.
+        #expect(try paths(for: "~/", in: state).isEmpty && paths(for: "~/Documents/", in: state).isEmpty)
+        #expect(try paths(for: "~", in: state).isEmpty && paths(for: "..", in: state).isEmpty)
+        try scratch.write("x", to: "~/home.md")
+        files.noteChanges(in: [""], rescan: false)
+        #expect(try paths(for: "~/", in: state) == ["~", "~/home.md"])
+
+        // Every row that was listed is inside the workspace, and so is where Tab leads.
+        for typed in ["/", "Books/../", "/re", "~/", "Books/World Brain/../ch"] {
+            for row in try sections(for: typed, in: state).flatMap(\.commands) {
+                let completion = try #require(row.completion)
+                #expect(completion == "/" || (!completion.hasPrefix("/") && !completion.contains("..")), "\(typed): \(completion)")
+            }
+        }
+    }
+
+    @Test func tabCompletesToThePathOfTheSelectedRow() async throws {
+        let (state, scratch, _) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+
+        // A name typed anywhere becomes the path of its best match: a folder's with a "/" after it, so that
+        // what is typed next is inside it, and a file's with none.
+        #expect(try tab("brain", in: state) == "Books/World Brain/")
+        #expect(try tab("chapter 2", in: state) == "Books/World Brain/Chapter 2.md")
+        #expect(try tab("readme", in: state) == "README.md")
+        // A row chosen with the arrow keys or the pointer is completed to in place of the best match.
+        let brain = try paths(for: "brain", in: state)
+        #expect(brain.first == "Books/World Brain" && brain.dropFirst().contains("Books/World Brain/Chapter 2.md"))
+        #expect(try tab("brain", chosen: "Books/World Brain/Chapter 2.md", in: state) == "Books/World Brain/Chapter 2.md")
+        #expect(try tab("Books/", chosen: "Books/World Brain", in: state) == "Books/World Brain/")
+        #expect(try tab("Books/", chosen: "Books/chores.md", in: state) == "Books/chores.md")
+
+        // Each completion is a text the prompt lists something for, so one Tab follows another down a path.
+        var typed = "bo"
+        for expected in ["Books/", nil] {
+            let completion = try tab(typed, in: state)
+            #expect(completion == expected, "\(typed)")
+            typed = completion ?? typed
+        }
+        // At a folder, the folder's own row is selected and the field already holds its path, so Tab waits
+        // for a letter or an arrow key.
+        #expect(try selected(for: "Books/", in: state)?.id == GoToFile.resultID("Books"))
+        #expect(try tab("Books/w", in: state) == "Books/World Brain/")
+        #expect(try tab("Books/World Brain/c", in: state) == "Books/World Brain/Chapter 1.md")
+        // A whole path completes to itself, which is nothing to do.
+        #expect(try tab("Books/World Brain/Chapter 1.md", in: state) == nil)
+        #expect(try selected(for: "Books/World Brain/Chapter 1.md", in: state)?.completion == "Books/World Brain/Chapter 1.md")
+        #expect(try tab("/", in: state) == nil)
+
+        // Nothing matches, so there is nothing to complete to.
+        #expect(try tab("no such file", in: state) == nil)
+        #expect(try tab("Books/zzz", in: state) == nil)
+
+        // The values a row is given, whatever it is.
+        #expect(GoToFile.completion(for: .folder("Books/World Brain")) == "Books/World Brain/")
+        #expect(GoToFile.completion(for: .file("Books/README.md")) == "Books/README.md")
+        #expect(GoToFile.completion(for: .folder("")) == "/")
+        // The prompt says that Tab completes, and searches as it did.
+        let prompt = try #require(state.goToFileCommand?.prompt?())
+        #expect(prompt.completes && prompt.search != nil && prompt.submit == nil)
+        #expect(PaneCommandPalette.keepsTab(for: prompt))
+        #expect(state.goToFileCommand?.submenu == nil)
+    }
+
+    @Test func tabOnAFileThatWasOpenLatelyCompletesToItsPath() async throws {
+        let (state, scratch, files) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+        for path in ["notes.txt", "Books/World Brain/Chapter 1.md", "README.md"] {
+            state.panes.open(.file(path))
+        }
+        #expect(state.recentFiles(in: files) == ["Books/World Brain/Chapter 1.md", "notes.txt"])
+        #expect(try sections(for: "", in: state).flatMap(\.commands).map(\.completion) == ["Books/World Brain/Chapter 1.md", "notes.txt"])
+
+        // Before anything is typed no row is selected, so Tab has nothing to complete to, as return has
+        // nothing to run.
+        #expect(try selected(for: "", in: state) == nil)
+        #expect(try tab("", in: state) == nil)
+        // On a row that was chosen it puts the file's path in the field, which then lists that file.
+        #expect(try tab("", chosen: "Books/World Brain/Chapter 1.md", in: state) == "Books/World Brain/Chapter 1.md")
+        #expect(try tab("", chosen: "notes.txt", in: state) == "notes.txt")
+        #expect(try selected(for: "Books/World Brain/Chapter 1.md", in: state)?.id == GoToFile.resultID("Books/World Brain/Chapter 1.md"))
+        #expect(try selected(for: "notes.txt", in: state)?.id == GoToFile.resultID("notes.txt"))
+    }
+
+    @Test func returnOpensTheSelectedRowWhichAtAFolderIsTheFolder() async throws {
+        let (state, scratch, _) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+        let pane = try #require(state.panes.focusedPane?.id)
+
+        // A path that ends at a folder goes to the folder, as Finder goes to the path that was typed.
+        let folder = try #require(try selected(for: "Books/World Brain/", in: state))
+        #expect(folder.title == "World Brain" && folder.isEnabled && folder.prompt == nil)
+        folder.action()
+        #expect(state.panes.focusedPane?.route == .folder("Books/World Brain"))
+        #expect(state.panes.focusedPane?.id == pane && state.panes.tab?.panes.count == 1)
+        try #require(try selected(for: "books/", in: state)).action()
+        #expect(state.panes.focusedPane?.route == .folder("Books"))
+        // The top of the workspace too.
+        try #require(try selected(for: "/", in: state)).action()
+        #expect(state.panes.focusedPane?.route == .folder(""))
+
+        // With a name after the folder it opens the best match inside it: a file as a file.
+        try #require(try selected(for: "Books/World Brain/chapter 2", in: state)).action()
+        #expect(state.panes.focusedPane?.route == .file("Books/World Brain/Chapter 2.md"))
+        try #require(try selected(for: "Books/wor", in: state)).action()
+        #expect(state.panes.focusedPane?.route == .folder("Books/World Brain"))
+        // One from deeper down, when nothing directly inside matches.
+        try #require(try selected(for: "Books/chan", in: state)).action()
+        #expect(state.panes.focusedPane?.route == .file("Books/World Brain/Notes/changes.md"))
+
+        // A row inside the folder that the arrow keys chose is opened in place of the folder.
+        let rows = try sections(for: "Books/", in: state)
+        let down = PaneCommandPalette.selection(movedBy: 1, from: GoToFile.resultID("Books"), in: rows)
+        #expect(down == GoToFile.resultID("Books/World Brain"))
+        let last = PaneCommandPalette.selection(movedBy: -1, from: nil, in: rows)
+        try #require(rows.flatMap(\.commands).first { $0.id == last }).action()
+        #expect(state.panes.focusedPane?.route == .file("Books/README.md"))
+        // Each can go back to the one before.
+        state.panes.goBack()
+        #expect(state.panes.focusedPane?.route == .file("Books/World Brain/Notes/changes.md"))
+
+        // With no "/" it is the best match anywhere, as it was, and with nothing typed it is nothing.
+        try #require(try selected(for: "chapter 1", in: state)).action()
+        #expect(state.panes.focusedPane?.route == .file("Books/World Brain/Chapter 1.md"))
+        #expect(try selected(for: "", in: state) == nil)
+        #expect(try selected(for: "Books/Nope/", in: state) == nil)
+    }
+
+    @Test func textWithNoSlashIsRankedAcrossTheWorkspaceAsItWas() async throws {
+        let (state, scratch, files) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+        let index = try #require(files.index)
+        for typed in ["readme", "chapter", "brain", "world ch 2", "notes", "c", "node", "~", "..", "no such file"] {
+            let rows = try sections(for: typed, in: state)
+            // One section, of what the index ranks best, in its order.
+            #expect(rows.count <= 1, "\(typed)")
+            #expect(try paths(for: typed, in: state) == index.search(typed, limit: GoToFile.resultLimit).map(\.path), "\(typed)")
+            // Each row says the folder its file is in, or the workspace's name at the top.
+            for row in rows.flatMap(\.commands) {
+                let path = String(row.id.dropFirst("file.goTo.".count))
+                #expect(row.detail == AppState.goToFilePlace(path, in: files.name), "\(typed): \(path)")
+            }
+        }
+        #expect(try paths(for: "chapter", in: state) == [
+            "Books/World Brain/Chapter 1.md", "Books/World Brain/Chapter 2.md",
+        ])
+        // The same letters as a path from the top put what is at the top first.
+        #expect(try paths(for: "readme", in: state) == ["README.md", "Books/README.md"])
+        #expect(try paths(for: "/readme", in: state) == ["README.md", "Books/README.md"])
+        #expect(try sections(for: "/readme", in: state).flatMap(\.commands).map(\.detail) == [nil, "Books"])
+    }
+
+    @Test func aFolderThatChangesIsReadAgain() async throws {
+        let (state, scratch, files) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+        #expect(try paths(for: "Books/World Brain/", in: state).count == 4)
+
+        // A file made from Noah is listed at once.
+        try files.createFile(named: "Chapter 3.md", in: "Books/World Brain")
+        #expect(try paths(for: "Books/World Brain/", in: state).contains("Books/World Brain/Chapter 3.md"))
+        #expect(try paths(for: "Books/World Brain/chapter 3", in: state) == ["Books/World Brain/Chapter 3.md"])
+
+        // One made behind its back is listed once the host, which watches the folder, has said so. That
+        // goes for a folder the index doesn't look inside as well.
+        try scratch.write("x", to: "Books/World Brain/Epilogue.md")
+        try scratch.write("x", to: "node_modules/left-pad/README.md")
+        #expect(await eventually { (try? paths(for: "Books/World Brain/ep", in: state)) == ["Books/World Brain/Epilogue.md"] })
+        #expect(await eventually { (try? paths(for: "node_modules/left-pad/read", in: state)) == ["node_modules/left-pad/README.md"] })
+
+        // A folder that appears where a path led nowhere is read then.
+        #expect(try paths(for: "Shelf/", in: state).isEmpty)
+        try scratch.write("x", to: "Shelf/row.md")
+        #expect(await eventually { (try? paths(for: "Shelf/", in: state)) == ["Shelf", "Shelf/row.md"] })
+
+        // A folder that is renamed is no longer where the path says.
+        try FileManager.default.moveItem(at: scratch.url.appending(path: "Books/World Brain"), to: scratch.url.appending(path: "Books/Open Conspiracy"))
+        #expect(await eventually { (try? paths(for: "Books/World Brain/", in: state))?.isEmpty == true })
+        #expect(await eventually { (try? paths(for: "Books/open/", in: state))?.isEmpty == true })
+        #expect(await eventually { (try? paths(for: "Books/Open Conspiracy/", in: state))?.count == 6 })
+    }
+
+    @Test func aLongFolderIsListedOnlySoFar() async throws {
+        let scratch = try Scratch()
+        for number in 1...(GoToFile.folderLimit + 5) { try scratch.write("x", to: "Many/page \(number).md") }
+        let state = AppState(defaults: nil)
+        await state.openWorkspace(at: scratch.url)
+        let files = try #require(state.workspace)
+        _ = state.goToFileCommand
+        await files.index?.settle()
+
+        // The folder, and the first of what is in it.
+        let listed = try paths(for: "Many/", in: state)
+        #expect(listed.count == 1 + GoToFile.folderLimit)
+        #expect(listed.prefix(3) == ["Many", "Many/page 1.md", "Many/page 2.md"])
+        // The rest are a few letters away.
+        #expect(try paths(for: "Many/page 205", in: state) == ["Many/page 205.md"])
+        #expect(try paths(for: "Many/page", in: state).count == GoToFile.resultLimit)
+    }
+
+    @Test func theFolderATypedPathLeadsToIsFoundInTheFoldersLists() async throws {
+        let (_, scratch, files) = try await open()
+        defer { withExtendedLifetime(scratch) {} }
+        let folder = { (typed: String) in files.folder(typed: typed)?.path }
+        #expect(folder("") == "" && folder("/") == "" && folder("Books") == "Books" && folder("/books/") == "Books")
+        #expect(folder("books/WORLD BRAIN") == "Books/World Brain")
+        #expect(folder("Books/World Brain/Notes/../..") == "Books")
+        #expect(folder("..") == nil && folder("Books/../..") == nil)
+        #expect(folder("Books/chores.md") == nil && folder("cams.stream") == nil && folder(".git") == nil)
+        #expect(folder("Book") == nil && folder("Books ") == nil)
+        #expect(files.folder(typed: "books")?.entries == (try FileEntry.list(in: "Books", root: scratch.url)))
+
+        // Two folders whose names differ only in case, where the disk can hold both: each is found as typed.
+        // Where it can't, the second is the first and the path leads there either way.
+        try scratch.write("x", to: "Case/a.md")
+        try? scratch.write("x", to: "case/b.md")
+        files.noteChanges(in: [""], rescan: false)
+        let both = (try FileEntry.list(in: "", root: scratch.url)).filter { $0.name.lowercased() == "case" }.map(\.name)
+        for name in both { #expect(folder(name) == name) }
+        #expect(folder("CASE").map(both.contains) == true)
+    }
+
+    @Test func aWorkspaceOnAnotherDeviceListsNothingForAPath() async throws {
+        let world = try await PairedHostTests.World()
+        let phone = AppState(defaults: nil, remote: world.macs.remote)
+        try await phone.pair(world.code("studio1"))
+        let studio = world.studioWorkspace.id
+        #expect(await eventually { phone.isAvailable(studio) })
+        phone.panes.selectWorkspace(studio)
+        phone.panes.open(.folder(""))
+        let files = try #require(phone.workspace)
+        #expect(!files.isLocal)
+        // It has no command to type a path into, and nothing is read for one.
+        #expect(files.folder(typed: "") == nil)
+        #expect(phone.goToFileSections(for: "/", in: files).isEmpty)
+        #expect(phone.goToFileRows(for: "Books/", in: files).isEmpty)
+    }
+}
+
 #if os(macOS)
 import AppKit
 
@@ -542,7 +1066,9 @@ extension TextViewerTests {
     /// It is a part of `TextViewerTests` because it uses that suite's window, which only one test at a time
     /// can have. See `NewItems` for what typing into the palette's field takes in a test. The arrow keys are
     /// not pressed here: a key made up by a test doesn't reach the palette's field as an arrow key, so which
-    /// row they choose is tested as values, in PaneKit's `PaneCommandSearchTests`.
+    /// row they choose is tested as values, in PaneKit's `PaneCommandSearchTests`. Tab is not pressed either,
+    /// for the same reason: sent to the field, its editor or the window, it is only ever the field's own Tab.
+    /// What it completes to is tested as values, there and in `GoToPathTests`.
     @MainActor
     @Suite struct GoToFiles {
 
@@ -584,6 +1110,32 @@ extension TextViewerTests {
             #expect(hosted.panes.tab?.panes.count == 1)
             // With the viewer the pane gives a text file, which is the editor.
             _ = try await hosted.waitForEditor(showing: "held")
+        }
+
+        @Test func aPathTypedIntoThePromptOpensTheFolderItEndsAt() async throws {
+            let hosted = try await TextViewerTests().host(showing: .file("notes.txt"))
+            try await hosted.settle()
+            let state = hosted.state
+            let command = try #require(state.goToFileCommand)
+            await state.workspace?.index?.settle()
+
+            try await hosted.waitForTurn()
+            hosted.panes.run(command)
+            let field = try await hosted.waitForPaletteField()
+
+            // The path in another case, with its "/". Typing selects the folder's own row, so return goes
+            // to the folder and not to the first thing in it.
+            try await hosted.resume(field)
+            try await hosted.type("drafts/")
+            try await hosted.settle()
+            #expect(field.stringValue == "drafts/")
+            #expect(state.goToFileRows(for: "drafts/", in: try #require(state.workspace)).map(\.title) == ["Drafts", "held.txt"])
+
+            try await hosted.resume(field)
+            try await hosted.press(TextViewerTests.return)
+            #expect(hosted.panes.focusedPane?.route == .folder("Drafts"))
+            #expect(!hosted.panes.isPalettePresented)
+            #expect(hosted.panes.tab?.panes.count == 1)
         }
     }
 }
