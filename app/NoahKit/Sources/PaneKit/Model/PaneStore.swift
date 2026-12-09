@@ -352,6 +352,23 @@ public final class PaneStore<Route: PaneRoute> {
         }
     }
 
+    /// Evens out a tab's split, so that its panes come out the same size along each axis. Without an ID this
+    /// balances the selected tab. Floating, minimized and expanded panes stay as they are.
+    public func balancePanes(tab id: UUID? = nil) {
+        guard configuration.allowsSplits else { return }
+        updateWorkspace { workspace in
+            guard let id = id ?? workspace.selectedTabID else { return }
+            workspace.updateTab(id) { $0.balancePanes() }
+        }
+    }
+
+    /// Evens out the two sides of one divider, which is what a double click on it does.
+    func balance(tab id: UUID, split: UUID, divider: Int) {
+        updateWorkspace { workspace in
+            workspace.updateTab(id) { $0.balance(split: split, divider: divider) }
+        }
+    }
+
     // MARK: Private
 
     /// Selects a workspace when none is, creating the default one if there are none. False when there is

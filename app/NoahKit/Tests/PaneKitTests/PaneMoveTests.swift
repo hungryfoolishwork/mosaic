@@ -50,10 +50,15 @@ import Testing
         #expect(text(threeSplits.moving(b, beside: a, direction: .up)) == "v[b a c]")
     }
 
-    @Test func theMovedPaneTakesHalfOfItsTarget() {
+    @Test func theMovedPaneTakesAnEqualShareOfTheRowItJoins() {
         let moved = row.moving(a, beside: c, direction: .right)
         #expect(text(moved) == "h[b c a]")
-        #expect(shares(moved) == [0.5, 0.25, 0.25])
+        #expect(shares(moved) == [0.333, 0.333, 0.333])
+
+        // Dropped on one side of a pane across the row's axis, it takes half of that pane.
+        let stacked = row.moving(a, beside: c, direction: .down)
+        #expect(text(stacked) == "h[b v[c a]]")
+        #expect(shares(stacked) == [0.5, 0.5])
     }
 
     @Test func aDropThatChangesNothingIsRefused() {
@@ -73,12 +78,12 @@ import Testing
             Issue.record("Expected a split")
             return
         }
-        layout.resize(split: split.id, divider: 0, to: 0.6)
-        #expect(shares(layout) == [0.6, 0.15, 0.25])
+        layout.resize(split: split.id, divider: 0, to: 0.5)
+        #expect(shares(layout) == [0.5, 0.167, 0.333])
 
         let moved = layout.moving(a, toward: .right)
         #expect(text(moved) == "h[b a c]")
-        #expect(shares(moved) == [0.15, 0.6, 0.25], "A pane keeps its size when it swaps")
+        #expect(shares(moved) == [0.167, 0.5, 0.333], "A pane keeps its size when it swaps")
         #expect(text(moved?.moving(a, toward: .right)) == "h[b c a]")
         #expect(text(layout.moving(c, toward: .left)) == "h[a c b]")
     }

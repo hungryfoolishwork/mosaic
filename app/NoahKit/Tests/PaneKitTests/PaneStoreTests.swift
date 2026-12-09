@@ -124,8 +124,8 @@ import Testing
             commands: own, workspaceLabel: { PaneLabel($0) }, describe: { PaneDescription($0) }
         )
         #expect(sections.map(\.title) == ["Panes", "Tabs", "Navigation", "Mine", "Workspaces"])
-        #expect(sections[0].commands.prefix(5).map(\.title) == [
-            "Split Pane Left", "Split Pane Right", "Split Pane Up", "Split Pane Down", "Expand Pane",
+        #expect(sections[0].commands.prefix(6).map(\.title) == [
+            "Split Pane Left", "Split Pane Right", "Split Pane Up", "Split Pane Down", "Balance Panes", "Expand Pane",
         ])
         #expect(sections[1].commands.map(\.title) == ["New Tab", "Close Tab", "Rename Tab", "Next Tab", "Previous Tab"])
 
@@ -542,6 +542,214 @@ import Testing
         #expect(store.focusedPane?.route == "b")
         #expect(store.command(.splitRight) == nil)
         #expect(store.command(.closePane) != nil)
+    }
+
+    // MARK: Sizes
+
+    /// The shares of the selected tab's outermost split, rounded to three places.
+    func shares(_ store: PaneStore<String>) -> [Double] {
+        guard case .split(let split) = store.tab?.layout else { return [] }
+        return split.shares.map { ($0 * 1000).rounded() / 1000 }
+    }
+
+    /// Drags the first divider of the selected tab's outermost split, as the view does.
+    func resizeFirstDivider(of store: PaneStore<String>, to share: Double) throws {
+        let tab = try #require(store.tab)
+        guard case .split(let split) = tab.layout else {
+            Issue.record("Expected a split")
+            return
+        }
+        store.resize(tab: tab.id, split: split.id, divider: 0, to: share, minimum: 0.1)
+    }
+
+    @Test(arguments: [PaneBuiltInCommand.splitRight, .splitLeft, .splitDown, .splitUp])
+    func splittingGivesTheNewPaneAnEqualShareOfItsRowOrColumn(command: PaneBuiltInCommand) {
+        let store = makeStore()
+        store.open("a")
+        store.command(command)?.action()
+        #expect(shares(store) == [0.5, 0.5])
+        store.command(command)?.action()
+        #expect(shares(store) == [0.333, 0.333, 0.333], "Not half of the pane that was split")
+        store.command(command)?.action()
+        #expect(shares(store) == [0.25, 0.25, 0.25, 0.25])
+    }
+
+    @Test func openingBesideAPaneGivesTheNewPaneAnEqualShare() throws {
+        // What Open to the Right and Open Below ask for, from the pane that lists the file.
+        let store = makeStore()
+        store.open("a")
+        let a = try #require(store.focusedPane?.id)
+        store.open("b", in: .split(.right), from: a)
+        store.open("c", in: .split(.right), from: a)
+        #expect(store.tab?.panes.count == 3)
+        #expect(shares(store) == [0.333, 0.333, 0.333])
+
+        store.newTab("a")
+        let top = try #require(store.focusedPane?.id)
+        store.open("b", in: .split(.down), from: top)
+        store.open("c", in: .split(.down), from: top)
+        #expect(shares(store) == [0.333, 0.333, 0.333])
+    }
+
+    @Test func aRowSizedByHandKeepsItsProportionsWhenItIsSplit() throws {
+        let store = makeStore()
+        store.open("a")
+        store.open("b", in: .split(.right))
+        try resizeFirstDivider(of: store, to: 0.7)
+        #expect(shares(store) == [0.7, 0.3])
+
+        store.split(.right)
+        #expect(shares(store) == [0.467, 0.2, 0.333])
+    }
+
+    @Test func closingAPaneGivesItsShareToTheRest() throws {
+        let store = makeStore()
+        store.open("a")
+        store.open("b", in: .split(.right))
+        store.open("c", in: .split(.right))
+        #expect(shares(store) == [0.333, 0.333, 0.333])
+
+        store.closePane()
+        #expect(store.tab?.panes.map(\.route) == ["a", "b"])
+        #expect(shares(store) == [0.5, 0.5])
+    }
+
+    // MARK: Balancing
+
+    @Test func balancingEvensOutTheSelectedTab() throws {
+        let store = makeStore()
+        store.open("a")
+        store.open("b", in: .split(.right))
+        store.open("c", in: .split(.right))
+        try resizeFirstDivider(of: store, to: 0.6)
+        let uneven = try #require(store.tab)
+        #expect(shares(store) != [0.333, 0.333, 0.333])
+
+        // Another tab is left as it is.
+        store.newTab("d")
+        store.open("e", in: .split(.down))
+        try resizeFirstDivider(of: store, to: 0.8)
+        store.command(.balancePanes)?.action()
+        #expect(shares(store) == [0.5, 0.5])
+        #expect(store.workspace?.tab(uneven.id) == uneven)
+
+        store.selectTab(uneven.id)
+        store.command(.balancePanes)?.action()
+        #expect(shares(store) == [0.333, 0.333, 0.333])
+        #expect(store.tab?.panes == uneven.panes, "The panes and what they show are untouched")
+        #expect(store.tab?.focusedPaneID == uneven.focusedPaneID)
+    }
+
+    @Test func balancingNeedsTwoPanesInTheSplit() throws {
+        let store = makeStore()
+        #expect(store.command(.balancePanes)?.title == "Balance Panes")
+        #expect(store.command(.balancePanes)?.isEnabled == false, "There is no tab")
+
+        store.newTab()
+        #expect(store.command(.balancePanes)?.isEnabled == false, "The tab is empty")
+        store.open("a")
+        #expect(store.command(.balancePanes)?.isEnabled == false)
+        store.open("b", in: .split(.right))
+        #expect(store.command(.balancePanes)?.isEnabled == true)
+
+        // A floating pane is not in the split, so one pane there with another floating has nothing to balance.
+        store.toggleFloating()
+        #expect(store.tab?.panes.count == 2)
+        #expect(store.command(.balancePanes)?.isEnabled == false)
+        store.balancePanes()
+        #expect(store.tab?.layout == .pane(try #require(store.tab?.tiledPaneIDs.first)))
+    }
+
+    @Test func withoutSplitsThereIsNothingToBalance() throws {
+        var configuration = PaneConfiguration()
+        let store = makeStore(configuration)
+        store.open("a")
+        store.open("b", in: .split(.right))
+        try resizeFirstDivider(of: store, to: 0.7)
+
+        // A layout made while splits were on, such as one from another device, stays as it is.
+        configuration.allowsSplits = false
+        store.configuration = configuration
+        #expect(store.command(.balancePanes) == nil)
+        #expect(!store.builtInCommands.contains { $0.id == PaneBuiltInCommand.balancePanes.commandID })
+        store.balancePanes()
+        #expect(shares(store) == [0.7, 0.3])
+    }
+
+    @Test func balancingLeavesFloatingAndMinimizedPanesAlone() throws {
+        let store = makeStore()
+        store.paneAreaSize = CGSize(width: 1000, height: 800)
+        for route in ["a", "b", "c", "d", "e"] {
+            store.open(route, in: .split(.right))
+        }
+        try resizeFirstDivider(of: store, to: 0.5)
+        let id = { (route: String) in try #require(store.tab?.panes.first { $0.route == route }?.id) }
+        let (d, e) = (try id("d"), try id("e"))
+
+        // "d" floats, and "e" is minimized. That leaves "a", "b" and "c" in the split.
+        store.toggleFloating(d)
+        store.toggleFloating(e)
+        store.minimize(e)
+        store.focus(try id("a"))
+        let floats = try #require(store.tab?.floats)
+        #expect(floats.map(\.isMinimized) == [false, true])
+        #expect(shares(store) != [0.333, 0.333, 0.333])
+
+        #expect(store.command(.balancePanes)?.isEnabled == true)
+        store.command(.balancePanes)?.action()
+        #expect(shares(store) == [0.333, 0.333, 0.333], "The three in the split, around the two that are not")
+        #expect(store.tab?.floats == floats, "Where they float, in what order, and which is put away")
+        #expect(store.tab?.minimizedPanes.map(\.route) == ["e"])
+        #expect(store.focusedPane?.route == "a")
+    }
+
+    @Test func balancingUnderAnExpandedPaneKeepsItExpanded() throws {
+        let store = makeStore()
+        store.open("a")
+        store.open("b", in: .split(.right))
+        store.open("c", in: .split(.down))
+        try resizeFirstDivider(of: store, to: 0.8)
+        let c = try #require(store.focusedPane?.id)
+        store.toggleExpanded()
+        #expect(store.tab?.expandedPaneID == c)
+
+        #expect(store.command(.balancePanes)?.isEnabled == true)
+        store.command(.balancePanes)?.action()
+        #expect(store.tab?.expandedPaneID == c)
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        #expect(store.tab?.arrangement(in: bounds, spacing: 0).frames == [c: bounds], "It still fills the tab")
+
+        // The others come back to a balanced split.
+        store.toggleExpanded()
+        #expect(shares(store) == [0.5, 0.5])
+        let frames = try #require(store.tab?.arrangement(in: bounds, spacing: 0).frames)
+        #expect(frames[c] == CGRect(x: 500, y: 400, width: 500, height: 400))
+    }
+
+    @Test func balancingADividerEvensItsTwoSides() throws {
+        let store = makeStore()
+        store.open("a")
+        store.open("b", in: .split(.right))
+        store.open("c", in: .split(.right))
+        try resizeFirstDivider(of: store, to: 0.5)
+        #expect(shares(store) == [0.5, 0.167, 0.333])
+
+        let tab = try #require(store.tab)
+        guard case .split(let split) = tab.layout else { return }
+        store.balance(tab: tab.id, split: split.id, divider: 0)
+        #expect(shares(store) == [0.333, 0.333, 0.333])
+    }
+
+    @Test func noTwoBuiltInCommandsAnswerToTheSameShortcut() {
+        let keymap = PaneKeymap()
+        var owners: [String: [PaneBuiltInCommand]] = [:]
+        for command in PaneBuiltInCommand.allCases {
+            for shortcut in [keymap[command]].compactMap({ $0 }) + keymap[alternates: command] {
+                owners[PaneShortcutGlyphs.glyphs(for: shortcut).joined(), default: []].append(command)
+            }
+        }
+        #expect(owners.filter { $0.value.count > 1 }.isEmpty)
+        #expect(owners["⌃⌘="] == [.balancePanes])
     }
 
     // MARK: Commands

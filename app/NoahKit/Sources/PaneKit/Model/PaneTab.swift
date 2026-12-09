@@ -408,6 +408,30 @@ public struct PaneTab<Route: PaneRoute>: Identifiable, Hashable, Codable, Sendab
         layout?.resize(split: id, divider: index, to: share, minimum: minimum)
     }
 
+    // MARK: Balancing
+
+    /// Whether the split has panes to even out. It takes two: a pane on its own there already fills the tab.
+    public var canBalancePanes: Bool { tiledPaneIDs.count > 1 }
+
+    /// Evens out the split, so that its panes come out the same size along each axis. See
+    /// `SplitLayout.balanced()` for the rule. Returns false when the split was already balanced.
+    ///
+    /// Only the split changes. A floating pane is outside it and keeps its place and size, and a minimized
+    /// one stays minimized. A pane that is expanded stays expanded, over a split that is balanced for when
+    /// the others come back.
+    @discardableResult
+    public mutating func balancePanes() -> Bool {
+        guard let balanced = layout?.balanced(), balanced != layout else { return false }
+        layout = balanced
+        return true
+    }
+
+    /// Evens out the two sides of one divider, leaving the rest of the split as it is. See
+    /// `SplitLayout.balancing(split:divider:)`.
+    public mutating func balance(split id: UUID, divider index: Int) {
+        layout = layout?.balancing(split: id, divider: index)
+    }
+
     // MARK: Geometry
 
     /// The area assumed for a tab where the real one isn't known, such as before it has been on screen.

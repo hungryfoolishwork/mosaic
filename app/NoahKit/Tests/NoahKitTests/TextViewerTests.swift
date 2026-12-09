@@ -164,7 +164,7 @@ import Testing
                 KeyEquivalent.leftArrow.character: (123, "\u{F702}"), KeyEquivalent.rightArrow.character: (124, "\u{F703}"),
             ]
             let codes: [Character: UInt16] = [
-                "d": 2, "o": 31, "p": 35, "r": 15, "t": 17, "w": 13, "[": 33, "]": 30, "/": 44, KeyEquivalent.return.character: 36,
+                "d": 2, "o": 31, "p": 35, "r": 15, "t": 17, "w": 13, "[": 33, "]": 30, "/": 44, "=": 24, KeyEquivalent.return.character: 36,
             ]
             var modifiers: NSEvent.ModifierFlags = []
             if shortcut.modifiers.contains(.command) { modifiers.insert(.command) }
