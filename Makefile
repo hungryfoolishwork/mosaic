@@ -58,41 +58,33 @@ run-ios:
 run-ios-release:
 	$(MAKE) run-ios CONFIG=Release
 
-# The host: the program that has the open workspaces and how they are arranged, for the Mac app and for paired
-# devices. It is built for release, installed in ~/.local/bin, and kept running by launchd from login on. Run
-# install-host again after a change to MosaicCore: the app and the host are two builds of one protocol.
+# The mosaic command, one program with three jobs. `mosaic host` is the host: it has the open workspaces and how
+# they are arranged, for the Mac app and for paired devices. `mosaic claude` starts Claude Code as a folder's
+# agent, and `mosaic agent` is the helper that session runs. It is built for release, installed in ~/.local/bin,
+# and launchd keeps the host running from login on. Run install-cli again after a change to MosaicCore: the app
+# and the host are two builds of one protocol.
 HOST_LABEL := $(BUNDLE_ID).host
 HOST_PLIST := $(HOME)/Library/LaunchAgents/$(HOST_LABEL).plist
-HOST_BUILD := swift build -c release --package-path app/MosaicCore
+CLI_BUILD := swift build -c release --package-path app/MosaicCore
 
-.PHONY: build-host test-host install-host uninstall-host
+.PHONY: build-cli test-host install-cli uninstall-cli
 
-build-host:
-	$(HOST_BUILD) --product mosaic-host
+build-cli:
+	$(CLI_BUILD) --product mosaic
 
 test-host:
 	swift test --package-path app/MosaicCore
 
-install-host: build-host
+install-cli: build-cli
 	install -d $(HOME)/.local/bin $(HOME)/Library/LaunchAgents $(HOME)/Library/Logs
-	install "$$($(HOST_BUILD) --show-bin-path)/mosaic-host" $(HOME)/.local/bin/mosaic-host
+	install "$$($(CLI_BUILD) --show-bin-path)/mosaic" $(HOME)/.local/bin/mosaic
 	sed -e 's|@LABEL@|$(HOST_LABEL)|' -e 's|@HOME@|$(HOME)|g' scripts/mosaic-host.plist > $(HOST_PLIST)
 	-launchctl bootout gui/$$(id -u)/$(HOST_LABEL) 2>/dev/null
 	launchctl bootstrap gui/$$(id -u) $(HOST_PLIST)
 
-uninstall-host:
+uninstall-cli:
 	-launchctl bootout gui/$$(id -u)/$(HOST_LABEL)
-	rm -f $(HOST_PLIST) $(HOME)/.local/bin/mosaic-host
-
-# The helper that makes a Claude Code session a folder's agent, and the launcher that starts Claude Code with
-# it. Run install-agent whenever install-host is run: the helper and the host are two builds of one protocol.
-.PHONY: install-agent
-
-install-agent:
-	$(HOST_BUILD) --product mosaic-agent
-	install -d $(HOME)/.local/bin
-	install "$$($(HOST_BUILD) --show-bin-path)/mosaic-agent" $(HOME)/.local/bin/mosaic-agent
-	install scripts/mosaic-claude $(HOME)/.local/bin/mosaic-claude
+	rm -f $(HOST_PLIST) $(HOME)/.local/bin/mosaic
 
 # Release builds for App Store Connect. Archive, then upload the archive straight to App Store
 # Connect with the account signed in to Xcode. The build number is APP_VERSION in

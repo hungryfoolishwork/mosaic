@@ -108,7 +108,7 @@ public final class MCP {
         do {
             try await Self.lines(of: input) { await self.receive($0) }
         } catch {
-            try? FileHandle.standardError.write(contentsOf: Data("mosaic-agent: stdin failed: \(error)\n".utf8))
+            try? FileHandle.standardError.write(contentsOf: Data("mosaic agent: stdin failed: \(error)\n".utf8))
         }
     }
 

@@ -26,7 +26,7 @@ struct AgentsSection: View {
         } header: {
             Text("Agents")
         } footer: {
-            Text("An agent is a folder that a Claude Code session started with mosaic-claude speaks for. Removing an agent deletes its conversation. The folder and the files in it are left as they are.")
+            Text("An agent is a folder that a Claude Code session started with “mosaic claude” speaks for. Removing an agent deletes its conversation. The folder and the files in it are left as they are.")
         }
         .confirmationDialog(
             "Remove “\(removing.map { AppState.agentName(for: $0.name) } ?? "")”?",

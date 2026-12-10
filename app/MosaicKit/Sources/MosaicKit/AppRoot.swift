@@ -426,7 +426,7 @@ private struct HostNotice: View {
             Text("Mosaic’s host isn’t running")
                 .fontWeight(.medium)
             #if os(macOS)
-            Text("Start it with “make install-host”. Workspaces come back when it is running.")
+            Text("Start it with “make install-cli”. Workspaces come back when it is running.")
                 .foregroundStyle(.secondary)
             #endif
         }

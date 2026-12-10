@@ -12,8 +12,7 @@ let package = Package(
         .library(name: "MosaicCore", targets: ["MosaicCore"]),
         .library(name: "MosaicProtocol", targets: ["MosaicProtocol"]),
         .library(name: "MosaicIroh", targets: ["MosaicIroh"]),
-        .executable(name: "mosaic-host", targets: ["mosaic-host"]),
-        .executable(name: "mosaic-agent", targets: ["mosaic-agent"]),
+        .executable(name: "mosaic", targets: ["mosaic-cli"]),
     ],
     dependencies: [
         .package(url: "https://github.com/n0-computer/iroh-ffi", from: "1.2.0"),
@@ -39,15 +38,6 @@ let package = Package(
                 .product(name: "IrohLib", package: "iroh-ffi"),
             ]
         ),
-        // The host as a program of its own, which launchd keeps running.
-        .executableTarget(
-            name: "mosaic-host",
-            dependencies: [
-                "MosaicCore",
-                "MosaicIroh",
-                "MosaicProtocol",
-            ]
-        ),
         // What makes a Claude Code session a folder's agent: a channel the session loads, which talks to the host.
         .target(
             name: "MosaicAgent",
@@ -56,12 +46,15 @@ let package = Package(
                 "MosaicProtocol",
             ]
         ),
-        // The helper Claude Code runs. The apps link none of it.
+        // The `mosaic` command: the host as a program of its own, which launchd keeps running, the helper Claude
+        // Code runs, and what starts Claude Code with it. The apps link none of it.
         .executableTarget(
-            name: "mosaic-agent",
+            name: "mosaic-cli",
             dependencies: [
                 "MosaicAgent",
                 "MosaicCore",
+                "MosaicIroh",
+                "MosaicProtocol",
             ]
         ),
         .testTarget(

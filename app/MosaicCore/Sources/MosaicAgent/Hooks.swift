@@ -2,7 +2,7 @@ import Foundation
 import MosaicCore
 import MosaicProtocol
 
-/// What `mosaic-agent hook <event>` does. Claude Code runs it before each tool, when a prompt is typed and when
+/// What `mosaic agent hook <event>` does. Claude Code runs it before each tool, when a prompt is typed and when
 /// a turn ends, and it tells the host what the session is doing.
 public enum Hooks {
 

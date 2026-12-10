@@ -374,7 +374,7 @@ struct AgentChatView: View {
     }
 
     /// What starts a session as the folder's agent, picking its last conversation back up.
-    static let startCommand = "mosaic-claude --continue"
+    static let startCommand = "mosaic claude --continue"
 
     /// The coordinate space of everything the conversation scrolls: its top is the top of the first row.
     private nonisolated static let space = "conversation"

@@ -29,18 +29,18 @@ Mosaic is a Mac and iPhone app for working in folders. A folder you open is a wo
 
 ## Getting started
 
-The Mac app is a client of the host, so install the host first. It is built for release, installed in `~/.local/bin`, and kept running by launchd from login on.
+The Mac app is a client of the host, so install the `mosaic` command first. It is built for release, installed in `~/.local/bin`, and launchd keeps `mosaic host` running from login on.
 
 ```sh
-make install-host
+make install-cli
 make run
 ```
 
 Open a folder with ⌘O.
 
-`mosaic-host status` lists the open workspaces, and `mosaic-host watch` prints what the host tells its clients as it happens. Both need `~/.local/bin` on your `PATH`.
+`mosaic status` lists the open workspaces, and `mosaic watch` prints what the host tells its clients as it happens. Both need `~/.local/bin` on your `PATH`.
 
-Run `make install-host` again after a change to MosaicCore. The app and the host are two builds of one protocol.
+Run `make install-cli` again after a change to MosaicCore. The app and the host are two builds of one protocol.
 
 ### The phone
 
@@ -57,12 +57,11 @@ The phone works only while it can reach the host, so the Mac has to be awake. A 
 ### Folder agents
 
 ```sh
-make install-agent
 cd ~/some/folder
-mosaic-claude
+mosaic claude
 ```
 
-`mosaic-claude` starts Claude Code in the folder it is run from, as that folder's agent. Its arguments go on to `claude`, so `mosaic-claude --continue` picks the folder's last conversation back up.
+`mosaic claude` starts Claude Code in the folder it is run from, as that folder's agent. Its arguments go on to `claude`, so `mosaic claude --continue` picks the folder's last conversation back up.
 
 In Mosaic, open the folder or one above it as a workspace and run Talk to Agent from the palette. The command finds the nearest folder at or above what the pane shows that has an agent. A folder has one when a session has spoken for it, or when it holds an `AGENTS.md`.
 
@@ -70,8 +69,6 @@ Two things to know:
 
 - The agent is a Claude Code channel, which is a research preview. Claude Code asks you to confirm the development channel each time a session starts, and channels need a claude.ai or Console login.
 - The pane shows what the agent chose to send with its `reply` and `ask` tools. What you type in the terminal, and what it prints there, stay there.
-
-Run `make install-agent` whenever you run `make install-host`.
 
 ## Layout
 
@@ -86,15 +83,14 @@ app/
 │       ├── MosaicCore/       the host, and a client's session with one
 │       ├── MosaicIroh/       connections between devices
 │       ├── MosaicAgent/      the channel that makes a session a folder's agent
-│       ├── mosaic-host/      the host as a program
-│       └── mosaic-agent/     the helper Claude Code runs
+│       └── mosaic-cli/       the mosaic command: the host as a program, and what starts and serves an agent
 └── MosaicKit/              the apps' UI, a Swift package
     └── Sources/
         ├── MosaicKit/        workspaces, file viewers, agent chat, pairing, settings
         ├── PaneKit/        the window of workspaces, tabs and panes
         └── MosaicEditor/     the text editor
 guides/                   how the host and the agents were built, step by step
-scripts/                  mosaic-claude and the host's launchd job
+scripts/                  the host's launchd job
 ```
 
 Three of the modules are kept apart on purpose. MosaicProtocol depends on nothing. PaneKit knows nothing of Mosaic. MosaicEditor takes a string and gives one back, and knows nothing of files. It has [a README of its own](app/MosaicKit/Sources/MosaicEditor/README.md).
@@ -109,11 +105,10 @@ Three of the modules are kept apart on purpose. MosaicProtocol depends on nothin
 | `make test-fast` | Runs every test but the suites that drive a window, with `swift test` |
 | `make run` | Builds and opens the Mac app. `make run-release` for a release build. |
 | `make run-ios` | Builds, installs and launches on a connected iPhone. `make run-ios-release` for a release build. |
-| `make build-host` | Builds `mosaic-host` |
+| `make build-cli` | Builds the `mosaic` command |
 | `make test-host` | Runs MosaicCore's tests with `swift test` |
-| `make install-host` | Installs `mosaic-host` and its launchd job, and restarts it |
-| `make uninstall-host` | Stops the host and removes both |
-| `make install-agent` | Installs `mosaic-agent` and `mosaic-claude` |
+| `make install-cli` | Installs `mosaic` and the host's launchd job, and restarts the host |
+| `make uninstall-cli` | Stops the host and removes both |
 | `make archive`, `make archive-ios` | Archives a release build |
 
 Launch the Mac app with `-preview` to start from a sample layout instead of the saved one. The simulator always does.
@@ -121,10 +116,7 @@ Launch the Mac app with `-preview` to start from a sample layout instead of the 
 ## Where things are kept
 
 ```
-~/.local/bin/
-├── mosaic-host
-├── mosaic-agent
-└── mosaic-claude
+~/.local/bin/mosaic
 ~/Library/LaunchAgents/work.hungryfoolish.Mosaic.host.plist
 ~/Library/Logs/mosaic-host.log
 ~/Library/Application Support/Mosaic/
