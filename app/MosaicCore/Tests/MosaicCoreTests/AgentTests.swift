@@ -25,7 +25,7 @@ private final class Inbox: Sendable {
 
 /// A host with one workspace that has a `researcher` folder in it, and a session attached to it.
 @MainActor
-private final class Office {
+final class Office {
     let root: URL
     let host: WorkspaceHost
     let workspace: WorkspaceInfo
@@ -378,12 +378,17 @@ private final class Office {
 }
 
 /// What a server wrote to its standard output, a message for each line.
-private final class Output: Sendable {
+final class Output: Sendable {
     private let lines = Mutex<[JSON]>([])
 
     func write(_ data: Data) {
         guard let message = try? JSONDecoder().decode(JSON.self, from: data) else { return }
         lines.withLock { $0.append(message) }
+    }
+
+    /// Whether a message that matches has been written and not given out.
+    func has(where matches: (JSON) -> Bool) -> Bool {
+        lines.withLock { $0.contains(where: matches) }
     }
 
     /// The first message that matches, once it has been written. Each message is given out once.

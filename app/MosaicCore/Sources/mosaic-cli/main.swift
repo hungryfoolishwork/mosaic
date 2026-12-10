@@ -11,9 +11,12 @@ let usage = """
            mosaic status                list the host's workspaces
            mosaic open <folder>         open a folder as a workspace
            mosaic watch                 print what the host tells its clients, as it happens
-           mosaic claude [arguments]    start Claude Code in this folder, as the folder's agent
-           mosaic agent mcp             the channel Claude Code loads
-           mosaic agent hook <pre-tool-use|prompt|stop>
+           mosaic claude [--no-channels] [arguments]
+                                        start Claude Code in this folder, as the folder's agent
+           mosaic agent mcp [--doorbell]
+                                        the server Claude Code loads: a channel, or one to listen to with a doorbell
+           mosaic agent doorbell        wait until the owner has written, for a session without a channel
+           mosaic agent hook <pre-tool-use|prompt|stop> [--doorbell]
     """
 
 let arguments = Array(CommandLine.arguments.dropFirst())

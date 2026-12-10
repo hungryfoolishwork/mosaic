@@ -13,8 +13,8 @@ INFOPLIST_KEY_CFBundleDisplayName = $(APP_NAME)
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.utilities
 
 // Platforms
-MACOS_DEPLOYMENT_TARGET = 26.0
-IOS_DEPLOYMENT_TARGET = 26.0
+MACOS_DEPLOYMENT_TARGET = 27.0
+IOS_DEPLOYMENT_TARGET = 27.0
 
 // Swift
 SWIFT_VERSION = 6.0

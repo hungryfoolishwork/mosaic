@@ -70,6 +70,21 @@ Two things to know:
 - The agent is a Claude Code channel, which is a research preview. Claude Code asks you to confirm the development channel each time a session starts, and channels need a claude.ai or Console login.
 - The pane shows what the agent chose to send with its `reply` and `ask` tools. What you type in the terminal, and what it prints there, stay there.
 
+#### Without a channel
+
+Where Claude Code can't load a channel of its own, through Google Vertex or Amazon Bedrock, say, start the session with `--no-channels` first:
+
+```sh
+mosaic claude --no-channels
+```
+
+Then Mosaic is a plain MCP server, and nothing can push what you write into the session. Claude listens with a doorbell instead: it leaves `mosaic agent doorbell` running in the background and ends its turn. The doorbell ends when you have written, Claude Code starts a turn because a background command ended, and Claude collects your messages with the `wait_for_message` tool. Waiting costs no turns. The opening prompt starts the listening, and the `Stop` hook sends Claude back to start a doorbell if it ends a turn without one.
+
+What you lose without a channel:
+
+- Approvals stay in the terminal. Run the session in auto mode (`mosaic claude --no-channels --permission-mode auto`) if nobody will be there to answer them.
+- Listening is something Claude does, not something Claude Code does for it. A session that ends a turn with no doorbell running stops hearing you until someone types in its terminal. The `Stop` hook sends it back to start one, once for each turn.
+
 ## Layout
 
 ```
@@ -82,7 +97,7 @@ app/
 │       ├── MosaicProtocol/   what a host and its clients say to each other
 │       ├── MosaicCore/       the host, and a client's session with one
 │       ├── MosaicIroh/       connections between devices
-│       ├── MosaicAgent/      the channel that makes a session a folder's agent
+│       ├── MosaicAgent/      the server that makes a session a folder's agent
 │       └── mosaic-cli/       the mosaic command: the host as a program, and what starts and serves an agent
 └── MosaicKit/              the apps' UI, a Swift package
     └── Sources/
@@ -124,6 +139,7 @@ Launch the Mac app with `-preview` to start from a sample layout instead of the 
 ├── agent.sock                    where agents' helpers attach
 ├── host.key                      the host's identity on the network
 ├── layouts/<workspace ID>.json   one workspace's layout
+├── sessions/<hash>/              what a session without a channel and its doorbell tell each other
 └── agents/<hash>/chat.jsonl      one agent's conversation
 ```
 

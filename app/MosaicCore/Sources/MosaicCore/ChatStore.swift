@@ -61,9 +61,13 @@ public struct ChatStore: Sendable {
         try? FileManager.default.removeItem(at: home(of: folder))
     }
 
-    /// Where a folder's conversation is kept: named by a hash, since a path can't be a file name.
+    /// A name for what is kept for a folder: a hash, since a path can't be a file name.
+    public static func name(of folder: String) -> String {
+        SHA256.hash(data: Data(folder.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Where a folder's conversation is kept.
     private func home(of folder: String) -> URL {
-        let hash = SHA256.hash(data: Data(folder.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
-        return directory.appending(path: hash)
+        directory.appending(path: Self.name(of: folder))
     }
 }
