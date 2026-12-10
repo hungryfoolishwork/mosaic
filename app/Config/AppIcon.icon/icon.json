@@ -6,6 +6,9 @@
     {
       "layers" : [
         {
+          "blend-mode" : "normal",
+          "fill" : "none",
+          "glass" : false,
           "image-name" : "Frame 3.png",
           "name" : "Gradient",
           "position" : {

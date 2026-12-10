@@ -443,7 +443,7 @@ private struct PaneTabItem: View {
         .frame(width: width)
         .background {
             if isSelected {
-                Color.clear.paneSurface(RoundedRectangle(cornerRadius: PaneMetrics.tabRadius), outline: .focused)
+                Color.clear.paneSurface(RoundedRectangle(cornerRadius: PaneMetrics.tabRadius), outline: .strong)
             }
         }
         .onHover { isHovering = $0 }

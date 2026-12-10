@@ -123,9 +123,11 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                     }
                     let isMinimized = tab.float(pane.id)?.isMinimized == true
                     let description = description(of: pane)
+                    // A floating pane with focus has no ring: its shadow already sets it apart.
+                    let outline: PaneOutline = tab.focusedPaneID != pane.id ? .faint : level != nil ? .strong : .focused
                     PanePlacement(
                         paneID: pane.id, frame: frame, bounds: bounds, isFloating: level != nil,
-                        outline: tab.focusedPaneID == pane.id ? .focused : .faint, surface: description.surface,
+                        outline: outline, surface: description.surface,
                         chip: chipFrame(of: pane.id, in: bounds), minimized: isMinimized && !reduceMotion ? 1 : 0,
                         drag: floatDrag
                     ) {

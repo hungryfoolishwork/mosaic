@@ -1,12 +1,13 @@
 # TODOs
 
-- [ ] Search and open file with Command+P
 - [ ] Optionally open tab or pane as a new window
-- [ ] Enhance pane selection state
 - [ ] Create a CLI so agents can control the app
+- [ ] Web browser pane
 
 ## Done
 
+- [x] Enhance pane selection state
+- [x] Search and open file with Command+P
 - [x] Show as Text should be per-pane not app-wide.
 - [x] Allow creation of new files and folders
 - [x] Make sure the cursor is focused when pane is focused
