@@ -14,6 +14,11 @@ public enum Route: Identifiable, Hashable, Codable, Sendable {
     case file(String, viewer: String? = nil)
     /// The conversation with the agent whose folder is at a path.
     case agent(String)
+    /// The web page at an address, in a browser. Nil is a browser that hasn't been sent anywhere yet.
+    ///
+    /// Each page a browser goes to is an entry in its pane's history, so back and forward are the pane's own,
+    /// and where the browser has been is saved and shared with the layout as any other pane's is.
+    case web(URL?)
 
     /// Where the route leads. A file's is the same however the file is shown.
     public var path: String {
@@ -22,6 +27,7 @@ public enum Route: Identifiable, Hashable, Codable, Sendable {
         case .folder(let path): "folder/\(path)"
         case .file(let path, _): "file/\(path)"
         case .agent(let folder): "agent/\(folder)"
+        case .web(let url): "web/\(url?.absoluteString ?? "")"
         }
     }
 
@@ -31,7 +37,7 @@ public enum Route: Identifiable, Hashable, Codable, Sendable {
     public var workspacePath: String? {
         switch self {
         // A conversation isn't the folder it is held in.
-        case .settings, .agent: nil
+        case .settings, .agent, .web: nil
         case .folder(let path), .file(let path, _): path
         }
     }

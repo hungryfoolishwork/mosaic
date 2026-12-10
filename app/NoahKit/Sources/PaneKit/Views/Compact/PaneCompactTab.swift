@@ -149,7 +149,7 @@ struct PaneCompactTab<Route: PaneRoute, Content: View>: View {
                 store: store, paneID: pane.id, tabID: tab.id, route: route, isFocused: isFocused, isVisible: isFocused
             ))
                 // Navigating gives the content a fresh identity, as pushing onto a navigation stack would.
-                .id(route)
+                .id(chrome.describe(route).contentIdentity(of: route))
         } else if store.configuration.showsCommandPalette {
             suggestions
         }

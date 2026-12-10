@@ -32,6 +32,13 @@ enum PaneMetrics {
     static let paletteOffset: CGFloat = 48
     /// The least of a long title a pane's title bar shows. With less room than this the title is hidden.
     static let minimumTitleWidth: CGFloat = 56
+    /// The height of the field a pane's title bar has for a route that is typed (`PaneAddress`).
+    static let addressHeight: CGFloat = 24
+    static let addressRadius: CGFloat = 8
+    /// The least room the regular title bar keeps for the field. A narrower bar folds its controls away first.
+    static let addressWidth: CGFloat = 160
+    /// The least room any title bar keeps for the field. With less than this the field is hidden.
+    static let minimumAddressWidth: CGFloat = 80
     /// The smallest a pane can be dragged along a split's axis.
     static let minimumPaneLength: CGFloat = 120
     /// The height of the chips that minimized panes are put away as.
@@ -74,6 +81,9 @@ extension Color {
 
     /// The fill behind the tab bar and the palette's field.
     static let paneWell = Color.primary.opacity(0.05)
+
+    /// The fill of the field in a pane's title bar, which has only the pane's surface to stand out from.
+    static let paneAddressWell = Color.primary.opacity(0.08)
 
     static func dynamic(light: Color, dark: Color) -> Color {
         #if os(macOS)
@@ -275,6 +285,14 @@ public struct PaneDescription<Route: PaneRoute> {
     public var colorScheme: ColorScheme?
     /// The color behind the pane's title bar and content, in place of the usual surface.
     public var surface: Color?
+    /// A field for the pane's title bar, where the breadcrumb would be, for a route that is reached by typing
+    /// where to go. The tabs and the other places a pane is named still use `title`.
+    public var address: PaneAddress<Route>?
+    /// What the pane's content is known by, when that is something other than the route. A pane that goes
+    /// from one route to another with the same identity keeps its content view, and whatever state the view
+    /// has, where it would otherwise start over. Nil gives each route its own. A web page that follows a
+    /// link is still the same browser, say.
+    public var contentID: AnyHashable?
 
     public init(
         _ title: String,
@@ -288,6 +306,48 @@ public struct PaneDescription<Route: PaneRoute> {
         self.symbol = symbol
         self.ancestors = ancestors
         self.menu = menu
+    }
+
+    /// The identity of the view that shows `route` in a pane.
+    func contentIdentity(of route: Route) -> AnyHashable {
+        contentID ?? AnyHashable(route)
+    }
+}
+
+/// A field in a pane's title bar for a route that is reached by typing where to go, as a web page is by its
+/// address. It takes the breadcrumb's place.
+///
+/// The field shows `title` until it is clicked. Then it holds `text`, selected, to be typed over or changed.
+/// Return gives what was typed to `resolve` and sends the pane to the route that comes back, adding to the
+/// pane's history. Escape, or a click somewhere else, leaves the pane where it was.
+///
+/// ```swift
+/// var description = PaneDescription(page.title, icon: .symbol("globe"))
+/// description.address = PaneAddress(title: page.host, text: page.url.absoluteString, placeholder: "Address") {
+///     URL(string: $0).map(Route.page)
+/// }
+/// ```
+///
+/// A field with no `text` has nowhere to be yet. It is typed in from the start while its pane has focus, as
+/// an empty pane's command palette is. `PaneStore.editAddress` starts the typing from a command.
+public struct PaneAddress<Route: PaneRoute> {
+    /// What the field shows while it isn't being typed in, such as a site's name. When empty, the placeholder
+    /// shows.
+    public var title: String
+    /// What the field holds when typing starts, such as the whole address.
+    public var text: String
+    public var placeholder: String
+    /// Where what was typed leads. Nil when it leads nowhere, which leaves it in the field to be put right.
+    public var resolve: @MainActor (String) -> Route?
+
+    public init(
+        title: String = "", text: String = "", placeholder: String = "",
+        resolve: @escaping @MainActor (String) -> Route?
+    ) {
+        self.title = title
+        self.text = text
+        self.placeholder = placeholder
+        self.resolve = resolve
     }
 }
 

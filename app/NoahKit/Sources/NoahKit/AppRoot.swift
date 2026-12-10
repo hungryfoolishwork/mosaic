@@ -131,6 +131,8 @@ public struct AppRoot: View {
                 AgentChatView(chat: chat, name: state.agentName(in: folder), context: context)
                     .id(folder)
             }
+        case .web(let url):
+            BrowserView(url: url, context: context)
         }
     }
 
@@ -146,6 +148,20 @@ public struct AppRoot: View {
         switch route {
         case .settings:
             return PaneDescription("Settings", icon: .symbol("gear"), symbol: "gear")
+        case .web(let url):
+            // A page goes by what it calls itself once a browser has shown it, and by its site until then.
+            let title = url.map { state.pageTitle(for: $0) ?? BrowserAddress.title(for: $0) } ?? "Browser"
+            var description = PaneDescription<Route>(title, icon: FileEntry.browserIcon, symbol: "globe")
+            // The title bar has the address where a file's would have its breadcrumb.
+            description.address = PaneAddress<Route>(
+                title: url.map(BrowserAddress.title) ?? "", text: url?.absoluteString ?? "",
+                placeholder: BrowserAddress.placeholder
+            ) { typed in
+                BrowserAddress.url(for: typed).map { .web($0) }
+            }
+            // A browser that goes to another page is still the same browser, with the same page in it.
+            description.contentID = "browser"
+            return description
         case .agent(let folder):
             let name = state.agentName(in: folder)
             let icon = FileEntry.chatIcon
@@ -258,6 +274,7 @@ public struct AppRoot: View {
                     sections.append(PaneCommandSection(file.viewer.name, commands: commands))
                 }
             }
+            sections.append(PaneCommandSection("Browser", commands: state.browserCommands(typesInPalette: isCompact)))
             // With no agent to list, the command is still there to be found, and can't be run.
             let agents = agentCommands
             sections.append(PaneCommandSection("Agents", commands: agents.isEmpty ? [talkToAgentCommand] : agents))
@@ -301,11 +318,22 @@ public struct AppRoot: View {
         }]
     }
 
-    /// What the phone lists behind the "•••" of the pane that is showing: what its file can do, and the
-    /// conversation with its folder's agent, when it has one.
+    /// What the phone lists behind the "•••" of the pane that is showing: what its file or its web page can
+    /// do, and the conversation with its folder's agent, when it has one.
     private func paneActions() -> [PaneCommand] {
         let talk = talkToAgentCommand
-        return (state.focusedFile.map(state.fileCommands) ?? []) + (talk.isEnabled ? [talk] : [])
+        let browser = state.focusedBrowser == nil ? [] : [state.openLocationCommand(typesInPalette: isCompact)]
+        return (state.focusedFile.map(state.fileCommands) ?? []) + browser + state.pageCommands
+            + (talk.isEnabled ? [talk] : [])
+    }
+
+    /// Whether the window is a phone's, which shows one pane at a time and has no title bars.
+    private var isCompact: Bool {
+        #if os(iOS)
+        horizontalSizeClass == .compact
+        #else
+        false
+        #endif
     }
 
     #if os(iOS)
@@ -379,7 +407,7 @@ public struct AppRoot: View {
     /// The folder holding what a route shows, or nil at the top of the workspace.
     private func enclosingFolder(of route: Route) -> Route? {
         switch route {
-        case .settings: nil
+        case .settings, .web: nil
         case .folder(let path), .file(let path, _): WorkspacePath.parent(of: path).map { .folder($0) }
         // The conversation is held in the agent's folder.
         case .agent(let folder): .folder(folder)
@@ -435,11 +463,24 @@ public struct AppCommands: Commands {
                 file.viewer.erasedMenuItems(in: state)
                 Divider()
             }
+            // What the focused pane's web page can do.
+            let page = state.pageCommands
+            if !page.isEmpty {
+                ForEach(page) { command in
+                    Button(command.title) { state.panes.run(command) }
+                        .keyboardShortcut(command.shortcut)
+                }
+                Divider()
+            }
         }
         CommandGroup(replacing: .newItem) {
             Button("New Workspace…") { state.isChoosingWorkspace = true }
                 .keyboardShortcut("o", modifiers: .command)
             Button("Close Workspace") { Task { await state.closeWorkspace() } }
+                .disabled(state.workspace == nil)
+            let location = state.openLocationCommand(typesInPalette: false)
+            Button(location.title) { state.panes.run(location) }
+                .keyboardShortcut(location.shortcut)
                 .disabled(state.workspace == nil)
             if !state.recentWorkspaces.isEmpty {
                 Menu("Open Recent") {

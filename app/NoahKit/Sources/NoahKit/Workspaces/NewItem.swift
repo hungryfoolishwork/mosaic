@@ -106,7 +106,7 @@ extension AppState {
         case .folder(let path): path
         case .file(let path, _): WorkspacePath.parent(of: path) ?? WorkspacePath.root
         case .agent(let folder): folder
-        case .settings, nil: WorkspacePath.root
+        case .settings, .web, nil: WorkspacePath.root
         }
     }
 

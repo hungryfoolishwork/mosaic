@@ -288,23 +288,29 @@ private struct PaneFocusHolder: NSViewRepresentable {
         }
 
         /// The text field drawn over this view.
-        private var field: NSTextField? {
-            guard let window, let root = window.contentView else { return nil }
-            let frame = convert(bounds, to: nil)
-            guard !frame.isEmpty else { return nil }
+        private var field: NSTextField? { paneTextField }
+    }
+}
 
-            func find(in view: NSView) -> NSTextField? {
-                if let field = view as? NSTextField, field.isEditable {
-                    let center = field.convert(field.bounds, to: nil)
-                    return frame.contains(NSPoint(x: center.midX, y: center.midY)) ? field : nil
-                }
-                for subview in view.subviews {
-                    if let found = find(in: subview) { return found }
-                }
-                return nil
+extension NSView {
+
+    /// The text field drawn over this view, for a view that sits behind one to look after its keyboard focus.
+    var paneTextField: NSTextField? {
+        guard let window, let root = window.contentView else { return nil }
+        let frame = convert(bounds, to: nil)
+        guard !frame.isEmpty else { return nil }
+
+        func find(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable {
+                let center = field.convert(field.bounds, to: nil)
+                return frame.contains(NSPoint(x: center.midX, y: center.midY)) ? field : nil
             }
-            return find(in: root)
+            for subview in view.subviews {
+                if let found = find(in: subview) { return found }
+            }
+            return nil
         }
+        return find(in: root)
     }
 }
 

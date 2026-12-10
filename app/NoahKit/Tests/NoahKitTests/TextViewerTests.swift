@@ -22,6 +22,7 @@ import Testing
     static let up: UInt16 = 126
     static let `return`: UInt16 = 36
     static let tab: UInt16 = 48
+    static let escape: UInt16 = 53
 
     /// A window that does with a key down what a key window does, short of running a shortcut. A key held
     /// with ⌘ that gets as far as the window is one its shortcuts are offered, and is kept in `offered`: what
@@ -190,7 +191,8 @@ import Testing
                 TextViewerTests.left: "\u{F702}", TextViewerTests.right: "\u{F703}",
                 TextViewerTests.down: "\u{F701}", TextViewerTests.up: "\u{F700}",
             ]
-            let characters = arrows[keyCode] ?? (keyCode == TextViewerTests.tab ? "\t" : "\r")
+            let keys = [TextViewerTests.tab: "\t", TextViewerTests.escape: "\u{1B}"]
+            let characters = arrows[keyCode] ?? keys[keyCode] ?? "\r"
             try send(
                 characters, keyCode: keyCode, modifiers: modifiers.union(arrows[keyCode] == nil ? [] : [.numericPad, .function]),
                 isRepeat: isRepeat

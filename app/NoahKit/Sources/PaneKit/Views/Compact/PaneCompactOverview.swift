@@ -126,7 +126,7 @@ struct PaneCompactOverview<Route: PaneRoute, Content: View>: View {
                 chrome.content(PaneContext(
                     store: store, paneID: pane.id, tabID: tab.id, route: route, isFocused: false, isVisible: false
                 ))
-                    .id(route)
+                    .id(chrome.describe(route).contentIdentity(of: route))
                     .frame(width: proxy.size.width / scale, height: proxy.size.height / scale)
                     .scaleEffect(scale, anchor: .topLeading)
                     .offset(y: PaneCompactMetrics.cardContentInset)

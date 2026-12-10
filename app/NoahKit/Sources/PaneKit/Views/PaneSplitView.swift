@@ -443,8 +443,8 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
 
         VStack(spacing: 0) {
             PaneTitleBar(
-                store: store, tab: tab, pane: pane, description: description, isFloating: isFloating,
-                windowRole: windowRole, move: move, onDrop: onDrop
+                store: store, tab: tab, pane: pane, description: description, isFocused: isFocused,
+                isFloating: isFloating, windowRole: windowRole, move: move, onDrop: onDrop
             )
             Group {
                 if let route = pane.route {
@@ -453,7 +453,7 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
                         isVisible: isVisible
                     ))
                         // Navigating gives the content a fresh identity, as pushing onto a navigation stack would.
-                        .id(route)
+                        .id(description.contentIdentity(of: route))
                 } else if store.configuration.showsCommandPalette {
                     palette(isFocused: isFocused)
                         .frame(maxHeight: .infinity, alignment: .top)
@@ -501,11 +501,16 @@ private struct PaneCard<Route: PaneRoute, Content: View>: View {
 /// and close it. A floating pane has a control that minimizes it in place of the ones that split.
 /// When the pane is too narrow for all of it, the breadcrumb and the controls collapse. A right click on the
 /// bar, or a long press where there is no pointer, brings up a menu that chooses which of its parts show.
+///
+/// A route that is typed has a field where the breadcrumb would be (`PaneAddress`). It takes whatever room
+/// the buttons leave, and goes when the bar is too narrow for a title.
 private struct PaneTitleBar<Route: PaneRoute>: View {
     let store: PaneStore<Route>
     let tab: PaneTab<Route>
     let pane: Pane<Route>
     let description: PaneDescription<Route>
+    /// Whether this is the pane the keyboard and the commands go to.
+    let isFocused: Bool
     /// Whether the pane is showing as a floating one, which can be dragged about. Its controls are a floating
     /// pane's whether or not it is: an expanded one fills the tab and still is one.
     let isFloating: Bool
@@ -515,8 +520,16 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
 
     @Environment(PaneWindowControls.self) private var windowControls
     @Environment(PaneFloatDrag.self) private var floatDrag
+    /// Whether the address field is being typed in, and what has been typed.
+    @State private var isEditingAddress = false
+    @State private var addressDraft = ""
 
     private static var padding: CGFloat { PaneMetrics.barPadding }
+
+    /// A field with nowhere to be yet is typed in from the start, while its pane has the focus.
+    private var startsInAddress: Bool {
+        isFocused && description.address?.text.isEmpty == true
+    }
 
     /// A pane can be dragged elsewhere when there is another pane showing to drop it on. The pane holding the
     /// window buttons stays put: dragging its title bar moves the window, and the other panes are moved around it.
@@ -551,8 +564,19 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
         }
         // Simultaneous, so a drag can start on a button as well as on the bare bar. In a narrow pane there is
         // little else to grab. A breadcrumb with a menu takes the press for itself, so a drag can't start there.
-        .simultaneousGesture(moveGesture, isEnabled: canMove)
-        .simultaneousGesture(floatGesture, isEnabled: isFloating)
+        // Nor while an address is being typed, when a drag across it selects what was typed.
+        .simultaneousGesture(moveGesture, isEnabled: canMove && !isEditingAddress)
+        .simultaneousGesture(floatGesture, isEnabled: isFloating && !isEditingAddress)
+        .onChange(of: startsInAddress, initial: true) { _, starts in
+            if starts { beginEditingAddress() }
+        }
+        .onChange(of: isFocused) { _, isFocused in
+            // Text in a pane is that pane's to give up when it stops being the focused one.
+            if !isFocused { isEditingAddress = false }
+        }
+        .onChange(of: store.addressRequest) { _, request in
+            if request?.paneID == pane.id { beginEditingAddress() }
+        }
         .blocksWindowDrag(isEnabled: (canMove || isFloating) && windowRole == .beside)
         .onWindowControlsChange(
             isEnabled: windowRole == .titleBar,
@@ -614,9 +638,16 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
                 }
             }
             if let breadcrumb = content.breadcrumb {
-                self.breadcrumb(breadcrumb, shortensTitle: content.shortensTitle)
+                if let address = description.address {
+                    // The field takes the room a spacer would.
+                    addressField(address, shortens: content.shortensTitle)
+                } else {
+                    self.breadcrumb(breadcrumb, shortensTitle: content.shortensTitle)
+                    Spacer(minLength: 0)
+                }
+            } else {
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
             if !content.menu.isEmpty || !content.buttons.isEmpty {
                 controls(content)
             }
@@ -649,6 +680,28 @@ private struct PaneTitleBar<Route: PaneRoute>: View {
             }
         }
         .padding(.horizontal, 4)
+    }
+
+    // MARK: Address
+
+    private func addressField(_ address: PaneAddress<Route>, shortens: Bool) -> some View {
+        PaneAddressField(
+            title: address.title, placeholder: address.placeholder,
+            fittingWidth: shortens ? PaneMetrics.minimumAddressWidth : PaneMetrics.addressWidth,
+            draft: $addressDraft, isEditing: $isEditingAddress, begin: beginEditingAddress
+        ) {
+            let typed = addressDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !typed.isEmpty, let route = address.resolve(typed) else { return }
+            isEditingAddress = false
+            store.open(route, from: pane.id)
+        }
+    }
+
+    /// Starts the typing from what the field holds. Typing that is already going on keeps what was typed.
+    private func beginEditingAddress() {
+        guard let address = description.address, !isEditingAddress else { return }
+        addressDraft = address.text
+        isEditingAddress = true
     }
 
     // MARK: Controls

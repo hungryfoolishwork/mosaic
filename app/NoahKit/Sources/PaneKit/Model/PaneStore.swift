@@ -1,6 +1,13 @@
 import Foundation
 import Observation
 
+/// A request for a pane's address field to take the keyboard. Each one is a new value, so asking twice for the
+/// same pane is heard twice.
+struct PaneAddressRequest: Equatable {
+    var paneID: UUID
+    var serial: Int
+}
+
 /// The live state behind a `PanesView`, and every action that changes it.
 ///
 /// Actions that take an optional ID act on the current selection when it is nil: the selected tab or the
@@ -33,6 +40,9 @@ public final class PaneStore<Route: PaneRoute> {
 
     /// The tab whose title is being edited in the tab bar.
     public internal(set) var renamingTabID: UUID?
+
+    /// The last time a pane's address field was asked to take the keyboard (`editAddress`).
+    private(set) var addressRequest: PaneAddressRequest?
 
     /// The size of the area a tab's panes are laid out in, as the view last reported it. Floating panes are
     /// placed and kept inside it. Zero until the view has been on screen.
@@ -376,6 +386,21 @@ public final class PaneStore<Route: PaneRoute> {
 
     public func goForward(_ id: UUID? = nil) {
         updatePane(id) { tab, paneID in tab.updateHistory(of: paneID) { $0.goForward() } }
+    }
+
+    /// Sends a pane to another route, adding to its history, and leaves the focus where it is. For a pane that
+    /// went somewhere by itself, as a web page does when a link in it is followed. `open` is for a route the
+    /// person asked for, and brings the pane forward. Pushing the route the pane already shows does nothing.
+    public func pushRoute(_ route: Route, in id: UUID? = nil) {
+        updatePane(id) { tab, paneID in tab.updateHistory(of: paneID) { $0.push(route) } }
+    }
+
+    /// Starts typing in the field in a pane's title bar (`PaneAddress`), with what it holds selected. Without
+    /// an ID, in the focused pane's. Nothing happens for a pane with no such field, or with a title bar too
+    /// narrow to show it.
+    public func editAddress(of id: UUID? = nil) {
+        guard let id = id ?? focusedPane?.id else { return }
+        addressRequest = PaneAddressRequest(paneID: id, serial: (addressRequest?.serial ?? 0) + 1)
     }
 
     /// Swaps what a pane shows for another route without adding to its history, for when the pane hasn't gone

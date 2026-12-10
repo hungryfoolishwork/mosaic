@@ -35,6 +35,8 @@ extension FileEntry {
     @MainActor static var tabIcon: PaneIcon { icon("Feature/Tab") }
     /// The icon of a conversation with a folder's agent.
     @MainActor static var chatIcon: PaneIcon { icon("Feature/Chat") }
+    /// The icon of a browser and the web page it shows.
+    @MainActor static var browserIcon: PaneIcon { icon("Feature/Browser") }
     @MainActor static var unreachableWorkspaceIcon: PaneIcon { .symbol("desktopcomputer.trianglebadge.exclamationmark") }
 
     /// - Parameter isProminent: Draws the icon in white, for a dark place such as a pane showing a film.

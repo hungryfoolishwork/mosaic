@@ -2,6 +2,7 @@
 import UIKit
 #endif
 import Foundation
+import WebKit
 import NoahCore
 import NoahProtocol
 import PaneKit
@@ -49,6 +50,16 @@ public final class AppState {
 
     /// A folder that was just made, until the list in the pane it was made from has selected it.
     var newFolder: NewFolder?
+
+    /// What the web pages that browsers have shown call themselves, by address. Until a page has been shown,
+    /// it goes by its site's name.
+    var pageTitles: [URL: String] = [:]
+
+    /// The pages of the browser panes, by pane ID (`browser(in:)`).
+    @ObservationIgnored var browsers: [UUID: BrowserPage] = [:]
+
+    /// How a browser's page is set up. Tests give pages of their own to load.
+    @ObservationIgnored var browserConfiguration: @MainActor () -> WebPage.Configuration = { BrowserPage.configuration() }
 
     /// The devices paired with this device's own host, which may attach to it from elsewhere.
     public private(set) var pairedDevices: [PairedDevice] = []
@@ -172,6 +183,7 @@ public final class AppState {
     isolated deinit {
         for task in tasks { task.cancel() }
         for link in links.values { link.stop() }
+        for page in browsers.values { page.close() }
     }
 
     // MARK: Hosts
@@ -601,6 +613,7 @@ public final class AppState {
             settled[workspace.id] = shared
             link.layouts.offer(data, for: workspace.id)
         }
+        closeUnusedBrowsers()
         savePanes()
     }
 
