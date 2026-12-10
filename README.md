@@ -1,6 +1,6 @@
-# Noah
+# Mosaic
 
-Noah is a Mac and iPhone app for working in folders. A folder you open is a workspace, and a workspace is a window of tabs and panes that show its folders and files. A small program on the Mac, the host, has the open workspaces and how they are arranged, so the Mac app and a paired phone show the same arrangement. A Claude Code session started in a folder becomes that folder's agent, and a pane lets you talk to it from either device.
+Mosaic is a Mac and iPhone app for working in folders. A folder you open is a workspace, and a workspace is a window of tabs and panes that show its folders and files. A small program on the Mac, the host, has the open workspaces and how they are arranged, so the Mac app and a paired phone show the same arrangement. A Claude Code session started in a folder becomes that folder's agent, and a pane lets you talk to it from either device.
 
 ## What it does
 
@@ -38,9 +38,9 @@ make run
 
 Open a folder with ⌘O.
 
-`noah-host status` lists the open workspaces, and `noah-host watch` prints what the host tells its clients as it happens. Both need `~/.local/bin` on your `PATH`.
+`mosaic-host status` lists the open workspaces, and `mosaic-host watch` prints what the host tells its clients as it happens. Both need `~/.local/bin` on your `PATH`.
 
-Run `make install-host` again after a change to NoahCore. The app and the host are two builds of one protocol.
+Run `make install-host` again after a change to MosaicCore. The app and the host are two builds of one protocol.
 
 ### The phone
 
@@ -59,12 +59,12 @@ The phone works only while it can reach the host, so the Mac has to be awake. A 
 ```sh
 make install-agent
 cd ~/some/folder
-noah-claude
+mosaic-claude
 ```
 
-`noah-claude` starts Claude Code in the folder it is run from, as that folder's agent. Its arguments go on to `claude`, so `noah-claude --continue` picks the folder's last conversation back up.
+`mosaic-claude` starts Claude Code in the folder it is run from, as that folder's agent. Its arguments go on to `claude`, so `mosaic-claude --continue` picks the folder's last conversation back up.
 
-In Noah, open the folder or one above it as a workspace and run Talk to Agent from the palette. The command finds the nearest folder at or above what the pane shows that has an agent. A folder has one when a session has spoken for it, or when it holds an `AGENTS.md`.
+In Mosaic, open the folder or one above it as a workspace and run Talk to Agent from the palette. The command finds the nearest folder at or above what the pane shows that has an agent. A folder has one when a session has spoken for it, or when it holds an `AGENTS.md`.
 
 Two things to know:
 
@@ -77,27 +77,27 @@ Run `make install-agent` whenever you run `make install-host`.
 
 ```
 app/
-├── Noah/                 the Mac app
-├── Noah-iOS/             the iPhone app
+├── Mosaic/                 the Mac app
+├── Mosaic-iOS/             the iPhone app
 ├── Config/               Shared.xcconfig: bundle ID, version, deployment targets
-├── NoahCore/             the host and the protocol, a Swift package
+├── MosaicCore/             the host and the protocol, a Swift package
 │   └── Sources/
-│       ├── NoahProtocol/   what a host and its clients say to each other
-│       ├── NoahCore/       the host, and a client's session with one
-│       ├── NoahIroh/       connections between devices
-│       ├── NoahAgent/      the channel that makes a session a folder's agent
-│       ├── noah-host/      the host as a program
-│       └── noah-agent/     the helper Claude Code runs
-└── NoahKit/              the apps' UI, a Swift package
+│       ├── MosaicProtocol/   what a host and its clients say to each other
+│       ├── MosaicCore/       the host, and a client's session with one
+│       ├── MosaicIroh/       connections between devices
+│       ├── MosaicAgent/      the channel that makes a session a folder's agent
+│       ├── mosaic-host/      the host as a program
+│       └── mosaic-agent/     the helper Claude Code runs
+└── MosaicKit/              the apps' UI, a Swift package
     └── Sources/
-        ├── NoahKit/        workspaces, file viewers, agent chat, pairing, settings
+        ├── MosaicKit/        workspaces, file viewers, agent chat, pairing, settings
         ├── PaneKit/        the window of workspaces, tabs and panes
-        └── NoahEditor/     the text editor
+        └── MosaicEditor/     the text editor
 guides/                   how the host and the agents were built, step by step
-scripts/                  noah-claude and the host's launchd job
+scripts/                  mosaic-claude and the host's launchd job
 ```
 
-Three of the modules are kept apart on purpose. NoahProtocol depends on nothing. PaneKit knows nothing of Noah. NoahEditor takes a string and gives one back, and knows nothing of files. It has [a README of its own](app/NoahKit/Sources/NoahEditor/README.md).
+Three of the modules are kept apart on purpose. MosaicProtocol depends on nothing. PaneKit knows nothing of Mosaic. MosaicEditor takes a string and gives one back, and knows nothing of files. It has [a README of its own](app/MosaicKit/Sources/MosaicEditor/README.md).
 
 ## Make targets
 
@@ -109,11 +109,11 @@ Three of the modules are kept apart on purpose. NoahProtocol depends on nothing.
 | `make test-fast` | Runs every test but the suites that drive a window, with `swift test` |
 | `make run` | Builds and opens the Mac app. `make run-release` for a release build. |
 | `make run-ios` | Builds, installs and launches on a connected iPhone. `make run-ios-release` for a release build. |
-| `make build-host` | Builds `noah-host` |
-| `make test-host` | Runs NoahCore's tests with `swift test` |
-| `make install-host` | Installs `noah-host` and its launchd job, and restarts it |
+| `make build-host` | Builds `mosaic-host` |
+| `make test-host` | Runs MosaicCore's tests with `swift test` |
+| `make install-host` | Installs `mosaic-host` and its launchd job, and restarts it |
 | `make uninstall-host` | Stops the host and removes both |
-| `make install-agent` | Installs `noah-agent` and `noah-claude` |
+| `make install-agent` | Installs `mosaic-agent` and `mosaic-claude` |
 | `make archive`, `make archive-ios` | Archives a release build |
 
 Launch the Mac app with `-preview` to start from a sample layout instead of the saved one. The simulator always does.
@@ -122,12 +122,12 @@ Launch the Mac app with `-preview` to start from a sample layout instead of the 
 
 ```
 ~/.local/bin/
-├── noah-host
-├── noah-agent
-└── noah-claude
-~/Library/LaunchAgents/work.hungryfoolish.Noah.host.plist
-~/Library/Logs/noah-host.log
-~/Library/Application Support/Noah/
+├── mosaic-host
+├── mosaic-agent
+└── mosaic-claude
+~/Library/LaunchAgents/work.hungryfoolish.Mosaic.host.plist
+~/Library/Logs/mosaic-host.log
+~/Library/Application Support/Mosaic/
 ├── host.sock                     where clients on this Mac attach
 ├── agent.sock                    where agents' helpers attach
 ├── host.key                      the host's identity on the network
@@ -135,7 +135,7 @@ Launch the Mac app with `-preview` to start from a sample layout instead of the 
 └── agents/<hash>/chat.jsonl      one agent's conversation
 ```
 
-Set `NOAH_SUPPORT` to another folder to try a host without touching the real one's files.
+Set `MOSAIC_SUPPORT` to another folder to try a host without touching the real one's files.
 
 ## Guides
 

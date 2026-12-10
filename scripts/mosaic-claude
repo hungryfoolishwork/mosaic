@@ -1,0 +1,30 @@
+#!/bin/sh
+# Starts Claude Code in the folder it's run from, as that folder's agent in Mosaic. The rest of the arguments go
+# on to claude, so `mosaic-claude --continue` picks the folder's last conversation back up.
+#
+# The mosaic-agent helper beside this script serves the channel and runs the hooks that say what the session is
+# doing. Claude Code hands its environment to both, so all they need is MOSAIC_AGENT, where the helper is, and
+# MOSAIC_AGENT_FOLDER, the folder the session speaks for. The two Mosaic tools are allowed without asking: all
+# they can do is write to you.
+
+MOSAIC_AGENT=$(dirname "$(realpath "$0")")/mosaic-agent
+if [ ! -x "$MOSAIC_AGENT" ]; then
+    echo "mosaic-claude: mosaic-agent isn't beside this script" >&2
+    exit 1
+fi
+export MOSAIC_AGENT
+MOSAIC_AGENT_FOLDER=$(pwd -P)
+export MOSAIC_AGENT_FOLDER
+
+hooks='{"hooks":{
+    "PreToolUse":[{"hooks":[{"type":"command","command":"\"$MOSAIC_AGENT\" hook pre-tool-use"}]}],
+    "UserPromptSubmit":[{"hooks":[{"type":"command","command":"\"$MOSAIC_AGENT\" hook prompt"}]}],
+    "Stop":[{"hooks":[{"type":"command","command":"\"$MOSAIC_AGENT\" hook stop"}]}]
+}}'
+
+exec claude \
+    --mcp-config '{"mcpServers":{"mosaic":{"command":"${MOSAIC_AGENT}","args":["mcp"]}}}' \
+    --settings "$hooks" \
+    --dangerously-load-development-channels server:mosaic \
+    --allowedTools mcp__mosaic__reply mcp__mosaic__ask \
+    "$@"

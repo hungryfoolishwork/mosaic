@@ -1,6 +1,6 @@
 # 001 — Attach the phone to a host
 
-This guide takes Noah from one app reading its own disk to a host that owns the folders and the layout, and clients that attach to it. When you finish, a small program on the Mac holds every open workspace and how its tabs and panes are arranged, the Mac app and the phone both show that one arrangement, the phone pairs by scanning a code, and all of it keeps working while the Mac app is closed.
+This guide takes Mosaic from one app reading its own disk to a host that owns the folders and the layout, and clients that attach to it. When you finish, a small program on the Mac holds every open workspace and how its tabs and panes are arranged, the Mac app and the phone both show that one arrangement, the phone pairs by scanning a code, and all of it keeps working while the Mac app is closed.
 
 The idea in one paragraph: a workspace is a folder on one machine, so "syncing" the phone really means letting it reach into that machine. Something on the Mac has to own the folders and answer questions about them. That something is the **host**. The Mac app and the phone app are both **clients** that hold a **session** with a host, and they speak the same protocol whether the host is in the same process, in another process on the same Mac, or across the internet. The host holds everything that should be the same wherever you look: which folders are open, what is in them, and how each workspace's tabs and panes are arranged. A client holds only how it is looking.
 
@@ -18,7 +18,7 @@ This guide was implemented in the repo on 2026-12-05. The code follows it, with 
 | `HostError` has no case for a missing or unreadable folder | It has `.noSuchFile` and `.noPermission` | `FolderView` tells a folder that is gone from one the host wasn't allowed to read. |
 | The host store is its own class, `HostStore` | `AppState` keeps a `HostLink` for each host, this device's own included, and `RemoteHosts` holds how the others are dialed | One code path for every host. Tests hand `RemoteHosts` pipes in place of Iroh. |
 | A pairing link pairs when it is opened | The app asks first, naming the host | A link can come from anywhere. |
-| `FileType.claimsFolder` decides which folders are packages | `FileEntry.packageExtensions` in `NoahProtocol` does, and `FileType` asks it | The host lists folders, and doesn't link `NoahKit`. |
+| `FileType.claimsFolder` decides which folders are packages | `FileEntry.packageExtensions` in `MosaicProtocol` does, and `FileType` asks it | The host lists folders, and doesn't link `MosaicKit`. |
 | A file from another device opens in the editor | It opens read-only, with a line saying why | Nothing written to a copy would reach the file it was made from. Writing is still left for later. |
 
 Step 1's spike was not run: it needs a real phone. Nothing here has been tried between two real devices, through a real relay.
@@ -27,8 +27,8 @@ Step 1's spike was not run: it needs a real phone. Nothing here has been tried b
 
 | In this guide | Left for later |
 |---|---|
-| A wire protocol in `NoahProtocol` | Writing to files from a client |
-| A host, as a library in `NoahCore`: first inside the Mac app, then as its own program that launchd keeps running | Shipping that program inside `Noah.app`, and a sandboxed build |
+| A wire protocol in `MosaicProtocol` | Writing to files from a client |
+| A host, as a library in `MosaicCore`: first inside the Mac app, then as its own program that launchd keeps running | Shipping that program inside `Mosaic.app`, and a sandboxed build |
 | One layout for every client: tabs, panes, splits and floating panes, kept by the host | Sharing settings, such as which viewer a kind of file opens in |
 | Selection and focus kept by each client | Scroll position, text selection and unsaved edits |
 | A connection inside one process, and a Unix socket between processes | Tailscale as a second way to dial |
@@ -51,7 +51,7 @@ Five decisions are baked in.
 
 The right-hand column is everything that focusing, paging and peeking change. Keeping it per client is what lets the phone sit beside the Mac showing something else. Minimizing is on that side because a phone has no such thing: every pane there is a page.
 
-**The host stores a layout and doesn't read it.** To the host a workspace's layout is some bytes and a revision number. PaneKit is its own module so that it knows nothing of Noah, and this keeps NoahCore knowing nothing of panes. The cost is that the host can't rearrange anything itself, which only starts to matter when something other than a client wants to open a pane. That is under What's next.
+**The host stores a layout and doesn't read it.** To the host a workspace's layout is some bytes and a revision number. PaneKit is its own module so that it knows nothing of Mosaic, and this keeps MosaicCore knowing nothing of panes. The cost is that the host can't rearrange anything itself, which only starts to matter when something other than a client wants to open a pane. That is under What's next.
 
 **A change is offered whole, and taken only if nobody got there first.** A client sends the workspace's new layout along with the revision it started from. The host takes it if that is still the revision it has, and otherwise answers with the layout that beat it, which the client adopts. With one person and a few devices, two changes in the same moment are rare, and the cost when it happens is that one of them is lost. Nothing is merged.
 
@@ -59,24 +59,24 @@ The right-hand column is everything that focusing, paging and peeking change. Ke
 
 **Hosts are Macs**, because the folder watcher uses FSEvents.
 
-Every code block marked **verified** was compiled against Swift 6 and iroh-ffi 1.2.0 and exercised in a scratch package before it was written down here, and is printed as it was compiled. The Iroh ones ran between two endpoints on one machine. The host in step 7 was run for real on this Mac on 2026-12-05 as a launchd job: attached to, killed, seen to come back with its state, and removed. Blocks marked **sketch** touch parts of NoahKit that are changing in your working tree right now, so read them for shape and expect to adjust names.
+Every code block marked **verified** was compiled against Swift 6 and iroh-ffi 1.2.0 and exercised in a scratch package before it was written down here, and is printed as it was compiled. The Iroh ones ran between two endpoints on one machine. The host in step 7 was run for real on this Mac on 2026-12-05 as a launchd job: attached to, killed, seen to come back with its state, and removed. Blocks marked **sketch** touch parts of MosaicKit that are changing in your working tree right now, so read them for shape and expect to adjust names.
 
 ## What you'll end up with
 
 ```
 app/
-├── NoahCore/
-│   ├── Package.swift                     ← adds iroh-ffi, the NoahIroh target and the noah-host program
+├── MosaicCore/
+│   ├── Package.swift                     ← adds iroh-ffi, the MosaicIroh target and the mosaic-host program
 │   └── Sources/
-│       ├── NoahProtocol/
+│       ├── MosaicProtocol/
 │       │   ├── Messages.swift            ← Request, Response, Event, Frame, Layout
 │       │   ├── Pairing.swift             ← PairedDevice and PairingOffer
 │       │   ├── Transport.swift           ← "send a frame, receive a frame"
 │       │   ├── Session.swift             ← a client's view of one host (was an empty stub)
-│       │   └── Files.swift               ← WorkspacePath and FileEntry, moved from NoahKit
-│       ├── NoahCore/
+│       │   └── Files.swift               ← WorkspacePath and FileEntry, moved from MosaicKit
+│       ├── MosaicCore/
 │       │   ├── WorkspaceHost.swift       ← owns the folders and the layouts, answers requests, publishes changes
-│       │   ├── HostFolder.swift          ← WorkspaceFolder, FolderAccess, FolderWatcher, moved from NoahKit
+│       │   ├── HostFolder.swift          ← WorkspaceFolder, FolderAccess, FolderWatcher, moved from MosaicKit
 │       │   ├── LayoutStore.swift         ← layouts on disk, a file for each workspace
 │       │   ├── HostConnection.swift      ← the host's side of one attached client
 │       │   ├── Session.swift             ← HostSession: a Session over a transport (was an empty file)
@@ -84,21 +84,21 @@ app/
 │       │   ├── LayoutSync.swift          ← offers this client's layout changes and adopts other clients'
 │       │   ├── PipeTransport.swift       ← a connection inside one process
 │       │   ├── SocketTransport.swift     ← a connection between processes on one Mac, and its listener
-│       │   ├── NoahPaths.swift           ← where the socket and the host's files are
+│       │   ├── MosaicPaths.swift           ← where the socket and the host's files are
 │       │   ├── FileMirror.swift          ← copies of a remote host's files on this device
 │       │   ├── PairingDesk.swift         ← pairing secrets and the allowlist
 │       │   └── Sharing.swift             ← how a host is told to let other devices in
-│       ├── NoahIroh/
+│       ├── MosaicIroh/
 │       │   ├── IrohTransport.swift       ← frames over one QUIC stream
 │       │   ├── IrohNode.swift            ← a device's endpoint: listen, dial, pair
 │       │   ├── HostSharing.swift         ← the host's endpoint and its pairing desk, and the host's key file
 │       │   └── IdentityStore.swift       ← the phone's secret key, in the Keychain
-│       └── noah-host/main.swift          ← the host as a program: serve, status, open, watch
-└── NoahKit/Sources/
+│       └── mosaic-host/main.swift          ← the host as a program: serve, status, open, watch
+└── MosaicKit/Sources/
     ├── PaneKit/Model/
     │   ├── PaneTab.swift                 ← gains `shared` and `adopt`
     │   └── Workspace.swift               ← gains `shared` and `adopt`
-    └── NoahKit/
+    └── MosaicKit/
         ├── Hosts/
         │   ├── HostStore.swift           ← the hosts the phone knows, and a session for each
         │   ├── PairingCode.swift         ← what the QR code holds
@@ -106,11 +106,11 @@ app/
         ├── Workspaces/WorkspaceFiles.swift ← reads through a Session instead of the disk
         └── AppState.swift                ← attaches to the host, reconciles workspaces, shares the layout
 
-scripts/noah-host.plist                   ← the launchd job, before its paths are filled in
+scripts/mosaic-host.plist                   ← the launchd job, before its paths are filled in
 
-~/.local/bin/noah-host                    ← the host, a Release build
-~/Library/LaunchAgents/work.hungryfoolish.Noah.host.plist
-~/Library/Application Support/Noah/
+~/.local/bin/mosaic-host                    ← the host, a Release build
+~/Library/LaunchAgents/work.hungryfoolish.Mosaic.host.plist
+~/Library/Application Support/Mosaic/
 ├── host.sock                             ← where clients on this Mac attach
 ├── host.key                              ← the host's identity on the network
 └── layouts/<workspace ID>.json           ← one workspace's layout
@@ -144,7 +144,7 @@ import Foundation
 import IrohLib
 
 setlinebuf(stdout)
-let alpn = Data("noah-echo/0".utf8)
+let alpn = Data("mosaic-echo/0".utf8)
 
 let endpoint = try await Endpoint.bind(options: EndpointOptions(preset: presetN0(), alpns: [alpn]))
 // Wait for a relay, so the ticket says how to reach this Mac from another network.
@@ -166,7 +166,7 @@ A **ticket** is an endpoint's ID together with where it can be found right now. 
 
 ### The phone side
 
-In Xcode, add the same package to the project and link `IrohLib` to the `Noah-iOS` target. Add this view anywhere you can reach it, such as a row in `SettingsMain` (**verified** to compile):
+In Xcode, add the same package to the project and link `IrohLib` to the `Mosaic-iOS` target. Add this view anywhere you can reach it, such as a row in `SettingsMain` (**verified** to compile):
 
 ```swift
 import IrohLib
@@ -195,7 +195,7 @@ struct IrohEchoSpike: View {
             let endpoint = try await Endpoint.bind(options: EndpointOptions(preset: presetN0()))
             let text = ticket.trimmingCharacters(in: .whitespacesAndNewlines)
             let address = try EndpointTicket.fromString(str: text).endpointAddr()
-            let connection = try await endpoint.connect(addr: address, alpn: Data("noah-echo/0".utf8))
+            let connection = try await endpoint.connect(addr: address, alpn: Data("mosaic-echo/0".utf8))
             log.append("connected in \(clock.now - start)")
 
             let stream = try await connection.openBi()
@@ -233,7 +233,7 @@ This step's output is a table of answers, not code. Fill it in before going on.
 | Question | How to find out | What would stop the plan |
 |---|---|---|
 | Does it build and run on a real iPhone? | `make run-ios` on the branch | It doesn't, and no linker flag fixes it |
-| What does it add to the app? | Compare the size of `Noah.app` from `make run-ios-release` with and without the package. The static library is about 25 MB per platform before the linker strips what is unused. | More than you will ship |
+| What does it add to the app? | Compare the size of `Mosaic.app` from `make run-ios-release` with and without the package. The static library is about 25 MB per platform before the linker strips what is unused. | More than you will ship |
 | How long does the first connection take? | The "connected in" line, on Wi-Fi and on cellular | Several seconds every time |
 | Direct or relayed? | The "via" on each echo. It often starts on the relay and moves to direct. | Never direct, even on the same Wi-Fi |
 | What happens when the phone leaves Wi-Fi mid-run? | Turn Wi-Fi off during the ten echoes | The connection dies instead of moving to cellular |
@@ -245,29 +245,29 @@ Then delete the branch. Step 8 adds the dependency back in the right place.
 
 ## Step 2 — Write down the protocol
 
-The protocol is the contract between the two halves, so it comes first and lives in `NoahProtocol`, the target with no dependencies. Both sides import it. Neither side's code can leak into it.
+The protocol is the contract between the two halves, so it comes first and lives in `MosaicProtocol`, the target with no dependencies. Both sides import it. Neither side's code can leak into it.
 
 ### Move the shared vocabulary
 
-Two types that live in `NoahKit/Workspaces/FileEntry.swift` describe things both sides talk about, so they move to `NoahProtocol/Files.swift`:
+Two types that live in `MosaicKit/Workspaces/FileEntry.swift` describe things both sides talk about, so they move to `MosaicProtocol/Files.swift`:
 
 | Type | Change as it moves |
 |---|---|
 | `WorkspacePath` | None. The host needs `url(for:in:)`, which is the check that stops a path leaving the workspace. |
 | `FileEntry` | Add `Codable`, and make `Kind` a `String`-backed enum so its cases have stable names on the wire. Add a `public init(path:kind:)`. |
 
-Stay behind in NoahKit: `FileEntry.route` and the icons (as extensions), `FileContents`, `FileInfo` and `FileType`. Those are about showing a file, which only a client does. `FileEntry.list(in:root:)` reads the disk, so it moves to NoahCore in step 3.
+Stay behind in MosaicKit: `FileEntry.route` and the icons (as extensions), `FileContents`, `FileInfo` and `FileType`. Those are about showing a file, which only a client does. `FileEntry.list(in:root:)` reads the disk, so it moves to MosaicCore in step 3.
 
 A struct's memberwise initializer is internal. Every type that crosses the module boundary needs a `public init` written out, and the compiler only tells you at the call site.
 
 ### The messages
 
-`NoahProtocol/Messages.swift` (**verified**):
+`MosaicProtocol/Messages.swift` (**verified**):
 
 ```swift
 import Foundation
 
-public enum NoahWire {
+public enum MosaicWire {
     /// Goes up whenever a message is added or changed.
     public static let version = 1
     /// The largest frame either side accepts.
@@ -288,7 +288,7 @@ public struct Hello: Codable, Sendable {
     public var version: Int
     public var deviceName: String
 
-    public init(version: Int = NoahWire.version, deviceName: String) {
+    public init(version: Int = MosaicWire.version, deviceName: String) {
         self.version = version
         self.deviceName = deviceName
     }
@@ -427,7 +427,7 @@ The decisions in there, and why:
 
 ### The transport
 
-`NoahProtocol/Transport.swift` (**verified**):
+`MosaicProtocol/Transport.swift` (**verified**):
 
 ```swift
 import Foundation
@@ -452,7 +452,7 @@ The protocol deals in whole frames, not bytes. How a frame is marked off on the 
 
 ### The session
 
-Replace the stub in `NoahProtocol/Session.swift` (**verified**):
+Replace the stub in `MosaicProtocol/Session.swift` (**verified**):
 
 ```swift
 import Foundation
@@ -477,7 +477,7 @@ public protocol Session: AnyObject, Observable, Sendable {
     var events: AsyncStream<Event> { get }
 
     func list(_ path: String, in workspace: String) async throws -> [FileEntry]
-    /// Part of a file: at most `length` bytes from `offset`, and never more than `NoahWire.maxChunkBytes`.
+    /// Part of a file: at most `length` bytes from `offset`, and never more than `MosaicWire.maxChunkBytes`.
     func read(_ path: String, in workspace: String, offset: Int64, length: Int) async throws -> FileChunk
 
     /// Opens a folder on the host's disk as a workspace. A folder that is already open gives back the workspace it is.
@@ -502,10 +502,10 @@ There is no `layouts` property beside `workspaces`. A layout is not something a 
 Replace the placeholder in `CoreTests.swift` with a round trip: encode each kind of `Frame`, decode it, and compare. Make the frames `Equatable` in the test with a helper that compares their encoded bytes, or add `Hashable` to the message types. Then:
 
 ```sh
-swift test --package-path app/NoahCore
+swift test --package-path app/MosaicCore
 ```
 
-NoahKit won't build until its imports are fixed for the moved types. `FileEntry.swift` in NoahKit shrinks to the extensions, and `WorkspaceTests` needs `import NoahProtocol`. `make test` passing is the checkpoint.
+MosaicKit won't build until its imports are fixed for the moved types. `FileEntry.swift` in MosaicKit shrinks to the extensions, and `WorkspaceTests` needs `import MosaicProtocol`. `make test` passing is the checkpoint.
 
 ---
 
@@ -513,11 +513,11 @@ NoahKit won't build until its imports are fixed for the moved types. `FileEntry.
 
 The host is an actor that owns the open folders and their layouts. Everything `WorkspaceFiles` does today to find a folder, hold access to it and watch it moves here, and stops being the UI's business.
 
-Name it `WorkspaceHost`, not `Host`. Foundation on macOS already has a `Host` class, and any file that imports both Foundation and NoahCore gets "'Host' is ambiguous for type lookup". The scratch build for this guide hit exactly that.
+Name it `WorkspaceHost`, not `Host`. Foundation on macOS already has a `Host` class, and any file that imports both Foundation and MosaicCore gets "'Host' is ambiguous for type lookup". The scratch build for this guide hit exactly that.
 
 ### Move the folder code
 
-| From NoahKit | To NoahCore | Notes |
+| From MosaicKit | To MosaicCore | Notes |
 |---|---|---|
 | `WorkspaceFolder.swift` (with `FolderAccess`) | `HostFolder.swift` | Unchanged for now. The bookmark and the access it gives now live with the process that reads the files. Step 7 changes how the bookmark is made. |
 | `FolderWatcher.swift` | `HostFolder.swift` | Unchanged, still `#if os(macOS)`. |
@@ -527,11 +527,11 @@ Name it `WorkspaceHost`, not `Host`. Foundation on macOS already has a `Host` cl
 
 ### Attaching, layouts, and publishing changes
 
-The core of `NoahCore/WorkspaceHost.swift` (**verified**, with a plain `URL` standing in for the per-folder record you build from the moved code). Two pieces are yours to write from that code and aren't shown: `restoredFolders(from:)`, which decodes the two defaults keys, and `Self.list`, a `@concurrent` static function like `read` below it that wraps the moved `FileEntry.list`.
+The core of `MosaicCore/WorkspaceHost.swift` (**verified**, with a plain `URL` standing in for the per-folder record you build from the moved code). Two pieces are yours to write from that code and aren't shown: `restoredFolders(from:)`, which decodes the two defaults keys, and `Self.list`, a `@concurrent` static function like `read` below it that wraps the moved `FileEntry.list`.
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// The folders one machine has open, how each is arranged, and everyone attached to them.
 public actor WorkspaceHost {
@@ -618,7 +618,7 @@ public actor WorkspaceHost {
         _ workspace: String, data: Data, basedOn revision: Int, by client: UUID? = nil
     ) throws -> (layout: Layout, accepted: Bool) {
         guard folders.contains(where: { $0.info.id == workspace }) else { throw HostError.noSuchWorkspace }
-        guard data.count <= NoahWire.maxLayoutBytes else { throw HostError.tooLarge }
+        guard data.count <= MosaicWire.maxLayoutBytes else { throw HostError.tooLarge }
         let current = layouts[workspace] ?? Layout()
         guard revision == current.revision else { return (current, false) }
 
@@ -653,7 +653,7 @@ public actor WorkspaceHost {
             let size = try handle.seekToEnd()
             try handle.seek(toOffset: UInt64(offset))
             // The client asks for a length, and the host decides the most it will give.
-            let count = min(max(length, 0), NoahWire.maxChunkBytes)
+            let count = min(max(length, 0), MosaicWire.maxChunkBytes)
             return FileChunk(data: try handle.read(upToCount: count) ?? Data(), size: Int64(size))
         } catch {
             throw HostError.unreadable
@@ -688,15 +688,15 @@ The rest of the host follows the same patterns:
 | `noteChanges(in:rescan:workspace:)` | The folder's watcher | Publishes `.changed`. On `rescan`, finds the folder again first, as `locate()` does. |
 | `list(_:in:)` | Any client | Shown above. Its static half calls the moved `FileEntry.list`. |
 
-Sending a path works because Noah isn't sandboxed: the host can open any folder its user can. A sandboxed build is given access to a picked folder through the URL the picker returns, and that access can't be sent as a message. It is the first thing listed under What's next.
+Sending a path works because Mosaic isn't sandboxed: the host can open any folder its user can. A sandboxed build is given access to a picked folder through the URL the picker returns, and that access can't be sent as a message. It is the first thing listed under What's next.
 
 ### Layouts on disk
 
-`NoahCore/LayoutStore.swift` (**verified**):
+`MosaicCore/LayoutStore.swift` (**verified**):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// Layouts on disk: a file for each workspace, named by the workspace's ID.
 public struct LayoutStore: Sendable {
@@ -741,11 +741,11 @@ A file for each workspace means saving one layout never rewrites another, and dr
 
 ### Serving a client
 
-`NoahCore/HostConnection.swift` (**verified**):
+`MosaicCore/HostConnection.swift` (**verified**):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// The host's side of one attached client.
 public enum HostConnection {
@@ -759,8 +759,8 @@ public enum HostConnection {
                 await transport.close()
                 return
             }
-            guard hello.version == NoahWire.version else {
-                let refusal = Response.failure(.unsupportedVersion(hostVersion: NoahWire.version))
+            guard hello.version == MosaicWire.version else {
+                let refusal = Response.failure(.unsupportedVersion(hostVersion: MosaicWire.version))
                 try await transport.send(Frame.response(id: id, body: refusal).encoded())
                 await transport.close()
                 return
@@ -838,10 +838,10 @@ What to notice:
 
 ### Verify
 
-Move the `Scratch` helper from `NoahKitTests/WorkspaceTests.swift` into `NoahCoreTests`, and test the host on its own: open a scratch folder, `attach(as: .guest)`, and check the welcome lists it with a nil `location`. Then write a file into the folder and expect a `.changed` event from the stream within a second. That one test covers the watcher, the actor and the publishing.
+Move the `Scratch` helper from `MosaicKitTests/WorkspaceTests.swift` into `MosaicCoreTests`, and test the host on its own: open a scratch folder, `attach(as: .guest)`, and check the welcome lists it with a nil `location`. Then write a file into the folder and expect a `.changed` event from the stream within a second. That one test covers the watcher, the actor and the publishing.
 
 ```sh
-swift test --package-path app/NoahCore
+swift test --package-path app/MosaicCore
 ```
 
 `HostConnection` needs a transport to test, which is the next step.
@@ -854,11 +854,11 @@ Before any network exists, build the simplest transport there can be, and the cl
 
 ### A pipe
 
-`NoahCore/PipeTransport.swift` (**verified**):
+`MosaicCore/PipeTransport.swift` (**verified**):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// Two ends of a connection inside one process.
 public struct PipeTransport: Transport {
@@ -897,11 +897,11 @@ The pipe still carries encoded frames, even though both ends could share objects
 
 ### The client half
 
-`NoahCore/Session.swift`, the empty file that was waiting for it (**verified**):
+`MosaicCore/Session.swift`, the empty file that was waiting for it (**verified**):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 import Observation
 
 public enum SessionError: Error {
@@ -1069,7 +1069,7 @@ This is the trickiest file in the guide, so take it slowly:
 
 ### Verify
 
-`NoahCoreTests/AttachTests.swift` (**verified**):
+`MosaicCoreTests/AttachTests.swift` (**verified**):
 
 ```swift
 @MainActor
@@ -1081,7 +1081,7 @@ This is the trickiest file in the guide, so take it slowly:
         Task { await HostConnection.serve(server, host: host, role: .guest) }
         try await client.send(Frame.request(id: 1, body: .hello(Hello(version: 99, deviceName: "Future"))).encoded())
         let reply = try Frame(#require(try await client.receive()))
-        guard case .response(1, .failure(.unsupportedVersion(hostVersion: NoahWire.version))) = reply else {
+        guard case .response(1, .failure(.unsupportedVersion(hostVersion: MosaicWire.version))) = reply else {
             Issue.record("expected a refusal, got \(reply)")
             return
         }
@@ -1102,14 +1102,14 @@ That one talks raw frames, which is worth doing once to see the protocol with no
 Events arrive a moment after the request that caused them returns, and `.workspaces` and `.recents` arrive as two events. Wait for the state you expect in a loop with a limit: a test that checks straight away passes on most runs and fails on some. The scratch build's first version did.
 
 ```sh
-swift test --package-path app/NoahCore
+swift test --package-path app/MosaicCore
 ```
 
 ---
 
 ## Step 5 — Put the apps on the session
 
-Now the apps stop reading the disk themselves. This is the step with the most edits and the least to show for it: when you finish, Noah on the Mac and on the phone should behave exactly as before. That sameness is the test.
+Now the apps stop reading the disk themselves. This is the step with the most edits and the least to show for it: when you finish, Mosaic on the Mac and on the phone should behave exactly as before. That sameness is the test.
 
 The blocks here are **sketches**. The viewer work in your tree (`FileView`, `OpenFile`, `inspect`) is still moving, so the names below are as they stood when this was written.
 
@@ -1117,11 +1117,11 @@ The blocks here are **sketches**. The viewer work in your tree (`FileView`, `Ope
 
 A viewer is handed `OpenFile.url`, a file on disk. For the Mac's own folders that is the real file. For a remote host there is no file here, so the client keeps a **mirror**: a folder in Caches where copies land, at the same relative paths as in the workspace. A remote workspace's `root` is its mirror's root, and `url(for:)` works unchanged. A Markdown file's relative link to a picture resolves to the right place in the mirror for free.
 
-`NoahCore/FileMirror.swift` (**verified**, including a three-chunk file fetched through a session):
+`MosaicCore/FileMirror.swift` (**verified**, including a three-chunk file fetched through a session):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// A host's files, copied to this device as they are opened, so a viewer can be handed a file on disk.
 ///
@@ -1159,7 +1159,7 @@ public actor FileMirror {
         defer { try? handle.close() }
         var offset: Int64 = 0
         while true {
-            let chunk = try await read(offset, NoahWire.maxChunkBytes)
+            let chunk = try await read(offset, MosaicWire.maxChunkBytes)
             guard chunk.size <= limit else { throw HostError.tooLarge }
             try handle.write(contentsOf: chunk.data)
             offset += Int64(chunk.data.count)
@@ -1287,7 +1287,7 @@ On the Mac: the same workspaces and tabs come back as before the change. Add a f
 
 Until now each client has arranged its own tabs and panes and saved them itself. This step gives the arrangement to the host, so every client shows the same one, while each still keeps its own selection and focus.
 
-It takes three pieces. PaneKit learns to say which part of a workspace is the arrangement, and to take somebody else's arrangement without losing its own place. NoahCore gets the piece that offers changes to the host and hears of other clients'. And `AppState` connects the two.
+It takes three pieces. PaneKit learns to say which part of a workspace is the arrangement, and to take somebody else's arrangement without losing its own place. MosaicCore gets the piece that offers changes to the host and hears of other clients'. And `AppState` connects the two.
 
 ### Which part is shared
 
@@ -1481,11 +1481,11 @@ Five more, each of which passed:
 
 ### Keeping in step with the host
 
-`NoahCore/LayoutSync.swift` (**verified**):
+`MosaicCore/LayoutSync.swift` (**verified**):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// Keeps this client's arrangement of each workspace and the host's the same.
 ///
@@ -1574,30 +1574,30 @@ public final class LayoutSync {
 
 What to notice:
 
-- **It deals in bytes.** It has no idea what a layout is, which keeps it in NoahCore and lets a test drive it with strings.
+- **It deals in bytes.** It has no idea what a layout is, which keeps it in MosaicCore and lets a test drive it with strings.
 - **One request at a time for each workspace.** Dragging a divider changes the layout sixty times a second. `offer` only records the newest state in `wanted` while a request is out, and the loop in `send` picks up whatever is there when the answer comes back. The round trip sets the pace, with no timer, and nothing in between is sent.
 - **Three ways a layout arrives from the host, and one rule.** The snapshot after attaching (`reset`), another client's change (`note`), and the answer to a request this client lost (`send`). In each, the host's layout replaces this client's, and anything not yet sent is dropped, because it was made from a layout that is no longer the host's.
 - **`layout.revision > revision(of:)` appears twice.** A lost request's answer and the event for the same change can arrive in either order. Whichever comes second is ignored.
 - **A request that fails clears `wanted`.** The client is detached or the workspace has closed. In both cases the next snapshot or event settles what the layout is.
 
-The tests need two clients on one host. The fixture, in `NoahCoreTests/LayoutTests.swift` (**verified**), can also replace the setup in step 4's layout tests:
+The tests need two clients on one host. The fixture, in `MosaicCoreTests/LayoutTests.swift` (**verified**), can also replace the setup in step 4's layout tests:
 
 ```swift
 import Foundation
 import Testing
-import NoahProtocol
-@testable import NoahCore
+import MosaicProtocol
+@testable import MosaicCore
 
 /// A host with one folder open, and clients attached to it over pipes.
 @MainActor
 final class Desk {
     let root: URL
-    let suite = "noah-check-\(UUID().uuidString)"
+    let suite = "mosaic-check-\(UUID().uuidString)"
     var host: WorkspaceHost
     let workspace: WorkspaceInfo
 
     init() async throws {
-        root = FileManager.default.temporaryDirectory.appending(path: "noah-desk-\(UUID().uuidString)")
+        root = FileManager.default.temporaryDirectory.appending(path: "mosaic-desk-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root.appending(path: "notes"), withIntermediateDirectories: true)
         host = WorkspaceHost(name: "Test Mac", defaults: UserDefaults(suiteName: suite), layouts: LayoutStore(directory: root.appending(path: "layouts")))
         workspace = try await host.open(root.appending(path: "notes").path(percentEncoded: false))
@@ -1711,7 +1711,7 @@ final class Client {
 
 ### AppState joins them
 
-First give the host somewhere to keep layouts. In `AppState.init`, the host from step 5 becomes `WorkspaceHost(name: deviceName, defaults: shared, layouts: LayoutStore(directory: URL.applicationSupportDirectory.appending(path: "Noah/layouts")))`. Tests pass nil and keep them in memory.
+First give the host somewhere to keep layouts. In `AppState.init`, the host from step 5 becomes `WorkspaceHost(name: deviceName, defaults: shared, layouts: LayoutStore(directory: URL.applicationSupportDirectory.appending(path: "Mosaic/layouts")))`. Tests pass nil and keep them in memory.
 
 Then the wiring (**sketch**):
 
@@ -1777,10 +1777,10 @@ make run
 The window comes back as you left it. Then:
 
 ```sh
-ls ~/Library/Application\ Support/Noah/layouts
+ls ~/Library/Application\ Support/Mosaic/layouts
 ```
 
-One `.json` file for each open workspace. Split a pane and the file's `revision` goes up by one. Click between panes and it doesn't. Close a workspace and its file goes. Quit, delete the app's `panes.state` with `defaults delete work.hungryfoolish.Noah panes.state`, and launch: the tabs and panes come back anyway, from the host, with the first tab selected.
+One `.json` file for each open workspace. Split a pane and the file's `revision` goes up by one. Click between panes and it doesn't. Close a workspace and its file goes. Quit, delete the app's `panes.state` with `defaults delete work.hungryfoolish.Mosaic panes.state`, and launch: the tabs and panes come back anyway, from the host, with the first tab selected.
 
 You can't yet see two clients share a layout, because there is only one. Step 7 fixes that. If the above holds, commit.
 
@@ -1788,16 +1788,16 @@ You can't yet see two clients share a layout, because there is only one. Step 7 
 
 ## Step 7 — Move the host into its own process
 
-The host has lived inside the Mac app so far, which means it stops when the app quits. This step makes it a program of its own, `noah-host`, that launchd starts when you log in and keeps running. The Mac app becomes a client like any other. Nothing in the protocol, the host or the session changes: the work is a third transport, a `main.swift`, and a launchd job.
+The host has lived inside the Mac app so far, which means it stops when the app quits. This step makes it a program of its own, `mosaic-host`, that launchd starts when you log in and keeps running. The Mac app becomes a client like any other. Nothing in the protocol, the host or the session changes: the work is a third transport, a `main.swift`, and a launchd job.
 
 ### Frames over a Unix socket
 
-A Unix socket is a file that two processes on one machine can connect through. `NoahCore/SocketTransport.swift` (**verified**, with 50 frames of up to 147 KB sent at once from separate tasks and none interleaved):
+A Unix socket is a file that two processes on one machine can connect through. `MosaicCore/SocketTransport.swift` (**verified**, with 50 frames of up to 147 KB sent at once from separate tasks and none interleaved):
 
 ```swift
 import Foundation
 import Network
-import NoahProtocol
+import MosaicProtocol
 
 /// Frames over a Unix socket: each one is a four-byte length, then that many bytes.
 public final class SocketTransport: Transport {
@@ -1852,7 +1852,7 @@ public final class SocketTransport: Transport {
                 return
             }
             let length = data.reduce(0) { $0 << 8 | Int($1) }
-            guard length <= NoahWire.maxFrameBytes else {
+            guard length <= MosaicWire.maxFrameBytes else {
                 continuation.finish(throwing: TransportError.frameTooLarge(length))
                 connection.cancel()
                 return
@@ -1874,7 +1874,7 @@ public final class SocketTransport: Transport {
     }
 
     public func send(_ frame: Data) async throws {
-        guard frame.count <= NoahWire.maxFrameBytes else { throw TransportError.frameTooLarge(frame.count) }
+        guard frame.count <= MosaicWire.maxFrameBytes else { throw TransportError.frameTooLarge(frame.count) }
         // The length and the frame go in one write, so two tasks sending at once can't interleave.
         var packet = withUnsafeBytes(of: UInt32(frame.count).bigEndian) { Data($0) }
         packet.append(frame)
@@ -1977,30 +1977,30 @@ What to notice:
 - **`.waiting` is treated as failure.** With nothing listening, a connection doesn't fail. It waits, in case the path appears. The caller has its own retry loop, so here waiting is an error.
 - **`Waiter` resumes once.** The state handler can fire several times, and a continuation resumed twice is a crash.
 - **Who may connect is decided by the file system.** The socket is set to mode 600, so only your user can open it, and the folder is made with mode 700 when the listener has to make it. That is the whole of the authentication, and it is the same trust your shell has. It is why the host below can call every client on this socket an owner.
-- **The path is short on purpose.** A Unix socket's path can be at most 103 bytes. `~/Library/Application Support/Noah/host.sock` is under 60 for an ordinary user name.
+- **The path is short on purpose.** A Unix socket's path can be at most 103 bytes. `~/Library/Application Support/Mosaic/host.sock` is under 60 for an ordinary user name.
 - **The listener removes a socket file it finds.** A crash leaves one behind, and binding to an existing path fails. The cost is that a second listener on the same path takes it from the first, which the host below guards against.
 
 One thing a later guide found the hard way and you should know before building on this: **a frame followed at once by a close can be lost.** A process that sends one frame and exits can have that frame dropped before the other side reads it. Whoever sends the last frame of a conversation should wait for the other side to hang up.
 
-`NoahCore/NoahPaths.swift` (**verified**):
+`MosaicCore/MosaicPaths.swift` (**verified**):
 
 ```swift
 import Foundation
 
-/// Where Noah keeps what the host owns on a Mac.
-public enum NoahPaths {
-    /// `NOAH_SUPPORT` names another folder, for trying a host without touching the real one's.
+/// Where Mosaic keeps what the host owns on a Mac.
+public enum MosaicPaths {
+    /// `MOSAIC_SUPPORT` names another folder, for trying a host without touching the real one's.
     public static var support: URL {
-        if let folder = ProcessInfo.processInfo.environment["NOAH_SUPPORT"] {
+        if let folder = ProcessInfo.processInfo.environment["MOSAIC_SUPPORT"] {
             return URL(filePath: folder, directoryHint: .isDirectory)
         }
-        return URL.applicationSupportDirectory.appending(path: "Noah", directoryHint: .isDirectory)
+        return URL.applicationSupportDirectory.appending(path: "Mosaic", directoryHint: .isDirectory)
     }
 
     /// The defaults the host keeps its folders in: the app's own, so nothing saved before the host moved out
     /// is lost. A trial host keeps its own.
     public static var defaultsSuite: String {
-        ProcessInfo.processInfo.environment["NOAH_SUPPORT"] == nil ? "work.hungryfoolish.Noah" : "work.hungryfoolish.Noah.trial"
+        ProcessInfo.processInfo.environment["MOSAIC_SUPPORT"] == nil ? "work.hungryfoolish.Mosaic" : "work.hungryfoolish.Mosaic.trial"
     }
 
     /// The socket clients on this Mac attach through. A Unix socket's path can be 103 bytes at most, which
@@ -2019,11 +2019,11 @@ The suite name repeats `APP_BUNDLE_IDENTIFIER` from `Shared.xcconfig`. A command
 
 ### Staying attached
 
-A client in another process has to cope with the host not being there yet, and with it going away. Add `NoahCore/StayAttached.swift` (**verified**: started with nothing listening, attached when a listener appeared, detached when the listener's connections were closed, attached again when it came back, and stopped when cancelled):
+A client in another process has to cope with the host not being there yet, and with it going away. Add `MosaicCore/StayAttached.swift` (**verified**: started with nothing listening, attached when a listener appeared, detached when the listener's connections were closed, attached again when it came back, and stopped when cancelled):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 extension HostSession {
 
@@ -2067,20 +2067,20 @@ The cancellation handler is there because of a hang in the scratch build. Cancel
 
 ### The program
 
-In `app/NoahCore/Package.swift`, add `.executable(name: "noah-host", targets: ["noah-host"])` to the products and `.executableTarget(name: "noah-host", dependencies: ["NoahCore", "NoahProtocol"])` to the targets.
+In `app/MosaicCore/Package.swift`, add `.executable(name: "mosaic-host", targets: ["mosaic-host"])` to the products and `.executableTarget(name: "mosaic-host", dependencies: ["MosaicCore", "MosaicProtocol"])` to the targets.
 
-`Sources/noah-host/main.swift` (**verified**, including every command below against a running host):
+`Sources/mosaic-host/main.swift` (**verified**, including every command below against a running host):
 
 ```swift
 import Foundation
-import NoahCore
-import NoahProtocol
+import MosaicCore
+import MosaicProtocol
 
 // A client that goes away in the middle of a write must not take the host with it.
 signal(SIGPIPE, SIG_IGN)
 setlinebuf(stdout)
 
-let socket = NoahPaths.hostSocket
+let socket = MosaicPaths.hostSocket
 let arguments = Array(CommandLine.arguments.dropFirst())
 
 do {
@@ -2111,10 +2111,10 @@ do {
             }
         }
     default:
-        fail("usage: noah-host [status | open <folder> | watch]", code: 64)
+        fail("usage: mosaic-host [status | open <folder> | watch]", code: 64)
     }
 } catch {
-    fail("noah-host: \(error)")
+    fail("mosaic-host: \(error)")
 }
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
@@ -2128,12 +2128,12 @@ func serve() async throws {
     // Starting a second host would take the socket from the first.
     if let running = try? await SocketTransport.connect(to: socket) {
         await running.close()
-        fail("noah-host: already running")
+        fail("mosaic-host: already running")
     }
 
     let name = Host.current().localizedName ?? "Mac"
     let host = WorkspaceHost(
-        name: name, defaults: UserDefaults(suiteName: NoahPaths.defaultsSuite), layouts: LayoutStore(directory: NoahPaths.layouts)
+        name: name, defaults: UserDefaults(suiteName: MosaicPaths.defaultsSuite), layouts: LayoutStore(directory: MosaicPaths.layouts)
     )
     let listener = try await SocketListener(path: socket) { transport in
         // The socket's permissions let in this Mac's user and nobody else, so whoever connects is the owner.
@@ -2148,7 +2148,7 @@ func serve() async throws {
         exit(0)
     }
     stop.resume()
-    print("noah-host: \(name), listening on \(socket)")
+    print("mosaic-host: \(name), listening on \(socket)")
     while true {
         try await Task.sleep(for: .seconds(3600))
     }
@@ -2158,9 +2158,9 @@ func serve() async throws {
 @MainActor
 func attach() async throws -> (session: HostSession, welcome: Welcome) {
     guard let transport = try? await SocketTransport.connect(to: socket) else {
-        fail("noah-host: no host is running")
+        fail("mosaic-host: no host is running")
     }
-    let session = HostSession(deviceName: "noah-host")
+    let session = HostSession(deviceName: "mosaic-host")
     return (session, try await session.attach(over: transport))
 }
 ```
@@ -2171,7 +2171,7 @@ What to notice:
 - **Everyone on the socket is an owner.** The role comes from how the connection arrived, as step 3 arranged, and this socket only admits your own user.
 - **It refuses to start twice.** A second host would delete the first one's socket file and take its place, leaving the first serving clients nobody new can reach.
 - **`SIGTERM` is how launchd stops a job.** The handler removes the socket file so the next client fails at once instead of waiting on a dead path.
-- **`NOAH_SUPPORT` makes a trial host.** With it set, the socket, the layouts and the defaults all live somewhere else, so you can run a second host beside the real one.
+- **`MOSAIC_SUPPORT` makes a trial host.** With it set, the socket, the layouts and the defaults all live somewhere else, so you can run a second host beside the real one.
 
 ### Bookmarks that work in two programs
 
@@ -2179,11 +2179,11 @@ What to notice:
 
 So in `HostFolder.swift`, make both `creationOptions` and `resolutionOptions` empty on macOS too. The host isn't sandboxed and needs no scope. Then handle the bookmarks the app saved before this step, which the host can't read: in `open()`, when the bookmark doesn't resolve and the saved `url` is a folder, make a fresh bookmark from that URL. A folder that was moved since the app last saw it has to be opened again by hand, once.
 
-The host reads its folders from the app's defaults, through `UserDefaults(suiteName: NoahPaths.defaultsSuite)`. Inside the app that same suite name returns nil, because an app may not open its own domain as a suite. The app has stopped reading those keys by now, so only the host touches them.
+The host reads its folders from the app's defaults, through `UserDefaults(suiteName: MosaicPaths.defaultsSuite)`. Inside the app that same suite name returns nil, because an app may not open its own domain as a suite. The app has stopped reading those keys by now, so only the host touches them.
 
 ### The launchd job
 
-`scripts/noah-host.plist` (**verified**: a copy of this with a scratch label and a trial folder was loaded on this Mac, served clients, was killed and came back, and was removed):
+`scripts/mosaic-host.plist` (**verified**: a copy of this with a scratch label and a trial folder was loaded on this Mac, served clients, was killed and came back, and was removed):
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -2194,7 +2194,7 @@ The host reads its folders from the app's defaults, through `UserDefaults(suiteN
     <string>@LABEL@</string>
     <key>ProgramArguments</key>
     <array>
-        <string>@HOME@/.local/bin/noah-host</string>
+        <string>@HOME@/.local/bin/mosaic-host</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
@@ -2203,9 +2203,9 @@ The host reads its folders from the app's defaults, through `UserDefaults(suiteN
     <key>ProcessType</key>
     <string>Interactive</string>
     <key>StandardOutPath</key>
-    <string>@HOME@/Library/Logs/noah-host.log</string>
+    <string>@HOME@/Library/Logs/mosaic-host.log</string>
     <key>StandardErrorPath</key>
-    <string>@HOME@/Library/Logs/noah-host.log</string>
+    <string>@HOME@/Library/Logs/mosaic-host.log</string>
 </dict>
 </plist>
 ```
@@ -2215,7 +2215,7 @@ The host reads its folders from the app's defaults, through `UserDefaults(suiteN
 | `RunAtLoad` | Starts the host when the job is loaded, which is at login and when you install it. |
 | `KeepAlive` | Starts it again if it exits. launchd waits about ten seconds before a restart: killed with `kill -9`, the scratch host was back after eight. |
 | `ProcessType` | `Interactive` gives it an app's share of the processor. The default for a background job is throttled, and the app's every listing waits on this program. |
-| The log paths | `print` and anything written to standard error land in `~/Library/Logs/noah-host.log`. |
+| The log paths | `print` and anything written to standard error land in `~/Library/Logs/mosaic-host.log`. |
 
 Add to the `Makefile` (not run as written, though each `launchctl` call in it was tried on the scratch job, including `bootout` followed at once by `bootstrap`):
 
@@ -2227,19 +2227,19 @@ HOST_PLIST := $(HOME)/Library/LaunchAgents/$(HOST_LABEL).plist
 .PHONY: install-host uninstall-host
 
 install-host:
-	swift build -c release --package-path app/NoahCore --product noah-host
+	swift build -c release --package-path app/MosaicCore --product mosaic-host
 	install -d $(HOME)/.local/bin $(HOME)/Library/LaunchAgents
-	install "$$(swift build -c release --package-path app/NoahCore --show-bin-path)/noah-host" $(HOME)/.local/bin/noah-host
-	sed -e 's|@LABEL@|$(HOST_LABEL)|' -e 's|@HOME@|$(HOME)|g' scripts/noah-host.plist > $(HOST_PLIST)
+	install "$$(swift build -c release --package-path app/MosaicCore --show-bin-path)/mosaic-host" $(HOME)/.local/bin/mosaic-host
+	sed -e 's|@LABEL@|$(HOST_LABEL)|' -e 's|@HOME@|$(HOME)|g' scripts/mosaic-host.plist > $(HOST_PLIST)
 	-launchctl bootout gui/$$(id -u)/$(HOST_LABEL) 2>/dev/null
 	launchctl bootstrap gui/$$(id -u) $(HOST_PLIST)
 
 uninstall-host:
 	-launchctl bootout gui/$$(id -u)/$(HOST_LABEL)
-	rm -f $(HOST_PLIST) $(HOME)/.local/bin/noah-host
+	rm -f $(HOST_PLIST) $(HOME)/.local/bin/mosaic-host
 ```
 
-Run `make install-host` again after any change to NoahCore or the protocol. The app and the host are now two builds, and `NoahWire.version` is what stops a stale one from talking nonsense: a host that is behind refuses the app at hello.
+Run `make install-host` again after any change to MosaicCore or the protocol. The app and the host are now two builds, and `MosaicWire.version` is what stops a stale one from talking nonsense: a host that is behind refuses the app at hello.
 
 ### The Mac app becomes a client
 
@@ -2249,7 +2249,7 @@ Run `make install-host` again after any change to NoahCore or the protocol. The 
 // Sketch.
 private func attachToHost() async {
     await session.stayAttached(longestWait: .seconds(2)) {
-        try await SocketTransport.connect(to: NoahPaths.hostSocket)
+        try await SocketTransport.connect(to: MosaicPaths.hostSocket)
     } attached: { [weak self] welcome in
         guard let self else { return }
         attached(welcome)
@@ -2268,17 +2268,17 @@ The event loop from step 5 runs beside it for the life of the session, since `se
 | `AppState`, on macOS | Remove `host` and `attachLocal`. Start `attachToHost()` and the event loop from one `task` in `AppRoot`. |
 | `AppState`, on iOS | Nothing. An iPhone app can't leave a program running, so the phone keeps step 5's host in its own process for the folders that are on the phone. Put the difference behind `#if os(macOS)`. |
 | Tests and `AppState.preview` | Keep step 5's way: make a `WorkspaceHost` with nil stores and attach to it over a pipe. Give `AppState` an initializer that takes the host to use, so a test never touches the real socket. |
-| While `session.status != .attached` | The window shows the saved arrangement with its workspaces unavailable. Say why: "Noah's host isn't running" and the command `make install-host`. |
+| While `session.status != .attached` | The window shows the saved arrangement with its workspaces unavailable. Say why: "Mosaic's host isn't running" and the command `make install-host`. |
 | The folder picker | Unchanged. It still hands `session.open` a path. |
 
-Two things about permissions, neither of which could be tested here. macOS asks before a program reads Documents, Desktop, Downloads, iCloud Drive or another volume, and it asks on behalf of the program doing the reading. That is now `noah-host` for listings and for the phone's reads, and still Noah for the Mac's viewers, so a workspace in one of those places is likely to prompt twice. And a binary you rebuild is a different program to that system each time unless it is signed with a stable identity, so expect the prompt again after `make install-host`. `~/Office` and `~/Work` are not in any of those places.
+Two things about permissions, neither of which could be tested here. macOS asks before a program reads Documents, Desktop, Downloads, iCloud Drive or another volume, and it asks on behalf of the program doing the reading. That is now `mosaic-host` for listings and for the phone's reads, and still Mosaic for the Mac's viewers, so a workspace in one of those places is likely to prompt twice. And a binary you rebuild is a different program to that system each time unless it is signed with a stable identity, so expect the prompt again after `make install-host`. `~/Office` and `~/Work` are not in any of those places.
 
 ### Verify
 
 ```sh
-swift test --package-path app/NoahCore
+swift test --package-path app/MosaicCore
 make install-host
-noah-host status
+mosaic-host status
 ```
 
 `status` prints the Mac's name and each open workspace with its layout's revision. These lines are from the scratch run:
@@ -2288,18 +2288,18 @@ Nathan’s Mac Mini
   open    folder  /tmp/…/exp/folder/  layout 2
 ```
 
-Then, with `noah-host watch` running in a terminal:
+Then, with `mosaic-host watch` running in a terminal:
 
 | Do | See |
 |---|---|
 | `make run`, and split a pane | `watch` prints `layout: … revision N`, one line for each change. Clicking between panes prints nothing. |
-| `open -n .build/xcode/Build/Products/Debug/Noah.app`, for a second window | Each window follows what you rearrange in the other. Clicking between panes in one moves nothing in the other. |
+| `open -n .build/xcode/Build/Products/Debug/Mosaic.app`, for a second window | Each window follows what you rearrange in the other. Clicking between panes in one moves nothing in the other. |
 | Open a folder in one window | `workspaces: […]` in `watch`, and the workspace in both windows. Only the window that opened it selects it. |
 | Do the same thing in both windows as close to together as you can | Both end up the same. One of the two changes is the one that stays. |
-| Quit both apps. `noah-host status` | Still answers, with the same workspaces and revisions. |
-| `noah-host` | `noah-host: already running`, and it exits. |
-| `launchctl kill SIGKILL gui/$(id -u)/work.hungryfoolish.Noah.host` with the app open | The app shows the host as gone, and attaches again by itself within about ten seconds, arranged as before. |
-| `noah-host open /nonexistent` | `noah-host: invalidPath` |
+| Quit both apps. `mosaic-host status` | Still answers, with the same workspaces and revisions. |
+| `mosaic-host` | `mosaic-host: already running`, and it exits. |
+| `launchctl kill SIGKILL gui/$(id -u)/work.hungryfoolish.Mosaic.host` with the app open | The app shows the host as gone, and attaches again by itself within about ten seconds, arranged as before. |
+| `mosaic-host open /nonexistent` | `mosaic-host: invalidPath` |
 
 If all of that holds, commit. The host now outlives the app, which is what the phone needs.
 
@@ -2311,7 +2311,7 @@ Now the transport that leaves the machine. Nothing above `Transport` changes.
 
 ### The package
 
-In `app/NoahCore/Package.swift`, add the dependency and a third target, and a third product for it:
+In `app/MosaicCore/Package.swift`, add the dependency and a third target, and a third product for it:
 
 ```swift
 dependencies: [
@@ -2319,25 +2319,25 @@ dependencies: [
 ],
 // …
 .target(
-    name: "NoahIroh",
+    name: "MosaicIroh",
     dependencies: [
-        "NoahCore",
-        "NoahProtocol",
+        "MosaicCore",
+        "MosaicProtocol",
         .product(name: "IrohLib", package: "iroh-ffi"),
     ]
 ),
 ```
 
-Iroh gets its own target so that `NoahCore` and its tests stay pure Swift and fast. Only code that needs the network imports the big binary. Add `NoahIroh` to `NoahKit`'s dependencies, and `NoahCore` too, which it has needed since step 5. The host gets it in step 9.
+Iroh gets its own target so that `MosaicCore` and its tests stay pure Swift and fast. Only code that needs the network imports the big binary. Add `MosaicIroh` to `MosaicKit`'s dependencies, and `MosaicCore` too, which it has needed since step 5. The host gets it in step 9.
 
 ### Frames on a stream
 
-A QUIC stream is a run of bytes with no boundaries, so this transport has to mark where each frame ends. `NoahIroh/IrohTransport.swift` (**verified**, including a hundred concurrent requests over one stream):
+A QUIC stream is a run of bytes with no boundaries, so this transport has to mark where each frame ends. `MosaicIroh/IrohTransport.swift` (**verified**, including a hundred concurrent requests over one stream):
 
 ```swift
 import Foundation
 import IrohLib
-import NoahProtocol
+import MosaicProtocol
 
 /// Frames over one bidirectional stream: a four-byte length, then the frame.
 public actor IrohTransport: Transport {
@@ -2353,7 +2353,7 @@ public actor IrohTransport: Transport {
     }
 
     public func send(_ frame: Data) async throws {
-        guard frame.count <= NoahWire.maxFrameBytes else { throw TransportError.frameTooLarge(frame.count) }
+        guard frame.count <= MosaicWire.maxFrameBytes else { throw TransportError.frameTooLarge(frame.count) }
         var packet = withUnsafeBytes(of: UInt32(frame.count).bigEndian) { Data($0) }
         packet.append(frame)
 
@@ -2372,7 +2372,7 @@ public actor IrohTransport: Transport {
         // The stream ending between frames is a clean close, which the read reports by throwing.
         guard let header = try? await incoming.readExact(size: 4) else { return nil }
         let length = header.reduce(0) { $0 << 8 | Int($1) }
-        guard length <= NoahWire.maxFrameBytes else { throw TransportError.frameTooLarge(length) }
+        guard length <= MosaicWire.maxFrameBytes else { throw TransportError.frameTooLarge(length) }
         return try await incoming.readExact(size: UInt32(length))
     }
 
@@ -2390,19 +2390,19 @@ What to notice:
 
 ### This device's endpoint
 
-`NoahIroh/IrohNode.swift`, first half (**verified**). The listening half comes in step 9.
+`MosaicIroh/IrohNode.swift`, first half (**verified**). The listening half comes in step 9.
 
 ```swift
 import Foundation
 import IrohLib
-import NoahCore
-import NoahProtocol
+import MosaicCore
+import MosaicProtocol
 
-public enum NoahALPN {
+public enum MosaicALPN {
     /// The main protocol. Only paired devices get past the handshake.
-    public static let attach = Data("noah/1".utf8)
+    public static let attach = Data("mosaic/1".utf8)
     /// One question and one answer, for a device holding a pairing code.
-    public static let pair = Data("noah-pair/1".utf8)
+    public static let pair = Data("mosaic-pair/1".utf8)
 }
 
 /// This device's place on the network: one endpoint, used to listen and to dial.
@@ -2418,7 +2418,7 @@ public final class IrohNode: Sendable {
         endpoint = try await Endpoint.bind(options: EndpointOptions(
             preset: preset,
             secretKey: secretKey,
-            alpns: listens ? [NoahALPN.attach, NoahALPN.pair] : []
+            alpns: listens ? [MosaicALPN.attach, MosaicALPN.pair] : []
         ))
         id = endpoint.id().description
     }
@@ -2436,7 +2436,7 @@ public final class IrohNode: Sendable {
     }
 
     public func dial(_ address: EndpointAddr) async throws -> IrohTransport {
-        let connection = try await endpoint.connect(addr: address, alpn: NoahALPN.attach)
+        let connection = try await endpoint.connect(addr: address, alpn: MosaicALPN.attach)
         return IrohTransport(connection: connection, stream: try await connection.openBi())
     }
 }
@@ -2448,7 +2448,7 @@ One QUIC habit to know: opening a stream sends nothing. The other side's `accept
 
 ### Keep the phone's identity
 
-The secret key is a device's identity. Lose it and every host has to pair with the device again. On the phone it goes in the Keychain. `NoahIroh/IdentityStore.swift` (**verified** to compile):
+The secret key is a device's identity. Lose it and every host has to pair with the device again. On the phone it goes in the Keychain. `MosaicIroh/IdentityStore.swift` (**verified** to compile):
 
 ```swift
 import Foundation
@@ -2459,7 +2459,7 @@ public enum IdentityStore {
     private static var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "work.hungryfoolish.Noah.identity",
+            kSecAttrService as String: "work.hungryfoolish.Mosaic.identity",
             kSecAttrAccount as String: "secret-key",
         ]
     }
@@ -2526,11 +2526,11 @@ After that the secret is spent. Reconnecting needs no secret and no ceremony: th
 
 ### The code
 
-`NoahKit/Hosts/PairingCode.swift` (**verified**, round-trips through its URL at about 130 characters, which makes a comfortable QR code):
+`MosaicKit/Hosts/PairingCode.swift` (**verified**, round-trips through its URL at about 130 characters, which makes a comfortable QR code):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// What the QR code holds: which host to dial, and the secret that proves the code was seen.
 struct PairingCode: Hashable, Sendable {
@@ -2540,7 +2540,7 @@ struct PairingCode: Hashable, Sendable {
 
     var url: URL {
         var components = URLComponents()
-        components.scheme = "noah"
+        components.scheme = "mosaic"
         components.host = "pair"
         components.queryItems = [
             URLQueryItem(name: "host", value: hostID),
@@ -2558,7 +2558,7 @@ struct PairingCode: Hashable, Sendable {
     }
 
     init?(_ url: URL) {
-        guard url.scheme == "noah", url.host() == "pair",
+        guard url.scheme == "mosaic", url.host() == "pair",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
         guard let hostID = value("host"), let secret = value("secret") else { return nil }
@@ -2569,7 +2569,7 @@ struct PairingCode: Hashable, Sendable {
 }
 ```
 
-The host makes the secret, in an offer the Mac app asks it for. The code is that offer as a `noah://` URL, on purpose. Noah already registers that scheme, so the iPhone's own Camera app can scan the code and open Noah with it. No scanner to build, and no camera permission to ask for. Use `APP_URL_SCHEME` from the Info.plist instead of the literal, as `Route.scheme` does.
+The host makes the secret, in an offer the Mac app asks it for. The code is that offer as a `mosaic://` URL, on purpose. Mosaic already registers that scheme, so the iPhone's own Camera app can scan the code and open Mosaic with it. No scanner to build, and no camera permission to ask for. Use `APP_URL_SCHEME` from the Info.plist instead of the literal, as `Route.scheme` does.
 
 Drawing it on the Mac (**verified** to compile):
 
@@ -2588,7 +2588,7 @@ func qrCode(for text: String) -> Image? {
 
 ### The exchange
 
-Pairing gets its own ALPN. That keeps the rule for the main protocol absolute: on `noah/1`, a device that isn't on the list is closed before a single frame is read. All the "maybe" lives on `noah-pair/1`, which does one tiny thing.
+Pairing gets its own ALPN. That keeps the rule for the main protocol absolute: on `mosaic/1`, a device that isn't on the list is closed before a single frame is read. All the "maybe" lives on `mosaic-pair/1`, which does one tiny thing.
 
 Add to `IrohNode` (**verified**: an unpaired attach is refused, a wrong secret is refused, the right one is accepted once, and a second use of it is refused):
 
@@ -2606,7 +2606,7 @@ public struct PairReply: Codable, Sendable {
 extension IrohNode {
 
     public func pair(with address: EndpointAddr, secret: String, deviceName: String) async throws -> PairReply {
-        let connection = try await endpoint.connect(addr: address, alpn: NoahALPN.pair)
+        let connection = try await endpoint.connect(addr: address, alpn: MosaicALPN.pair)
         defer { try? connection.close(errorCode: 0, reason: Data()) }
         let stream = try await connection.openBi()
         try await stream.send().writeAll(buf: JSONEncoder().encode(PairRequest(secret: secret, deviceName: deviceName)))
@@ -2632,12 +2632,12 @@ extension IrohNode {
                 let device = connection.remoteId().description
 
                 switch alpn {
-                case NoahALPN.attach where await isPaired(device):
+                case MosaicALPN.attach where await isPaired(device):
                     guard let stream = try? await connection.acceptBi() else { return }
                     let transport = IrohTransport(connection: connection, stream: stream)
                     await HostConnection.serve(transport, host: host, role: .guest)
 
-                case NoahALPN.pair:
+                case MosaicALPN.pair:
                     guard let stream = try? await connection.acceptBi(),
                           let data = try? await stream.recv().readToEnd(sizeLimit: 4096),
                           let request = try? JSONDecoder().decode(PairRequest.self, from: data) else { return }
@@ -2662,11 +2662,11 @@ extension IrohNode {
 
 ### The desk
 
-`NoahCore/PairingDesk.swift` (**verified**) holds the two pieces of state those closures consult:
+`MosaicCore/PairingDesk.swift` (**verified**) holds the two pieces of state those closures consult:
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// The devices that may attach from elsewhere, and the one pairing secret that is outstanding.
 public actor PairingDesk {
@@ -2724,7 +2724,7 @@ The secret is single-use and short-lived because a QR code on a screen can be ph
 
 The pairing sheet is in the Mac app and the desk is in the host, which since step 7 is another program. So pairing is managed the way everything else is: with requests, which only an owner may make.
 
-`NoahProtocol/Pairing.swift` (**verified**):
+`MosaicProtocol/Pairing.swift` (**verified**):
 
 ```swift
 import Foundation
@@ -2777,7 +2777,7 @@ Add the cases to `Messages.swift` (**verified**):
     case devices([PairedDevice])
 ```
 
-Nothing has shipped, so `NoahWire.version` can stay at 1. Once a build is in use, a change like this is a bump.
+Nothing has shipped, so `MosaicWire.version` can stay at 1. Once a build is in use, a change like this is a bump.
 
 Three members on the `Session` protocol, and their bodies in `HostSession` (**verified**):
 
@@ -2803,13 +2803,13 @@ Three members on the `Session` protocol, and their bodies in `HostSession` (**ve
     }
 ```
 
-The host doesn't know how devices reach it, only that something can let them. `NoahCore/Sharing.swift` (**verified**), with one stored property to add to the actor itself, `var sharing: (any Sharing)?`:
+The host doesn't know how devices reach it, only that something can let them. `MosaicCore/Sharing.swift` (**verified**), with one stored property to add to the actor itself, `var sharing: (any Sharing)?`:
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
-/// How devices elsewhere reach a host, and which of them may. `NoahIroh` provides one.
+/// How devices elsewhere reach a host, and which of them may. `MosaicIroh` provides one.
 public protocol Sharing: Sendable {
     /// Starts listening if the host isn't yet, and returns a code that pairs one device.
     func offer() async throws -> PairingOffer
@@ -2863,17 +2863,17 @@ And three cases in `HostConnection.answer` (**verified**):
                 return .done
 ```
 
-`noah-host watch` needs one more line to stay exhaustive: `case .devices(let devices): print("devices: \(devices.map(\.name))")`.
+`mosaic-host watch` needs one more line to stay exhaustive: `case .devices(let devices): print("devices: \(devices.map(\.name))")`.
 
 ### The host's endpoint
 
-`NoahIroh/HostSharing.swift` (**verified**: pairing was offered through an owner's session, redeemed over Iroh by a second endpoint, reported to the owner as an event, and the device was refused after being forgotten):
+`MosaicIroh/HostSharing.swift` (**verified**: pairing was offered through an owner's session, redeemed over Iroh by a second endpoint, reported to the owner as an event, and the device was refused after being forgotten):
 
 ```swift
 import Foundation
 import IrohLib
-import NoahCore
-import NoahProtocol
+import MosaicCore
+import MosaicProtocol
 
 /// Lets paired devices attach to a host over Iroh.
 ///
@@ -2970,11 +2970,11 @@ What to notice:
 - **The host's key is in a file, not the Keychain.** A Keychain item remembers which program saved it. A test for this guide saved one from one binary and read it from another, and the read stopped to ask for permission on screen. The host is rebuilt by `make install-host`, so it would be a different binary to the Keychain each time, asking from a background job. A file with mode 600 in the host's own folder is what the socket beside it already relies on.
 - **`createFile` sets the mode as it makes the file.** Writing first and then calling `chmod` would leave the key readable by others for a moment.
 
-Add `"NoahIroh"` to the `noah-host` target's dependencies, `import NoahIroh` to its `main.swift`, and these lines to `serve()` after the listener is made (**verified** to compile and to start, though not to pair through a real relay):
+Add `"MosaicIroh"` to the `mosaic-host` target's dependencies, `import MosaicIroh` to its `main.swift`, and these lines to `serve()` after the listener is made (**verified** to compile and to start, though not to pair through a real relay):
 
 ```swift
-let desk = PairingDesk(defaults: UserDefaults(suiteName: NoahPaths.defaultsSuite))
-let sharing = HostSharing(host: host, desk: desk, keyFile: NoahPaths.support.appending(path: "host.key"))
+let desk = PairingDesk(defaults: UserDefaults(suiteName: MosaicPaths.defaultsSuite))
+let sharing = HostSharing(host: host, desk: desk, keyFile: MosaicPaths.support.appending(path: "host.key"))
 await host.share(through: sharing)
 await sharing.resume()
 ```
@@ -3011,7 +3011,7 @@ code round trip: true qr: true url chars: 126
 
 One more test with no network in it: give a host a fake `Sharing`, attach an owner and a guest, and check that the guest's `offerPairing()` and `devices()` throw `.notAllowed` and that only the owner receives `.devices` after `devicesChanged()`.
 
-On real devices: `make install-host`, open the pairing sheet on the Mac and point the iPhone's Camera at it. Noah should open. Until step 10 exists nothing visible happens after that, so log the `PairReply` and check the device appears in the Mac's list. `ls -l ~/Library/Application\ Support/Noah/host.key` shows `-rw-------`.
+On real devices: `make install-host`, open the pairing sheet on the Mac and point the iPhone's Camera at it. Mosaic should open. Until step 10 exists nothing visible happens after that, so log the `PairReply` and check the device appears in the Mac's list. `ls -l ~/Library/Application\ Support/Mosaic/host.key` shows `-rw-------`.
 
 ---
 
@@ -3021,7 +3021,7 @@ The last piece is the phone's bookkeeping: which hosts it knows, a session for e
 
 ### The host store
 
-`NoahKit/Hosts/HostStore.swift` is a main-actor, observable class that `AppState` owns on the phone:
+`MosaicKit/Hosts/HostStore.swift` is a main-actor, observable class that `AppState` owns on the phone:
 
 | State | Saved | Purpose |
 |---|---|---|
@@ -3075,7 +3075,7 @@ With the host running and the phone paired:
 
 | Do this | Expect |
 |---|---|
-| Launch Noah on the phone | The Mac's workspaces appear in the switcher within a second or two, with the tabs they have on the Mac |
+| Launch Mosaic on the phone | The Mac's workspaces appear in the switcher within a second or two, with the tabs they have on the Mac |
 | Open a folder, then a Markdown file | The listing appears. The file is copied into the mirror and shown by the same viewer as on the Mac. In the Mac app, the same pane now shows the same file. |
 | Swipe between a tab's panes on the phone | Nothing on the Mac changes |
 | On the Mac, split a pane | The phone's pager has one more page, and stays on the page it was showing |
@@ -3085,7 +3085,7 @@ With the host running and the phone paired:
 | On the Mac, open another workspace | It appears on the phone, and the phone stays where it was |
 | Quit the Mac app | The phone carries on. Open a file on it, launch the Mac app, and the file is in that pane. |
 | Send the phone app to the background for a minute, then return | It reattaches and the view reloads, on the tab and pane you left |
-| `launchctl bootout gui/$(id -u)/work.hungryfoolish.Noah.host`, then launch the phone app | The Mac's workspaces are still listed, marked unavailable, arranged as they were. `make install-host` brings them back. |
+| `launchctl bootout gui/$(id -u)/work.hungryfoolish.Mosaic.host`, then launch the phone app | The Mac's workspaces are still listed, marked unavailable, arranged as they were. `make install-host` brings them back. |
 | Remove the phone from the Mac's device list | The phone's next attach is refused and it stays unavailable |
 | Pair the phone with a second Mac | Both Macs' workspaces sit in one switcher |
 
@@ -3131,7 +3131,7 @@ The Mac app's own path is the left column with `SocketTransport` in place of `Ir
 And that same tap as the Mac app sees it, since opening a file is also a change to the layout:
 
 ```
-Phone                                   Mac: noah-host                         Mac: Noah.app
+Phone                                   Mac: mosaic-host                         Mac: Mosaic.app
 ─────                                   ──────────────                         ─────────────
 PaneStore.open(.file(path))
   the pane shows the file at once
@@ -3157,8 +3157,8 @@ The host is in the middle of every arrow, and it is the only place a layout's re
 
 Each of these stands alone. Roughly in the order they are likely to matter:
 
-- **Ship the host inside Noah.app.** `make install-host` suits the Mac you build on. To give Noah to anyone else, the host has to come with the app: put `noah-host` in the bundle and register it with `SMAppService.agent`. A sandboxed build, which the Mac App Store requires, adds two problems. The socket has to live in an app group's container that both programs can reach. And access to a picked folder can't be sent as a path, so the app has to pass the host a bookmark made for it. Until then, an app that finds no host could run one in its own process and listen on the socket itself, which is step 5 again.
-- **Let the host read a layout.** Today only a client can open a pane. An agent that wants to show you a file, or a `noah open notes.md` command, has to ask the host, and the host can't act on bytes it doesn't understand. Moving PaneKit's model files to where NoahCore can import them fixes that, at the cost of making public what the views use from them. The host could then also check what a guest sends.
+- **Ship the host inside Mosaic.app.** `make install-host` suits the Mac you build on. To give Mosaic to anyone else, the host has to come with the app: put `mosaic-host` in the bundle and register it with `SMAppService.agent`. A sandboxed build, which the Mac App Store requires, adds two problems. The socket has to live in an app group's container that both programs can reach. And access to a picked folder can't be sent as a path, so the app has to pass the host a bookmark made for it. Until then, an app that finds no host could run one in its own process and listen on the socket itself, which is step 5 again.
+- **Let the host read a layout.** Today only a client can open a pane. An agent that wants to show you a file, or a `mosaic open notes.md` command, has to ask the host, and the host can't act on bytes it doesn't understand. Moving PaneKit's model files to where MosaicCore can import them fixes that, at the cost of making public what the views use from them. The host could then also check what a guest sends.
 - **Share settings.** Which viewer a kind of file opens in, and the Markdown theme, are still each device's own. The same revision scheme carries them: one more named document beside the layouts.
 - **Send less.** Every change sends a workspace's whole layout, histories included. Sending one tab, or leaving out history that hasn't changed, is the first thing to try if the phone feels slow over a relay.
 - **Carry on where you were.** Scroll position is each client's own. Sharing it per pane is what would make picking up the phone feel like the same page.

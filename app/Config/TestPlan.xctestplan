@@ -15,30 +15,30 @@
   "testTargets" : [
     {
       "target" : {
-        "containerPath" : "container:NoahKit",
-        "identifier" : "NoahKitTests",
-        "name" : "NoahKitTests"
+        "containerPath" : "container:MosaicKit",
+        "identifier" : "MosaicKitTests",
+        "name" : "MosaicKitTests"
       }
     },
     {
       "target" : {
-        "containerPath" : "container:NoahCore",
-        "identifier" : "NoahCoreTests",
-        "name" : "NoahCoreTests"
+        "containerPath" : "container:MosaicCore",
+        "identifier" : "MosaicCoreTests",
+        "name" : "MosaicCoreTests"
       }
     },
     {
       "target" : {
-        "containerPath" : "container:NoahKit",
+        "containerPath" : "container:MosaicKit",
         "identifier" : "PaneKitTests",
         "name" : "PaneKitTests"
       }
     },
     {
       "target" : {
-        "containerPath" : "container:NoahKit",
-        "identifier" : "NoahEditorTests",
-        "name" : "NoahEditorTests"
+        "containerPath" : "container:MosaicKit",
+        "identifier" : "MosaicEditorTests",
+        "name" : "MosaicEditorTests"
       }
     }
   ],

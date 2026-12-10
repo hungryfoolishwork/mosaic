@@ -1,6 +1,6 @@
 .DS_Store
 
-# Noah
+# Mosaic
 data/
 secrets/
 *.env*
@@ -11,4 +11,3 @@ secrets/
 .swiftpm/
 xcuserdata/
 DerivedData/
-

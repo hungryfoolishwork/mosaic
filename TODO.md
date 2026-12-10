@@ -25,5 +25,4 @@
 - Heat
 - Well
 - Vint
-- Mosaic
 - Scope

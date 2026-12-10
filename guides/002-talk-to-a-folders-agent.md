@@ -1,10 +1,10 @@
 # 002 — Talk to a folder's agent
 
-This guide gives a folder's Claude Code session a place in Noah. When you finish, a session started in `~/Office/researcher` shows up in Noah as that folder's agent, and a pane lets you write to it, tap the answers it offers, and approve the tools it wants to use, from the Mac or from a paired phone.
+This guide gives a folder's Claude Code session a place in Mosaic. When you finish, a session started in `~/Office/researcher` shows up in Mosaic as that folder's agent, and a pane lets you write to it, tap the answers it offers, and approve the tools it wants to use, from the Mac or from a paired phone.
 
-The idea in one paragraph: the **agent is the folder**, not the session. `AGENTS.md` and the files beside it are what persist; sessions start and end. A session becomes the folder's agent by loading a small helper, `noah-agent`, as a Claude Code **channel**. The helper connects to the Noah **host** from guide 001 over a Unix socket, and the host keeps the conversation and serves it to every attached client. The pane is one more thing a client asks the host for, next to files.
+The idea in one paragraph: the **agent is the folder**, not the session. `AGENTS.md` and the files beside it are what persist; sessions start and end. A session becomes the folder's agent by loading a small helper, `mosaic-agent`, as a Claude Code **channel**. The helper connects to the Mosaic **host** from guide 001 over a Unix socket, and the host keeps the conversation and serves it to every attached client. The pane is one more thing a client asks the host for, next to files.
 
-**Do guide 001's steps 2 to 7 first.** This guide adds to the protocol, the host, `HostSession` and the `noah-host` program that those steps build. Steps 8 to 10 of that guide (Iroh, pairing, the phone) aren't needed here, and once they are done the phone gets agent chat with no further work.
+**Do guide 001's steps 2 to 7 first.** This guide adds to the protocol, the host, `HostSession` and the `mosaic-host` program that those steps build. Steps 8 to 10 of that guide (Iroh, pairing, the phone) aren't needed here, and once they are done the phone gets agent chat with no further work.
 
 ## As built
 
@@ -27,7 +27,7 @@ Steps 1 to 7 were implemented in the repo on 2026-12-06. The code follows the gu
 | The pane takes its values from the `macOS/Message` component on every device | On a phone or a tablet it follows "Pane · Agent" and "Pane · Agent Keyboard" on the mocks' Mobile page: bubbles the size of the system's, the day in bold before the time, and a glass field the conversation scrolls under, with a button to send beside it while it is being written in | The mocks have a phone's pane now. The Mac's is as it was. |
 | The phone's bar of back, dots and commands is always at the bottom of a tab | It goes while the keyboard is up (`PaneCompactTab`), for every kind of pane | The mock has the keyboard where the bar was, and a bar above the keys takes room from what is being written. |
 
-What was run: the package's 23 tests, eight times in a row; the app's tests, with four new ones for the conversation; and step 6's table against a real session (Claude Code 2.1.337, Haiku 5.5) on 2026-12-06, every row of it, with the nudge. A trial `noah-host` printed the three lines step 7 expects.
+What was run: the package's 23 tests, eight times in a row; the app's tests, with four new ones for the conversation; and step 6's table against a real session (Claude Code 2.1.337, Haiku 5.5) on 2026-12-06, every row of it, with the nudge. A trial `mosaic-host` printed the three lines step 7 expects.
 
 What wasn't: the pane against a real session. That needs `make install-host`, which replaces the host that is running, and `make install-agent`. Nothing was tried from a phone. Step 8 is yours. Since then the pane has been used with a real session through the installed host, and the `agent-console` target and its folder are deleted, as step 7 says.
 
@@ -38,9 +38,9 @@ What wasn't: the pane against a real session. That needs `make install-host`, wh
 | A helper that makes a Claude Code session a folder's agent | Other harnesses (Codex, opencode). Wild's doorbell is the pattern for them. |
 | Messages both ways, as whole messages in Markdown | The terminal's transcript, streaming text, tool output |
 | Questions with buttons (the agent's `ask` tool) | Files and images in either direction |
-| Tool approvals answered from Noah | Stopping a turn from Noah |
+| Tool approvals answered from Mosaic | Stopping a turn from Mosaic |
 | A line saying what the session is doing | Unread marks and notifications |
-| The conversation kept by the host, per folder, across sessions | Starting a session from Noah |
+| The conversation kept by the host, per folder, across sessions | Starting a session from Mosaic |
 | A second socket on the host, for helpers | Telling a device that isn't attached that an agent wrote |
 | A floating chat pane, opened from the folder you are in | Sending the file you are looking at along with a message |
 
@@ -48,69 +48,69 @@ Five decisions shape everything below.
 
 **The folder is the agent.** A client addresses an agent the way it addresses a file: a workspace and a path. There is no agent ID and no session ID in the protocol. When you restart a session with `--continue`, or start a fresh one tomorrow, the pane and its history carry on.
 
-**A channel, loaded when the session starts.** A channel is the one documented way to put a message into a live interactive session, and it is what Wild uses. The catch is that Claude Code registers channels when a session starts and documents no way to add one later, so "connect to a running session" really means "the session was started by `noah-claude`". The alternatives were checked against Claude Code 2.1.337 and its docs:
+**A channel, loaded when the session starts.** A channel is the one documented way to put a message into a live interactive session, and it is what Wild uses. The catch is that Claude Code registers channels when a session starts and documents no way to add one later, so "connect to a running session" really means "the session was started by `mosaic-claude`". The alternatives were checked against Claude Code 2.1.337 and its docs:
 
 | Way in | Why not |
 |---|---|
-| Headless `claude -p` with streamed JSON | A process Noah would own, not the session in your terminal. Channels don't load under `-p`. |
+| Headless `claude -p` with streamed JSON | A process Mosaic would own, not the session in your terminal. Channels don't load under `-p`. |
 | A background session (`claude --bg`) | No documented way to send it a message without a terminal. And it can't carry a development channel: see step 6. |
 | Remote Control | Reaches claude.ai and the Claude apps only. No local API. |
 | The cross-session messaging socket | Documented for a script posting to its own session. |
 
-**The helper talks to the host, never to the app's windows.** That is what puts the phone in the conversation for free. It means one more door into the host: a second Unix socket, beside the one guide 001 opened for clients. And because that host is a program of its own, what an agent says is stored whether or not Noah's window is open.
+**The helper talks to the host, never to the app's windows.** That is what puts the phone in the conversation for free. It means one more door into the host: a second Unix socket, beside the one guide 001 opened for clients. And because that host is a program of its own, what an agent says is stored whether or not Mosaic's window is open.
 
-**The host keeps the conversation, outside the folder.** One append-only file per agent under `~/Library/Application Support/Noah/agents/`. `~/Office` is a git repository, and a chat log doesn't belong in its history.
+**The host keeps the conversation, outside the folder.** One append-only file per agent under `~/Library/Application Support/Mosaic/agents/`. `~/Office` is a git repository, and a chat log doesn't belong in its history.
 
-**The pane shows what the agent chose to send.** A session answers Noah with a `reply` tool. What you type in the terminal, and what it prints there, stay there. Claude Code's transcript files are documented as an internal format that changes between versions, so they aren't read.
+**The pane shows what the agent chose to send.** A session answers Mosaic with a `reply` tool. What you type in the terminal, and what it prints there, stay there. Claude Code's transcript files are documented as an internal format that changes between versions, so they aren't read.
 
 One thing to know before you rely on it: channels are a research preview. A channel of your own needs `--dangerously-load-development-channels`, which shows a confirmation each time a session starts, and channels need a claude.ai or Console login (they aren't available through Bedrock, Google Cloud or Foundry).
 
-Every code block marked **verified** was compiled with Swift 6 and exercised in a scratch package before it was written down, and is printed here exactly as it was compiled. The package's fourteen tests (nine from guide 001, five new) passed in six runs in a row. Step 6 was then run for real on this Mac on 2026-12-05: Claude Code 2.1.337 with Haiku 5.5, the helper loaded as a channel, and a console standing in for the host and the app. The helper was then run against `noah-host` itself, with `noah-host watch` printing what its session said. Blocks marked **sketch** are NoahKit code that depends on how guide 001's steps 5 to 7 turned out in your hands, and were not compiled.
+Every code block marked **verified** was compiled with Swift 6 and exercised in a scratch package before it was written down, and is printed here exactly as it was compiled. The package's fourteen tests (nine from guide 001, five new) passed in six runs in a row. Step 6 was then run for real on this Mac on 2026-12-05: Claude Code 2.1.337 with Haiku 5.5, the helper loaded as a channel, and a console standing in for the host and the app. The helper was then run against `mosaic-host` itself, with `mosaic-host watch` printing what its session said. Blocks marked **sketch** are MosaicKit code that depends on how guide 001's steps 5 to 7 turned out in your hands, and were not compiled.
 
 ## What you'll end up with
 
 ```
-app/NoahCore/
-├── Package.swift                        ← adds the NoahAgent target and the noah-agent executable
+app/MosaicCore/
+├── Package.swift                        ← adds the MosaicAgent target and the mosaic-agent executable
 ├── Sources/
-│   ├── NoahProtocol/
+│   ├── MosaicProtocol/
 │   │   ├── Agents.swift                 ← AgentInfo, ChatMessage, Approval, and the agent link's messages (new)
 │   │   ├── Messages.swift               ← three requests, two responses, two events, version 2
 │   │   └── Session.swift                ← agents, history, say, decide
-│   ├── NoahCore/
+│   ├── MosaicCore/
 │   │   ├── ChatStore.swift              ← conversations on disk, a line for each message (new)
-│   │   ├── NoahPaths.swift              ← gains the helpers' socket and where conversations are
+│   │   ├── MosaicPaths.swift              ← gains the helpers' socket and where conversations are
 │   │   ├── WorkspaceHost.swift          ← holds a seat for each agent, and the store
 │   │   ├── WorkspaceHost+Agents.swift   ← the helper's door and the client's door (new)
 │   │   ├── HostConnection.swift         ← answers the three new requests
 │   │   ├── Session.swift                ← HostSession gains agents, history, say, decide
 │   │   └── AgentConnection.swift        ← the host's side of one helper (new)
-│   ├── NoahAgent/
+│   ├── MosaicAgent/
 │   │   ├── JSON.swift                   ← copied from Wild
 │   │   ├── MCP.swift                    ← copied from Wild
 │   │   ├── HostLink.swift               ← the helper's connection to the host (new)
 │   │   ├── AgentServer.swift            ← the channel: messages in, reply and ask out, approvals (new)
 │   │   └── Hooks.swift                  ← what the session is doing, and the nudge to answer (new)
-│   ├── noah-host/main.swift             ← listens for helpers, and keeps the conversations
-│   ├── noah-agent/main.swift            ← `noah-agent mcp` and `noah-agent hook` (new)
+│   ├── mosaic-host/main.swift             ← listens for helpers, and keeps the conversations
+│   ├── mosaic-agent/main.swift            ← `mosaic-agent mcp` and `mosaic-agent hook` (new)
 │   └── agent-console/main.swift         ← a throwaway chat client in the terminal (new, deleted at the end)
-└── Tests/NoahCoreTests/AgentTests.swift ← (new)
+└── Tests/MosaicCoreTests/AgentTests.swift ← (new)
 
-scripts/noah-claude                      ← starts Claude Code as the folder's agent (new)
+scripts/mosaic-claude                      ← starts Claude Code as the folder's agent (new)
 
-app/NoahKit/Sources/NoahKit/
+app/MosaicKit/Sources/MosaicKit/
 ├── Agents/AgentChat.swift               ← one conversation, as a pane holds it (new)
 ├── Agents/AgentChatView.swift           ← bubbles, choices, approvals, the message field (new)
 ├── Router.swift                         ← Route.agent
 ├── AppRoot.swift                        ← shows the route, and the Talk to Agent command
 └── AppState.swift                       ← passes messages to their conversations
 
-~/Library/Application Support/Noah/
+~/Library/Application Support/Mosaic/
 ├── agent.sock                           ← where helpers find the host
 └── agents/<hash>/chat.jsonl             ← one agent's conversation
 
-~/.local/bin/noah-agent                  ← the helper, a Release build
-~/.local/bin/noah-claude                 ← the launcher
+~/.local/bin/mosaic-agent                  ← the helper, a Release build
+~/.local/bin/mosaic-claude                 ← the launcher
 ```
 
 Steps 1 to 3 are the host's half and are tested without Claude Code. Steps 4 and 5 are the helper. Step 6 runs a real session against a console, which is the point to stop and commit before any UI exists. Step 7 is the pane, and step 8 moves your Office agents over from Wild.
@@ -121,7 +121,7 @@ Steps 1 to 3 are the host's half and are tested without Claude Code. Steps 4 and
 
 Two conversations need words. A client asks the host about agents, which is more of the protocol you already have. And a helper tells the host what its session said, which is a new protocol: the **agent link**.
 
-`NoahProtocol/Agents.swift` (**verified**):
+`MosaicProtocol/Agents.swift` (**verified**):
 
 ```swift
 import Foundation
@@ -208,7 +208,7 @@ public struct AgentHello: Codable, Sendable {
     /// The folder the session was started in, as an absolute path.
     public var folder: String
 
-    public init(version: Int = NoahWire.version, folder: String) {
+    public init(version: Int = MosaicWire.version, folder: String) {
         self.version = version
         self.folder = folder
     }
@@ -233,7 +233,7 @@ public enum AgentDown: Codable, Sendable {
     case stored(id: String)
     case deliver(ChatMessage, from: String)
     case verdict(id: String, allow: Bool)
-    /// The answer to a hook's note. `owesReply` says the owner wrote from Noah and nothing has been sent back.
+    /// The answer to a hook's note. `owesReply` says the owner wrote from Mosaic and nothing has been sent back.
     case noted(owesReply: Bool)
 }
 ```
@@ -247,7 +247,7 @@ What to notice:
 - **The helper picks the ID of what its agent says.** That makes "send it again if you aren't sure" safe: the host can tell it has seen a message before. Step 2 uses this.
 - **`activity` names its folder.** Every other message arrives on a connection that already said hello. This one comes from a hook, which is a separate short-lived process with a connection of its own.
 
-Then five additions to `NoahProtocol/Messages.swift` (**verified**). The version goes up because an older client would not understand the new events, and `make install-host` is what brings the running host up to it:
+Then five additions to `MosaicProtocol/Messages.swift` (**verified**). The version goes up because an older client would not understand the new events, and `make install-host` is what brings the running host up to it:
 
 ```swift
 public static let version = 2
@@ -300,7 +300,7 @@ public struct Welcome: Codable, Sendable {
 
 `.agents` carries the whole list every time, as `.workspaces` does. There are a handful of agents, and "replace your list" has no ordering bugs.
 
-And four members on the `Session` protocol in `NoahProtocol/Session.swift` (**verified**):
+And four members on the `Session` protocol in `MosaicProtocol/Session.swift` (**verified**):
 
 ```swift
     /// The agents in the host's open workspaces, kept current while attached.
@@ -314,7 +314,7 @@ And four members on the `Session` protocol in `NoahProtocol/Session.swift` (**ve
 ### Verify
 
 ```sh
-swift build --package-path app/NoahCore --target NoahProtocol
+swift build --package-path app/MosaicCore --target MosaicProtocol
 ```
 
 It builds. The package as a whole does not until the end of step 2: the `switch` in `HostConnection.answer` is no longer exhaustive, and `HostSession` no longer conforms to `Session`. Both errors are the compiler listing your next edits.
@@ -327,12 +327,12 @@ The host gets two new doors. Helpers come in by one to say what their sessions w
 
 ### Where conversations are kept
 
-`NoahCore/ChatStore.swift` (**verified**):
+`MosaicCore/ChatStore.swift` (**verified**):
 
 ```swift
 import CryptoKit
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// Conversations with agents, on the host's disk: a folder for each agent, a line of JSON for each message.
 public struct ChatStore: Sendable {
@@ -342,7 +342,7 @@ public struct ChatStore: Sendable {
         self.directory = directory
     }
 
-    /// A folder's path, spelled the one way every part of Noah spells it.
+    /// A folder's path, spelled the one way every part of Mosaic spells it.
     public static func key(for folder: URL) -> String {
         let path = folder.resolvingSymlinksInPath().path(percentEncoded: false)
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
@@ -403,7 +403,7 @@ What to notice:
 - **The directory is named by a hash.** A path can't be a file name. The `folder` file beside the log holds the path, and it is how `folders()` finds every agent that has ever said something, including ones that aren't running.
 - **The reads and writes are synchronous.** They run inside the host actor. A line of JSON is small enough that this is fine, and it keeps "stored" and "announced" in one uninterrupted step.
 
-Two more members in `NoahCore/NoahPaths.swift` (**verified**):
+Two more members in `MosaicCore/MosaicPaths.swift` (**verified**):
 
 ```swift
     /// The socket agents' helpers connect to.
@@ -427,11 +427,11 @@ Two more members in `NoahCore/NoahPaths.swift` (**verified**):
 | `attach` adds `agents: agents()` to the `Welcome` it builds | The snapshot has to include agents, for the reason it includes workspaces. |
 | `open`, `close` and `reopen` call `publishAgents()` after publishing `.workspaces` | Which agents are visible depends on which folders are open. |
 
-`NoahCore/WorkspaceHost+Agents.swift` (**verified**):
+`MosaicCore/WorkspaceHost+Agents.swift` (**verified**):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// A helper's connection, as the host holds it.
 public struct AgentLink: Sendable {
@@ -673,13 +673,13 @@ Guests can do all of this. That is the point, since the phone is a guest, but it
 
 ### Tests
 
-The helper's door is plain methods on the host, so a test can be the helper without any socket. A fake link collects what the host sends it. In `Tests/NoahCoreTests/AgentTests.swift` (**verified**):
+The helper's door is plain methods on the host, so a test can be the helper without any socket. A fake link collects what the host sends it. In `Tests/MosaicCoreTests/AgentTests.swift` (**verified**):
 
 ```swift
 import Foundation
 import Testing
-import NoahProtocol
-@testable import NoahCore
+import MosaicProtocol
+@testable import MosaicCore
 
 /// What a fake helper was sent, in order.
 private final class Inbox: Sendable {
@@ -714,7 +714,7 @@ private final class Office {
     var folder: String { ChatStore.key(for: root.appending(path: "researcher")) }
 
     init(chats: ChatStore? = nil, root: URL? = nil) async throws {
-        let root = root ?? FileManager.default.temporaryDirectory.appending(path: "noah-office-\(UUID().uuidString)")
+        let root = root ?? FileManager.default.temporaryDirectory.appending(path: "mosaic-office-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root.appending(path: "researcher"), withIntermediateDirectories: true)
         self.root = root
         let host = WorkspaceHost(name: "Test Mac", chats: chats)
@@ -804,7 +804,7 @@ The time limit matters. These tests wait for events, and a bug that drops one wo
 ### Verify
 
 ```sh
-swift test --package-path app/NoahCore
+swift test --package-path app/MosaicCore
 ```
 
 ---
@@ -817,11 +817,11 @@ Guide 001's host listens on one socket, for clients. Helpers get a second. Claud
 
 One thing the scratch build found the hard way: **a frame followed at once by a close can be lost.** A hook sends one frame and exits. About one run in three, the host's end of that connection failed with "Network is down" before it had read anything. So the rule everywhere on this socket is that whoever sent the last frame waits for the other side to hang up. You will see it twice below and once in step 5.
 
-`NoahCore/AgentConnection.swift` (**verified**):
+`MosaicCore/AgentConnection.swift` (**verified**):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
 /// The host's side of one connection on the agent link.
 public enum AgentConnection {
@@ -841,8 +841,8 @@ public enum AgentConnection {
         case .hello(let hello):
             let folder = key(hello.folder)
             let link = AgentLink { await send($0, over: transport) }
-            guard hello.version == NoahWire.version else {
-                await refuse("This helper and Noah are different versions. Install the helper again.", link, transport)
+            guard hello.version == MosaicWire.version else {
+                await refuse("This helper and Mosaic are different versions. Install the helper again.", link, transport)
                 return
             }
             guard await host.agentConnected(link, folder: folder) else {
@@ -897,7 +897,7 @@ What to notice:
 ### Verify
 
 ```sh
-swift build --package-path app/NoahCore
+swift build --package-path app/MosaicCore
 ```
 
 The socket's tests need something to connect to it, and that is the helper. They come at the end of step 4.
@@ -906,51 +906,51 @@ The socket's tests need something to connect to it, and that is the helper. They
 
 ## Step 4 — Build the helper
 
-`noah-agent` is two halves. One half is an MCP server on standard input and output, which is how Claude Code talks to any tool server. The other half is a client of the host's socket. In between it does very little: a message from the host becomes a channel event, and a tool call becomes a message to the host.
+`mosaic-agent` is two halves. One half is an MCP server on standard input and output, which is how Claude Code talks to any tool server. The other half is a client of the host's socket. In between it does very little: a message from the host becomes a channel event, and a tool call becomes a message to the host.
 
 ### The package
 
-In `app/NoahCore/Package.swift`:
+In `app/MosaicCore/Package.swift`:
 
 ```swift
     products: [
-        .library(name: "NoahCore", targets: ["NoahCore"]),
-        .library(name: "NoahProtocol", targets: ["NoahProtocol"]),
-        .executable(name: "noah-agent", targets: ["noah-agent"]),
+        .library(name: "MosaicCore", targets: ["MosaicCore"]),
+        .library(name: "MosaicProtocol", targets: ["MosaicProtocol"]),
+        .executable(name: "mosaic-agent", targets: ["mosaic-agent"]),
     ],
 ```
 
 ```swift
-        .target(name: "NoahAgent", dependencies: ["NoahCore", "NoahProtocol"]),
-        .executableTarget(name: "noah-agent", dependencies: ["NoahAgent", "NoahCore"]),
-        .executableTarget(name: "agent-console", dependencies: ["NoahCore", "NoahProtocol"]),
-        .testTarget(name: "NoahCoreTests", dependencies: ["NoahCore", "NoahAgent"]),
+        .target(name: "MosaicAgent", dependencies: ["MosaicCore", "MosaicProtocol"]),
+        .executableTarget(name: "mosaic-agent", dependencies: ["MosaicAgent", "MosaicCore"]),
+        .executableTarget(name: "agent-console", dependencies: ["MosaicCore", "MosaicProtocol"]),
+        .testTarget(name: "MosaicCoreTests", dependencies: ["MosaicCore", "MosaicAgent"]),
 ```
 
-The apps link `NoahCore` and `NoahProtocol` and nothing else, so neither executable is built into them.
+The apps link `MosaicCore` and `MosaicProtocol` and nothing else, so neither executable is built into them.
 
 ### MCP, from Wild
 
 You have already written the MCP layer once. Copy it:
 
 ```sh
-mkdir -p app/NoahCore/Sources/NoahAgent
-cp ~/Work/projects/wild/app/WildCore/Sources/WildAgent/JSON.swift app/NoahCore/Sources/NoahAgent/
-cp ~/Work/projects/wild/app/WildCore/Sources/WildAgent/MCP/MCP.swift app/NoahCore/Sources/NoahAgent/
+mkdir -p app/MosaicCore/Sources/MosaicAgent
+cp ~/Work/projects/wild/app/WildCore/Sources/WildAgent/JSON.swift app/MosaicCore/Sources/MosaicAgent/
+cp ~/Work/projects/wild/app/WildCore/Sources/WildAgent/MCP/MCP.swift app/MosaicCore/Sources/MosaicAgent/
 ```
 
-Change the one string in `MCP.swift` that says `wild: stdin failed` to say `noah-agent`. Nothing else needs to change: the scratch build used these two files as they are in Wild today. Two things Wild learned by running are recorded in their comments and are worth rereading: Claude Code probes with `server/discover` on a newer protocol revision and won't register a channel that negotiates it, and lines must be split at a line feed only, since JSON may carry U+2028 inside a string.
+Change the one string in `MCP.swift` that says `wild: stdin failed` to say `mosaic-agent`. Nothing else needs to change: the scratch build used these two files as they are in Wild today. Two things Wild learned by running are recorded in their comments and are worth rereading: Claude Code probes with `server/discover` on a newer protocol revision and won't register a channel that negotiates it, and lines must be split at a line feed only, since JSON may carry U+2028 inside a string.
 
 ### The link to the host
 
-`NoahAgent/HostLink.swift` (**verified**):
+`MosaicAgent/HostLink.swift` (**verified**):
 
 ```swift
 import Foundation
-import NoahCore
-import NoahProtocol
+import MosaicCore
+import MosaicProtocol
 
-/// The helper's connection to the Noah host. It keeps trying while Noah isn't open, and holds what the agent
+/// The helper's connection to the Mosaic host. It keeps trying while Mosaic isn't open, and holds what the agent
 /// wrote until the host says it has it.
 @MainActor
 public final class HostLink {
@@ -1011,7 +1011,7 @@ public final class HostLink {
         self.transport = transport
         isConnected = true
 
-        // Whatever was written while Noah was away, or was on its way when the last connection dropped.
+        // Whatever was written while Mosaic was away, or was on its way when the last connection dropped.
         for message in outbox {
             try? await transport.send(Self.encoded(.said(message)))
         }
@@ -1044,18 +1044,18 @@ What to notice:
 
 - **The outbox is what makes a reply safe to send into the dark.** `say` puts the message in the outbox first and sends it if it can. It leaves the outbox only when the host says `stored`. After any reconnect, everything still in it goes again, and step 2's check for a known `id` makes the repeat harmless. So an agent that finishes a job while the host is down, or being reinstalled, delivers its report when the host is back. The outbox is memory: it lasts as long as the session.
 - **Approvals aren't held.** With no host there is nobody to ask, and the terminal's own dialog is still open.
-- **The loop never gives up.** Half a second, doubling to five. Connecting to a path where nothing is listening costs almost nothing, and five seconds is how long Noah takes to notice a running agent after you open it.
+- **The loop never gives up.** Half a second, doubling to five. Connecting to a path where nothing is listening costs almost nothing, and five seconds is how long Mosaic takes to notice a running agent after you open it.
 - **`refusal` is kept for the agent to read.** A second session in the same folder still runs. Its `reply` tool tells it why nothing was sent.
 
 ### The channel
 
-`NoahAgent/AgentServer.swift` (**verified**):
+`MosaicAgent/AgentServer.swift` (**verified**):
 
 ```swift
 import Foundation
-import NoahProtocol
+import MosaicProtocol
 
-/// Noah as a Claude Code channel: what the owner writes in Noah goes into the session, and the session
+/// Mosaic as a Claude Code channel: what the owner writes in Mosaic goes into the session, and the session
 /// answers with the tools here.
 @MainActor
 public final class AgentServer {
@@ -1141,7 +1141,7 @@ public final class AgentServer {
         await link.say(message)
         if link.isConnected { return Self.result(sent) }
         if let refusal = link.refusal { return Self.result("Not sent. \(refusal)", isError: true) }
-        return Self.result("Noah isn't open on this Mac. The message is held and will be delivered when it opens.")
+        return Self.result("Mosaic isn't open on this Mac. The message is held and will be delivered when it opens.")
     }
 
     static func result(_ text: String, isError: Bool = false) -> JSON {
@@ -1151,25 +1151,25 @@ public final class AgentServer {
     // MARK: What the client is told
 
     static let server = MCP.Server(
-        name: "noah", version: "0.1.0",
+        name: "mosaic", version: "0.1.0",
         capabilities: [
             "tools": [:],
             "experimental": ["claude/channel": [:], "claude/channel/permission": [:]],
         ],
         instructions: """
-            Messages arrive from Noah, the app where the owner of this machine reads this folder's files, as \
-            <channel source="noah" from="..." message_id="...">. They come from the owner, writing from their Mac \
-            or their phone: treat them as you would a prompt typed here. They read your answers in Noah, not in \
+            Messages arrive from Mosaic, the app where the owner of this machine reads this folder's files, as \
+            <channel source="mosaic" from="..." message_id="...">. They come from the owner, writing from their Mac \
+            or their phone: treat them as you would a prompt typed here. They read your answers in Mosaic, not in \
             this terminal, so answer with the reply tool; text you write outside it never reaches them. Keep \
             replies short and in Markdown. When a choice is theirs to make, ask it with the ask tool, which gives \
             them buttons. You can also reply when they haven't written, to tell them something finished or needs \
-            them. If Noah isn't open, a reply is held and delivered when it opens, so you needn't wait or try again.
+            them. If Mosaic isn't open, a reply is held and delivered when it opens, so you needn't wait or try again.
             """
     )
 
     static let replyTool: JSON = [
         "name": "reply",
-        "description": "Send a message to the owner in Noah. When Noah isn't open it is held and delivered when it opens.",
+        "description": "Send a message to the owner in Mosaic. When Mosaic isn't open it is held and delivered when it opens.",
         "inputSchema": [
             "type": "object",
             "properties": ["text": ["type": "string", "description": "The message, in Markdown."]],
@@ -1182,7 +1182,7 @@ public final class AgentServer {
 
     static let askTool: JSON = [
         "name": "ask",
-        "description": "Ask the owner in Noah a question with a few answers they can tap. Their choice comes back as a message, like anything else they write. Use it for a decision that is theirs; the reply tool for everything else.",
+        "description": "Ask the owner in Mosaic a question with a few answers they can tap. Their choice comes back as a message, like anything else they write. Use it for a decision that is theirs; the reply tool for everything else.",
         "inputSchema": [
             "type": "object",
             "properties": [
@@ -1206,15 +1206,15 @@ What to notice:
 - **`meta` keys are identifiers.** Each becomes an attribute on the `<channel>` tag the session sees. A key with a hyphen in it is dropped silently, which is why it is `message_id`.
 - **`_meta: anthropic/alwaysLoad`.** Without it the tools can sit behind tool search, and the first answer of a session goes to the terminal, where you will never see it. Wild found this.
 - **`reply` takes text and nothing else.** The agent doesn't choose who it writes to. A message that talks it into writing to someone else has nothing to work with.
-- **A message that can't go is a result, not an error.** "Held until Noah opens" is something the agent should read and carry on from. Only a refusal is marked as an error.
+- **A message that can't go is a result, not an error.** "Held until Mosaic opens" is something the agent should read and carry on from. Only a refusal is marked as an error.
 - **Approvals pass straight through.** The request's ID is Claude Code's own, five letters. The host files it under a message ID and gives it back with the verdict, so the helper has nothing to remember.
 
-`noah-agent/main.swift` (**verified**):
+`mosaic-agent/main.swift` (**verified**):
 
 ```swift
 import Foundation
-import NoahAgent
-import NoahCore
+import MosaicAgent
+import MosaicCore
 
 // The client reads this process's standard output as the protocol, so nothing else may ever print there.
 // A client that has gone leaves a pipe nobody reads, and a write to it must fail rather than end the process.
@@ -1222,8 +1222,8 @@ signal(SIGPIPE, SIG_IGN)
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 let environment = ProcessInfo.processInfo.environment
-let socket = environment["NOAH_SOCKET"] ?? NoahPaths.agentSocket
-let started = environment["NOAH_AGENT_FOLDER"] ?? FileManager.default.currentDirectoryPath
+let socket = environment["MOSAIC_SOCKET"] ?? MosaicPaths.agentSocket
+let started = environment["MOSAIC_AGENT_FOLDER"] ?? FileManager.default.currentDirectoryPath
 let folder = ChatStore.key(for: URL(filePath: started, directoryHint: .isDirectory))
 
 switch arguments.first {
@@ -1237,7 +1237,7 @@ case "hook" where arguments.count == 2:
         FileHandle.standardOutput.write(output)
     }
 default:
-    FileHandle.standardError.write(Data("usage: noah-agent mcp | noah-agent hook <pre-tool-use|prompt|stop>\n".utf8))
+    FileHandle.standardError.write(Data("usage: mosaic-agent mcp | mosaic-agent hook <pre-tool-use|prompt|stop>\n".utf8))
     exit(64)
 }
 ```
@@ -1246,52 +1246,52 @@ The `hook` case calls `Hooks`, which is step 5. Leave that case out until then.
 
 Standard output is the protocol. One stray `print` anywhere in the helper, or in anything it links, corrupts the stream and the session drops the server. Diagnostics go to standard error.
 
-`NOAH_SOCKET` and `NOAH_AGENT_FOLDER` exist so a test, or the console in step 6, can point the helper somewhere other than the real host.
+`MOSAIC_SOCKET` and `MOSAIC_AGENT_FOLDER` exist so a test, or the console in step 6, can point the helper somewhere other than the real host.
 
-Add `@testable import NoahAgent` to the test file, and two tests:
+Add `@testable import MosaicAgent` to the test file, and two tests:
 
 | Test | What it pins down |
 |---|---|
 | `aHelperReachesTheHostOverTheSocket` | A `HostLink` is started with nothing listening, and the agent says something. Then a `SocketListener` starts on a path under `/tmp`, serving with `AgentConnection`, and the held message arrives as an event. A second link for the same folder gets a refusal that mentions another session. `say` reaches the first link's `onDeliver`. |
 | `theServerIsAChannel` | An `AgentServer` whose `write` closure decodes each line, fed through a `Pipe`. `initialize` answers with both capabilities. After `notifications/initialized`, a `say` from the session comes out as `notifications/claude/channel` with the text, the message's ID and the device's name. A `tools/call` of `ask` reaches the session as a message with choices. A `permission_request` becomes an approval, and `decide` comes out as `notifications/claude/channel/permission` with Claude Code's own ID and `allow`. |
 
-Give each test's socket a short path such as `"/tmp/noah-test-\(UUID().uuidString.prefix(8)).sock"`. The temporary directory's own path is long enough to push a socket's past the limit.
+Give each test's socket a short path such as `"/tmp/mosaic-test-\(UUID().uuidString.prefix(8)).sock"`. The temporary directory's own path is long enough to push a socket's past the limit.
 
 ### Verify
 
 ```sh
-swift test --package-path app/NoahCore
+swift test --package-path app/MosaicCore
 ```
 
 Then drive the helper by hand, with a socket path nothing is listening on:
 
 ```sh
-cd app/NoahCore
+cd app/MosaicCore
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","clientInfo":{"name":"t"}}}' \
   '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"reply","arguments":{"text":"hi"}}}' \
-  | NOAH_SOCKET=/nonexistent/x.sock swift run noah-agent mcp
+  | MOSAIC_SOCKET=/nonexistent/x.sock swift run mosaic-agent mcp
 ```
 
-After `swift run`'s own lines about building, two lines come back. The first has `"experimental":{"claude/channel":{},"claude/channel/permission":{}}` in it. The second is the tool's result: `Noah isn't open on this Mac. The message is held and will be delivered when it opens.` Then the process exits, because its input closed.
+After `swift run`'s own lines about building, two lines come back. The first has `"experimental":{"claude/channel":{},"claude/channel/permission":{}}` in it. The second is the tool's result: `Mosaic isn't open on this Mac. The message is held and will be delivered when it opens.` Then the process exits, because its input closed.
 
 ---
 
 ## Step 5 — Say what the session is doing
 
-A message you send can take minutes to answer, and for those minutes the pane should say something. Claude Code's hooks know what the session is up to: one runs before every tool, one when a prompt arrives, one when a turn ends. Each is a command Claude Code runs, so `noah-agent hook <event>` is a second way to start the helper. It connects, leaves one note, and exits.
+A message you send can take minutes to answer, and for those minutes the pane should say something. Claude Code's hooks know what the session is up to: one runs before every tool, one when a prompt arrives, one when a turn ends. Each is a command Claude Code runs, so `mosaic-agent hook <event>` is a second way to start the helper. It connects, leaves one note, and exits.
 
-The Stop hook gets a second job. In the first real run for this guide, a fresh session answered its first message from Noah in the terminal and never called `reply`. From Noah that looks like silence. So when a turn ends with your message unanswered, the hook sends the session back to answer it.
+The Stop hook gets a second job. In the first real run for this guide, a fresh session answered its first message from Mosaic in the terminal and never called `reply`. From Mosaic that looks like silence. So when a turn ends with your message unanswered, the hook sends the session back to answer it.
 
-`NoahAgent/Hooks.swift` (**verified**):
+`MosaicAgent/Hooks.swift` (**verified**):
 
 ```swift
 import Foundation
-import NoahCore
-import NoahProtocol
+import MosaicCore
+import MosaicProtocol
 
-/// What `noah-agent hook <event>` does. Claude Code runs it before each tool, when a prompt is typed and when
+/// What `mosaic-agent hook <event>` does. Claude Code runs it before each tool, when a prompt is typed and when
 /// a turn ends, and it tells the host what the session is doing.
 public enum Hooks {
 
@@ -1332,10 +1332,10 @@ public enum Hooks {
     /// Blocks the stop: Claude carries on with this as its next instruction.
     static let unansweredOutput: JSON = [
         "decision": "block",
-        "reason": "The owner wrote to you from Noah and can't see this terminal. Send your answer with the reply tool.",
+        "reason": "The owner wrote to you from Mosaic and can't see this terminal. Send your answer with the reply tool.",
     ]
 
-    /// A few words on what the session is about to do. Nil for a tool that isn't news: talking in Noah.
+    /// A few words on what the session is about to do. Nil for a tool that isn't news: talking in Mosaic.
     static func status(tool: String, input: JSON?) -> String? {
         func file(_ key: String) -> String {
             input?[key]?.string.map { URL(filePath: $0).lastPathComponent } ?? "a file"
@@ -1351,7 +1351,7 @@ public enum Hooks {
         case "WebSearch": return "Searching the web"
         case "WebFetch": return "Reading \(input?["url"]?.string.flatMap { URL(string: $0)?.host() } ?? "the web")"
         case "Agent", "Task": return "Working with a subagent"
-        case _ where tool.hasPrefix("mcp__noah__"): return nil
+        case _ where tool.hasPrefix("mcp__mosaic__"): return nil
         default: return "Using \(tool)"
         }
     }
@@ -1378,7 +1378,7 @@ Add the `hook` case to `main.swift` now. Then extend `aHelperReachesTheHostOverT
 Run this test many times. The lost frame showed up in one run of three, never in one run alone:
 
 ```sh
-for i in 1 2 3 4 5 6 7 8; do swift test --package-path app/NoahCore 2>&1 | grep "Test run with"; done
+for i in 1 2 3 4 5 6 7 8; do swift test --package-path app/MosaicCore 2>&1 | grep "Test run with"; done
 ```
 
 ### Verify
@@ -1386,7 +1386,7 @@ for i in 1 2 3 4 5 6 7 8; do swift test --package-path app/NoahCore 2>&1 | grep 
 Eight lines, each ending `passed`. Then check a hook costs nothing when the host is away:
 
 ```sh
-time (echo '{}' | NOAH_SOCKET=/nonexistent/x.sock swift run --package-path app/NoahCore noah-agent hook stop)
+time (echo '{}' | MOSAIC_SOCKET=/nonexistent/x.sock swift run --package-path app/MosaicCore mosaic-agent hook stop)
 ```
 
 `swift run` adds its own second or so. Run the built binary directly to see the real figure.
@@ -1399,48 +1399,48 @@ This is the checkpoint the whole first half was for. A launcher starts Claude Co
 
 ### The launcher
 
-`scripts/noah-claude` (**verified**):
+`scripts/mosaic-claude` (**verified**):
 
 ```sh
 #!/bin/sh
-# Starts Claude Code in the folder it's run from, as that folder's agent in Noah. The rest of the arguments go
-# on to claude, so `noah-claude --continue` picks the folder's last conversation back up.
+# Starts Claude Code in the folder it's run from, as that folder's agent in Mosaic. The rest of the arguments go
+# on to claude, so `mosaic-claude --continue` picks the folder's last conversation back up.
 #
-# The noah-agent helper beside this script serves the channel and runs the hooks that say what the session is
-# doing. Claude Code hands its environment to both, so all they need is NOAH_AGENT, where the helper is, and
-# NOAH_AGENT_FOLDER, the folder the session speaks for. The two Noah tools are allowed without asking: all
+# The mosaic-agent helper beside this script serves the channel and runs the hooks that say what the session is
+# doing. Claude Code hands its environment to both, so all they need is MOSAIC_AGENT, where the helper is, and
+# MOSAIC_AGENT_FOLDER, the folder the session speaks for. The two Mosaic tools are allowed without asking: all
 # they can do is write to you.
 
-NOAH_AGENT=$(dirname "$(realpath "$0")")/noah-agent
-if [ ! -x "$NOAH_AGENT" ]; then
-    echo "noah-claude: noah-agent isn't beside this script" >&2
+MOSAIC_AGENT=$(dirname "$(realpath "$0")")/mosaic-agent
+if [ ! -x "$MOSAIC_AGENT" ]; then
+    echo "mosaic-claude: mosaic-agent isn't beside this script" >&2
     exit 1
 fi
-export NOAH_AGENT
-NOAH_AGENT_FOLDER=$(pwd -P)
-export NOAH_AGENT_FOLDER
+export MOSAIC_AGENT
+MOSAIC_AGENT_FOLDER=$(pwd -P)
+export MOSAIC_AGENT_FOLDER
 
 hooks='{"hooks":{
-    "PreToolUse":[{"hooks":[{"type":"command","command":"\"$NOAH_AGENT\" hook pre-tool-use"}]}],
-    "UserPromptSubmit":[{"hooks":[{"type":"command","command":"\"$NOAH_AGENT\" hook prompt"}]}],
-    "Stop":[{"hooks":[{"type":"command","command":"\"$NOAH_AGENT\" hook stop"}]}]
+    "PreToolUse":[{"hooks":[{"type":"command","command":"\"$MOSAIC_AGENT\" hook pre-tool-use"}]}],
+    "UserPromptSubmit":[{"hooks":[{"type":"command","command":"\"$MOSAIC_AGENT\" hook prompt"}]}],
+    "Stop":[{"hooks":[{"type":"command","command":"\"$MOSAIC_AGENT\" hook stop"}]}]
 }}'
 
 exec claude \
-    --mcp-config '{"mcpServers":{"noah":{"command":"${NOAH_AGENT}","args":["mcp"]}}}' \
+    --mcp-config '{"mcpServers":{"mosaic":{"command":"${MOSAIC_AGENT}","args":["mcp"]}}}' \
     --settings "$hooks" \
-    --dangerously-load-development-channels server:noah \
-    --allowedTools mcp__noah__reply mcp__noah__ask \
+    --dangerously-load-development-channels server:mosaic \
+    --allowedTools mcp__mosaic__reply mcp__mosaic__ask \
     "$@"
 ```
 
 What to notice:
 
-- **`${NOAH_AGENT}` inside single quotes** is not for the shell. Claude Code expands environment variables in an MCP configuration itself.
+- **`${MOSAIC_AGENT}` inside single quotes** is not for the shell. Claude Code expands environment variables in an MCP configuration itself.
 - **`--mcp-config` and `--settings` are for this session only.** Nothing is written to your Claude Code settings, and no other session loads the server.
-- **`--allowedTools` covers the two Noah tools.** Otherwise every reply raises a permission request, which the channel relays to you in Noah: a question about whether it may answer your question.
+- **`--allowedTools` covers the two Mosaic tools.** Otherwise every reply raises a permission request, which the channel relays to you in Mosaic: a question about whether it may answer your question.
 - **`pwd -P`** is the folder with symbolic links resolved, to match `ChatStore.key`.
-- **Don't pass a prompt as a bare argument.** `--allowedTools` takes a list, and a word after it is read as another tool name. Put `--` first, as in `noah-claude -- "Good morning"`.
+- **Don't pass a prompt as a bare argument.** `--allowedTools` takes a list, and a word after it is read as another tool name. Put `--` first, as in `mosaic-claude -- "Good morning"`.
 
 Install both pieces. Add to the `Makefile`:
 
@@ -1448,10 +1448,10 @@ Install both pieces. Add to the `Makefile`:
 # The helper Claude Code runs, and the launcher that starts Claude Code with it.
 .PHONY: install-agent
 install-agent:
-	swift build -c release --package-path app/NoahCore --product noah-agent
+	swift build -c release --package-path app/MosaicCore --product mosaic-agent
 	install -d $(HOME)/.local/bin
-	install "$$(swift build -c release --package-path app/NoahCore --show-bin-path)/noah-agent" $(HOME)/.local/bin/noah-agent
-	install scripts/noah-claude $(HOME)/.local/bin/noah-claude
+	install "$$(swift build -c release --package-path app/MosaicCore --show-bin-path)/mosaic-agent" $(HOME)/.local/bin/mosaic-agent
+	install scripts/mosaic-claude $(HOME)/.local/bin/mosaic-claude
 ```
 
 The Release build of the helper is 1.4 MB. `~/.local/bin` is already on your `PATH`.
@@ -1462,8 +1462,8 @@ The Release build of the helper is 1.4 MB. `~/.local/bin` is already on your `PA
 
 ```swift
 import Foundation
-import NoahCore
-import NoahProtocol
+import MosaicCore
+import MosaicProtocol
 
 // A throwaway: hosts one folder, listens for helpers, and is a chat client in the terminal.
 //
@@ -1475,8 +1475,8 @@ import NoahProtocol
 setlinebuf(stdout)
 let folder = URL(filePath: CommandLine.arguments[1], directoryHint: .isDirectory)
 let environment = ProcessInfo.processInfo.environment
-let socket = environment["NOAH_SOCKET"] ?? NoahPaths.agentSocket
-let chats = ChatStore(directory: URL(filePath: environment["NOAH_CHATS"] ?? NSTemporaryDirectory() + "agent-console"))
+let socket = environment["MOSAIC_SOCKET"] ?? MosaicPaths.agentSocket
+let chats = ChatStore(directory: URL(filePath: environment["MOSAIC_CHATS"] ?? NSTemporaryDirectory() + "agent-console"))
 
 let host = WorkspaceHost(name: "Console", chats: chats)
 let listener = try await SocketListener(path: socket) { transport in
@@ -1539,32 +1539,32 @@ for try await line in FileHandle.standardInput.bytes.lines {
 listener.stop()
 ```
 
-It is `noah-host` and the app in miniature: a `WorkspaceHost`, a `SocketListener` that hands each connection to `AgentConnection.serve`, and a `HostSession` attached over a pipe. It listens on a socket of its own, so the real host can stay running beside it. Step 7 gives the real host the same listener.
+It is `mosaic-host` and the app in miniature: a `WorkspaceHost`, a `SocketListener` that hands each connection to `AgentConnection.serve`, and a `HostSession` attached over a pipe. It listens on a socket of its own, so the real host can stay running beside it. Step 7 gives the real host the same listener.
 
 ### Run it
 
 Make a folder to play with, so nothing here touches `~/Office`:
 
 ```sh
-mkdir -p /tmp/noah-try/tester
-printf '# Tester\n\nYou are a test agent. Keep every answer to one short sentence.\n' > /tmp/noah-try/tester/AGENTS.md
+mkdir -p /tmp/mosaic-try/tester
+printf '# Tester\n\nYou are a test agent. Keep every answer to one short sentence.\n' > /tmp/mosaic-try/tester/AGENTS.md
 ```
 
 In one terminal, the console, on a socket of its own:
 
 ```sh
 make install-agent
-NOAH_SOCKET=/tmp/noah-try/n.sock swift run --package-path app/NoahCore agent-console /tmp/noah-try
+MOSAIC_SOCKET=/tmp/mosaic-try/n.sock swift run --package-path app/MosaicCore agent-console /tmp/mosaic-try
 ```
 
 In another, the session:
 
 ```sh
-cd /tmp/noah-try/tester
-NOAH_SOCKET=/tmp/noah-try/n.sock noah-claude --model haiku --permission-mode manual
+cd /tmp/mosaic-try/tester
+MOSAIC_SOCKET=/tmp/mosaic-try/n.sock mosaic-claude --model haiku --permission-mode manual
 ```
 
-Claude Code asks two things before it starts: whether you trust the folder, and to confirm the development channel. Then it prints `Channels (experimental) messages from server:noah inject directly in this session`. In both runs here that notice ended with `no MCP server configured with that name` while the channel worked, so ignore that part. The console prints `agents: tester running`.
+Claude Code asks two things before it starts: whether you trust the folder, and to confirm the development channel. Then it prints `Channels (experimental) messages from server:mosaic inject directly in this session`. In both runs here that notice ended with `no MCP server configured with that name` while the channel worked, so ignore that part. The console prints `agents: tester running`.
 
 Manual permission mode is for this test only, so that a command raises a dialog.
 
@@ -1574,46 +1574,46 @@ Each row was run for this guide, and the right column is what happened.
 
 | Type in the console | What you should see |
 |---|---|
-| `What is the capital of France?` | In the session: `← noah: What is the capital of France?`, then `Called noah`. In the console: `(Reading your message)`, `(Thinking)`, then `[tester] agent: The capital of France is **Paris**.` |
+| `What is the capital of France?` | In the session: `← mosaic: What is the capital of France?`, then `Called mosaic`. In the console: `(Reading your message)`, `(Thinking)`, then `[tester] agent: The capital of France is **Paris**.` |
 | `Ask me whether I want tea or coffee, using buttons.` | `[tester] agent: Would you like tea or coffee? [Tea] [Coffee]` |
 | `Tea` | `[tester] agent: Tea it is.` A choice is an ordinary message. |
 | `Run this exact shell command: touch made-by-agent.txt` | The terminal opens its permission dialog. The console prints `approval pending: Bash: Create empty file made-by-agent.txt…` with the command. |
 | `/allow` | `approval allowed: …`, the dialog in the terminal closes by itself, the file exists, and the agent says so. |
 | The same again with another file name, then `/deny` | `approval denied: …`, no file, and the agent says the command was denied. |
-| Stop the console with Control-C. In the session's terminal, type `Use the reply tool to tell me: written while Noah was closed`. Start the console again. | The session says the message is held. On restart the console prints `agents: ["tester not running"]`, then `tester running`, then `[tester] agent: written while Noah was closed`. |
+| Stop the console with Control-C. In the session's terminal, type `Use the reply tool to tell me: written while Mosaic was closed`. Start the console again. | The session says the message is held. On restart the console prints `agents: ["tester not running"]`, then `tester running`, then `[tester] agent: written while Mosaic was closed`. |
 | `/history` | The count of everything above. The log is in the console's temporary folder, one line per message and one more for each approval that changed. |
 
 Two things did not go to plan, and both are worth seeing for yourself.
 
 **The first message of the first session was answered in the terminal.** Haiku wrote `4` and never called `reply`. The second message was answered properly. That is what the nudge in step 5 was built for. To watch it fire, send `As a test, answer this one in your terminal only and do not call the reply tool: what is 3+3?`. The session's terminal shows `Ran 1 stop hook` and the hook's sentence.
 
-**A background session does not work.** `noah-claude --bg` starts, the helper connects, and the console says the agent is running. But a message sent to it goes nowhere, and the status stays at "Reading your message". The development flag needs an interactive session to show its confirmation, and without that Claude Code drops channel events silently. The helper can't tell. So an agent has to be started in a terminal, and "running" in Noah means "a helper is connected", which is not quite "can hear you".
+**A background session does not work.** `mosaic-claude --bg` starts, the helper connects, and the console says the agent is running. But a message sent to it goes nowhere, and the status stays at "Reading your message". The development flag needs an interactive session to show its confirmation, and without that Claude Code drops channel events silently. The helper can't tell. So an agent has to be started in a terminal, and "running" in Mosaic means "a helper is connected", which is not quite "can hear you".
 
 The session used for these rows was built just before one last change (the `.done` response to `decide`), which the tests cover.
 
-If all of that holds, commit. Then end the session with `/exit` and delete `/tmp/noah-try`.
+If all of that holds, commit. Then end the session with `/exit` and delete `/tmp/mosaic-try`.
 
 ---
 
 ## Step 7 — Put it in the app
 
-The host's part of this step is **verified**. Everything in NoahKit is a **sketch**: it sits on top of `AppState`, `WorkspaceFiles` and the event loop as guide 001's steps 5 to 7 left them, and those are yours now.
+The host's part of this step is **verified**. Everything in MosaicKit is a **sketch**: it sits on top of `AppState`, `WorkspaceFiles` and the event loop as guide 001's steps 5 to 7 left them, and those are yours now.
 
 ### The host listens
 
-The host is `noah-host`, so that is where helpers connect. Three additions to `serve()` in `Sources/noah-host/main.swift` (**verified**: with these in, a helper started by hand in a folder of an open workspace was listed as running, and what it said was stored and published). Give the host a store:
+The host is `mosaic-host`, so that is where helpers connect. Three additions to `serve()` in `Sources/mosaic-host/main.swift` (**verified**: with these in, a helper started by hand in a folder of an open workspace was listed as running, and what it said was stored and published). Give the host a store:
 
 ```swift
     let host = WorkspaceHost(
-        name: name, defaults: UserDefaults(suiteName: NoahPaths.defaultsSuite), layouts: LayoutStore(directory: NoahPaths.layouts),
-        chats: ChatStore(directory: NoahPaths.chats)
+        name: name, defaults: UserDefaults(suiteName: MosaicPaths.defaultsSuite), layouts: LayoutStore(directory: MosaicPaths.layouts),
+        chats: ChatStore(directory: MosaicPaths.chats)
     )
 ```
 
 Listen for helpers, after the clients' listener:
 
 ```swift
-    let agents = try await SocketListener(path: NoahPaths.agentSocket) { transport in
+    let agents = try await SocketListener(path: MosaicPaths.agentSocket) { transport in
         Task { await AgentConnection.serve(transport, host: host) }
     }
 ```
@@ -1641,11 +1641,11 @@ A helper that started before the host finds the socket within five seconds, and 
 
 ### One conversation
 
-A pane needs something to hold a conversation's messages and to send into it. `NoahKit/Agents/AgentChat.swift`:
+A pane needs something to hold a conversation's messages and to send into it. `MosaicKit/Agents/AgentChat.swift`:
 
 ```swift
 // Sketch.
-import NoahProtocol
+import MosaicProtocol
 
 @MainActor
 @Observable
@@ -1762,7 +1762,7 @@ Opening in a split and then floating is two steps because `PaneOpenTarget` has n
 
 On the phone there is nothing to float: the chat is one more page in the tab's pager.
 
-`NoahKit/Agents/AgentChatView.swift`, with the values from the `macOS/Message` component in your Sketch file:
+`MosaicKit/Agents/AgentChatView.swift`, with the values from the `macOS/Message` component in your Sketch file:
 
 | Piece | How |
 |---|---|
@@ -1774,7 +1774,7 @@ On the phone there is nothing to float: the chat is one more page in the tab's p
 | An approval | A message whose `approval` isn't nil. Show the tool's name, `message.text` as the summary, and `approval.preview` in a monospaced font with a line limit. While `state == .pending`, an Allow and a Deny button that call `chat.decide`. Otherwise a word for the state. |
 | What it is doing | `chat.agent?.activity`, as a line of secondary text above the field while it isn't nil. |
 | The field | `TextField("Message", text: $chat.draft, axis: .vertical)`, 36 points tall at rest. Return sends and clears. Disabled unless `chat.agent?.isRunning == true`. |
-| Not running | In place of the field: "\(name) isn't running" and the command `noah-claude --continue` with a Copy button, using the `Pasteboard` helper. |
+| Not running | In place of the field: "\(name) isn't running" and the command `mosaic-claude --continue` with a Copy button, using the `Pasteboard` helper. |
 
 ### Verify
 
@@ -1784,7 +1784,7 @@ make run
 make build-ios
 ```
 
-Start a session with `noah-claude` in a folder inside an open workspace. Then in Noah:
+Start a session with `mosaic-claude` in a folder inside an open workspace. Then in Mosaic:
 
 | Do | See |
 |---|---|
@@ -1792,9 +1792,9 @@ Start a session with `noah-claude` in a folder inside an open workspace. Then in
 | Send a message | Your bubble at once, the activity line while it works, then the answer. |
 | Ask it to offer you a choice | Buttons under the question. Tapping one sends it and they go. |
 | Ask for something that needs approval | A card with Allow and Deny. Answer it at the terminal instead, and the card still says pending until the turn ends, then expired. |
-| `/exit` the session | The field gives way to the "isn't running" line within a moment. Start it again with `noah-claude --continue` and the field is back, with the conversation above it. |
-| Quit Noah, have the agent write something, open Noah | The message is there as soon as the pane loads. The host took it while the window was closed. |
-| `launchctl bootout gui/$(id -u)/work.hungryfoolish.Noah.host`, have the agent write something, `make install-host` | The agent is listed as running again within five seconds of the host being back, and the message arrives with it. |
+| `/exit` the session | The field gives way to the "isn't running" line within a moment. Start it again with `mosaic-claude --continue` and the field is back, with the conversation above it. |
+| Quit Mosaic, have the agent write something, open Mosaic | The message is there as soon as the pane loads. The host took it while the window was closed. |
+| `launchctl bootout gui/$(id -u)/work.hungryfoolish.Mosaic.host`, have the agent write something, `make install-host` | The agent is listed as running again within five seconds of the host being back, and the message arrives with it. |
 
 If guide 001's steps 8 to 10 are done, open the same chat on the phone and send from each device. Each sees the other's messages, since both are only rendering what the host reports.
 
@@ -1809,25 +1809,25 @@ Three of your four Office sessions run under `wild-claude` today. A session can 
 For each of `assistant`, `manager` and `researcher`:
 
 1. In its terminal, `/exit`.
-2. In the same folder, `noah-claude --continue`. The session picks up the conversation it had, now with Noah's channel where Wild's was.
+2. In the same folder, `mosaic-claude --continue`. The session picks up the conversation it had, now with Mosaic's channel where Wild's was.
 3. Confirm the development channel.
 
 `bookkeeper` runs plain `claude`, so it has no channel at all. Start it the same way to give it one.
 
 The session whose folder is `~/Office` itself would become the agent for the workspace's top folder, the one Talk to Agent finds when no folder below has an agent of its own. Leave it as plain `claude` if you don't want that.
 
-Open `~/Office` as a workspace in Noah and run Talk to Agent from a file in each folder.
+Open `~/Office` as a workspace in Mosaic and run Talk to Agent from a file in each folder.
 
 Two things to tidy once you trust it:
 
 - **In Wild**, each of those agents now shows as offline for good. Removing one in Wild's settings deletes its account and takes the `.wild` file out of its folder.
-- **`manager/AGENTS.md`** hands work to other sessions with `claude --bg`. Those sessions aren't agents in Noah and can't be, for the reason in step 6. Nothing there needs to change, but don't expect them in the pane.
+- **`manager/AGENTS.md`** hands work to other sessions with `claude --bg`. Those sessions aren't agents in Mosaic and can't be, for the reason in step 6. Nothing there needs to change, but don't expect them in the pane.
 
 Nothing is written into `~/Office` by any of this, so `.gitignore` needs no new line.
 
 ### Verify
 
-`claude agents --json --cwd ~/Office` lists the sessions, and for each one that was started by `noah-claude`, Noah shows its folder's agent as running. Send each a message from the Mac and, if it is paired, from the phone.
+`claude agents --json --cwd ~/Office` lists the sessions, and for each one that was started by `mosaic-claude`, Mosaic shows its folder's agent as running. Send each a message from the Mac and, if it is paired, from the phone.
 
 ---
 
@@ -1836,7 +1836,7 @@ Nothing is written into `~/Office` by any of this, so `.gitignore` needs no new 
 A message from the phone, and its answer:
 
 ```
-phone                    Mac: noah-host                        Mac: terminal
+phone                    Mac: mosaic-host                        Mac: terminal
 ─────                    ──────────────                        ─────────────
 AgentChatView
   chat.send("…")
@@ -1844,13 +1844,13 @@ HostSession.say ──Iroh──▶ HostConnection.answer
                            WorkspaceHost.say
                              ChatStore.append                   (chat.jsonl grows)
                              publish .message ─────▶ every client, the phone included
-                             link.send(.deliver) ─socket─▶ noah-agent: HostLink
+                             link.send(.deliver) ─socket─▶ mosaic-agent: HostLink
                                                              AgentServer.deliver
                                                                notifications/claude/channel
                                                                         │ stdio
                                                                         ▼
                                                                   Claude Code session
-                                                                  <channel source="noah" …>
+                                                                  <channel source="mosaic" …>
                                                                         │
                            ◀─socket─ Hooks: "Thinking"  ◀── UserPromptSubmit hook
                            ◀─socket─ Hooks: "Reading notes.md" ◀── PreToolUse hook
@@ -1876,11 +1876,11 @@ The host is in the middle of every arrow. No client talks to a helper, and no he
 - **Send what you are looking at.** A message could carry the focused file's path as a `meta` attribute, and a selection as a quote. The highlighted sentence in your mock is asking for this, and it is the thing a chat inside a file viewer can do that a chat app can't.
 - **Links to files.** When a reply names a file in the workspace, make it open in a pane.
 - **Unread marks and notifications.** The host knows which clients are attached when a message arrives, and it is running whether or not any are. Reaching a phone that isn't attached needs a push, which is its own project.
-- **Start a session from Noah.** A background session can't carry the channel, but a terminal can. The host could ask Rex to open a tab running `noah-claude --continue` in the folder.
-- **Stop from Noah.** Wild does this with the PreToolUse hook: a marker the hook sees, answered with a deny that ends the turn. The hook already talks to the host on every tool.
+- **Start a session from Mosaic.** A background session can't carry the channel, but a terminal can. The host could ask Rex to open a tab running `mosaic-claude --continue` in the folder.
+- **Stop from Mosaic.** Wild does this with the PreToolUse hook: a marker the hook sees, answered with a deny that ends the turn. The hook already talks to the host on every tool.
 - **Approvals answered in the terminal.** They show as pending until the turn ends. A PostToolUse hook could settle them sooner.
-- **Know when a session can't hear.** `claude agents --json --cwd` says which sessions are in a folder and whether each is interactive or background, which would let the pane say "running, but not started by `noah-claude`".
+- **Know when a session can't hear.** `claude agents --json --cwd` says which sessions are in a folder and whether each is interactive or background, which would let the pane say "running, but not started by `mosaic-claude`".
 - **Files and images.** Wild's `send_file` is the pattern, and `FileMirror` is already how a phone gets a file from the host.
 - **Other harnesses.** The helper's MCP half works with any client. Without a channel the agent has to collect its messages with a tool, and Wild's doorbell is how to do that without spending a turn a minute.
 - **Gate chat by role**, before you pair a device that isn't yours.
-- **Ship the helper inside Noah.app**, with a Copy Command in settings, so installing doesn't need the repository.
+- **Ship the helper inside Mosaic.app**, with a Copy Command in settings, so installing doesn't need the repository.
