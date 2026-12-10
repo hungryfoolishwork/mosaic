@@ -869,5 +869,35 @@ import Testing
         #expect(notes.selectedRange() == NSRange(location: 0, length: 0))
         #expect(clip.bounds.origin.y == scrolled)
     }
+
+    @Test func vimModeMakesKeysCommandsInAFileAndColonShowsThePalette() async throws {
+        let hosted = try await host()
+        let text = try await hosted.waitForEditor(showing: "one")
+        try await hosted.waitForCaret(in: text)
+
+        hosted.state.vimMode = true
+        try await Task.sleep(for: .milliseconds(100))
+        // A line is deleted, and nothing is typed.
+        try await hosted.type("dd")
+        #expect(text.string == "two\n")
+        try await hosted.waitForDisk("notes.txt", toBe: "two\n")
+
+        // Typing, after `i`, is as it is without Vim, until Escape.
+        try await hosted.type("izero ")
+        try await hosted.press(53)
+        try await hosted.type("x")
+        #expect(text.string == "zerotwo\n")
+
+        try await hosted.type(":")
+        #expect(hosted.panes.isPalettePresented)
+        #expect(text.string == "zerotwo\n")
+        hosted.panes.togglePalette()
+        try await hosted.waitForCaret(in: text)
+
+        hosted.state.vimMode = false
+        try await Task.sleep(for: .milliseconds(100))
+        try await hosted.type("x")
+        #expect(text.string.contains("x"))
+    }
 }
 #endif

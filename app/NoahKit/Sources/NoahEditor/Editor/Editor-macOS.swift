@@ -42,6 +42,7 @@ public struct Editor: NSViewRepresentable {
         // Assigning leaves the caret at the end. A text nobody has clicked in
         // starts with it at the top, where the text is showing.
         view.textView.setSelectedRange(NSRange(location: 0, length: 0))
+        view.vim = config.vim
         state?.setNeedsStats(text: view.textView.string, selectedRange: view.textView.selectedRange())
         state?.presentFindHandler = { [weak view] in
             view?.presentFind()
@@ -87,6 +88,7 @@ public struct Editor: NSViewRepresentable {
         if view.claimsTextKeys != config.claimsTextKeys {
             view.claimsTextKeys = config.claimsTextKeys
         }
+        view.vim = config.vim
     }
 
     public final class Coordinator: NSObject, NSTextViewDelegate {
@@ -99,12 +101,12 @@ public struct Editor: NSViewRepresentable {
         /// attention, so it reaches this text while the caret is in it and
         /// not otherwise: not from another view in the window, and not while
         /// the editor is covered.
-        let undoManager: UndoManager
+        let undoManager: EditorUndoManager
 
         @MainActor
         init(_ parent: Editor) {
             self.parent = parent
-            self.undoManager = UndoManager()
+            self.undoManager = EditorUndoManager()
         }
 
         public func undoManager(for view: NSTextView) -> UndoManager? {
@@ -118,8 +120,10 @@ public struct Editor: NSViewRepresentable {
         ) -> Bool {
             // nil replacement means an attributes-only change; and while a
             // rewrite is being applied, insertText re-enters this method —
-            // let the rewrite itself through untouched.
-            guard !isApplyingRewrite, let replacement = replacementString else {
+            // let the rewrite itself through untouched. A Vim command's edits
+            // aren't typing, and the rules leave them alone.
+            guard !isApplyingRewrite, (textView as? PaddedTextView)?.bypassesTypingRules != true,
+                  let replacement = replacementString else {
                 return true
             }
             let edit = PendingEdit(
@@ -149,6 +153,48 @@ public struct Editor: NSViewRepresentable {
             guard let tv = notification.object as? NSTextView else { return }
             parent.state?.setNeedsStats(text: tv.string, selectedRange: tv.selectedRange())
         }
+    }
+}
+
+/// The editor's undo history, which can keep one step open over several key presses.
+///
+/// Undo groups what changes in one event into one step. A step that is held takes in every
+/// change until it is let go, so that what is typed in Vim's insert mode is undone with the
+/// command that began it. Undo and Redo let it go first: an undo manager refuses to undo with
+/// a group still open.
+public final class EditorUndoManager: UndoManager {
+    private var isHolding = false
+
+    /// Starts a step that stays open until `releaseGroup`.
+    func holdGroup() {
+        guard !isHolding else { return }
+        // Opened by hand in an event, the group outlives the event: grouping by event closes
+        // only as many groups as it opened.
+        beginUndoGrouping()
+        isHolding = true
+    }
+
+    /// Ends the step `holdGroup` started. Does nothing when it has ended already.
+    func releaseGroup() {
+        guard isHolding else { return }
+        isHolding = false
+        if groupingLevel > 0 { endUndoGrouping() }
+    }
+
+    public override func undo() {
+        releaseGroup()
+        super.undo()
+    }
+
+    public override func redo() {
+        releaseGroup()
+        super.redo()
+    }
+
+    public override func removeAllActions() {
+        // The history is thrown away, and the open step with it.
+        isHolding = false
+        super.removeAllActions()
     }
 }
 
@@ -366,6 +412,22 @@ public final class EditorView: NSView {
         window.makeFirstResponder(nil)
     }
 
+    // MARK: Vim
+
+    /// Vim's keys for the text (`EditorConfig.vim`). Nil is the keys as the Mac
+    /// has them. Turning them off in insert mode leaves the caret where it is.
+    var vim: EditorVim? {
+        didSet {
+            guard let vim else {
+                textView.vim?.detach()
+                textView.vim = nil
+                return
+            }
+            if textView.vim == nil { textView.vim = VimController(textView: textView) }
+            textView.vim?.showCommands = vim.showCommands
+        }
+    }
+
     // MARK: Text keys
 
     /// Whether ⌘ and ⇧⌘ with an arrow key are the text's while the caret is in
@@ -421,6 +483,7 @@ public final class EditorView: NSView {
         // Lay out the visible region synchronously so a resize doesn't briefly
         // expose the scroll view's blank background while TextKit 2 catches up.
         layoutManager.textViewportLayoutController.layoutViewport()
+        textView.vim?.caretUpdate()
 
         // A width change re-wraps the whole document; warm the rest in the
         // background so scrolling and the document height are ready, not just the
@@ -480,7 +543,43 @@ final class PaddedTextView: NSTextView {
             if event.isARepeat || isLate { return }
             self.tookKeyboardAt = nil
         }
+        if let vim, vim.handle(event) { return }
         super.keyDown(with: event)
+    }
+
+    /// Reads the keys as Vim's when there is one (`EditorView.vim`).
+    var vim: VimController?
+
+    /// Whether edits are being made that the typing rules should leave alone: a
+    /// Vim command's, which nobody typed.
+    var bypassesTypingRules = false
+
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool) {
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelectingFlag)
+        // A drag is looked at once, when it is over.
+        if !stillSelectingFlag { vim?.selectionDidChange() }
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        vim?.caretUpdate()
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became { vim?.focusDidChange(isFocused: true) }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned { vim?.focusDidChange(isFocused: false) }
+        return resigned
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        vim?.caretUpdate()
     }
 
     /// The room kept on each side of the text: the padding, and with paper
@@ -535,6 +634,7 @@ final class PaddedTextView: NSTextView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         if paper != nil { insetsUpdate() }
+        vim?.caretUpdate()
     }
 
     override func draw(_ dirtyRect: NSRect) {

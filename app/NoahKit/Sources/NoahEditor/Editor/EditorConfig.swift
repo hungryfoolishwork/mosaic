@@ -2,6 +2,17 @@ import SwiftUI
 import SwiftTreeSitter
 import SwiftTreeSitterLayer
 
+/// What Vim's keys need from whoever shows the editor.
+public struct EditorVim {
+    /// Shows the app's commands, which `:` asks for. The editor has no command
+    /// line of its own.
+    public var showCommands: (() -> Void)?
+
+    public init(showCommands: (() -> Void)? = nil) {
+        self.showCommands = showCommands
+    }
+}
+
 public struct EditorConfig {
     public let language: LanguageConfiguration?
     public let layerConfiguration: LanguageLayer.Configuration
@@ -35,6 +46,11 @@ public struct EditorConfig {
     /// uses them for something of its own would otherwise take them from the
     /// editor. The Mac only: iOS already gives text the first say.
     public let claimsTextKeys: Bool
+
+    /// Vim's keys for the text: modes, motions and operators in place of the
+    /// Mac's own keys (`VimEngine` lists them). Nil for the keys as the Mac has
+    /// them. The Mac only, and only in text that can be edited.
+    public let vim: EditorVim?
 
     /// Whether the keyboard's typing assists — autocorrection and sentence
     /// auto-capitalization — apply (iOS only; macOS never rewrites what a
@@ -87,6 +103,7 @@ public struct EditorConfig {
         paper: EditorPaper? = nil,
         drawsBackground: Bool = true,
         claimsTextKeys: Bool = false,
+        vim: EditorVim? = nil,
         autocorrection: Bool? = nil,
         spellChecking: Bool? = nil,
         grammarChecking: Bool? = nil,
@@ -106,6 +123,7 @@ public struct EditorConfig {
         self.paper = paper
         self.drawsBackground = drawsBackground
         self.claimsTextKeys = claimsTextKeys
+        self.vim = vim
         self.isAutocorrectionEnabled = autocorrection ?? kind.isProse
         self.isSpellCheckingEnabled = spellChecking ?? kind.isProse
         self.isGrammarCheckingEnabled = grammarChecking ?? self.isSpellCheckingEnabled

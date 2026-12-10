@@ -6,6 +6,7 @@
 
 ## Done
 
+- [x] Vim Mode
 - [x] Enhance pane selection state
 - [x] Search and open file with Command+P
 - [x] Show as Text should be per-pane not app-wide.

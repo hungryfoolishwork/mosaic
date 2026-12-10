@@ -1,6 +1,7 @@
 import SwiftUI
 import NoahEditor
 import NoahProtocol
+import PaneKit
 
 /// Shows a file's text as it is written, to read and to change. Any file that reads as text can be shown
 /// this way, which makes it the way to see, and edit, the source of a file another viewer lays out.
@@ -25,6 +26,26 @@ struct TextViewer: FileViewer {
     func view(for file: OpenFile) -> some View {
         TextFileView(file: file)
     }
+
+    #if os(macOS)
+    /// "Vim Mode" turns Vim's keys on and off, with a tick beside it while they are on.
+    func commands(in state: AppState) -> [PaneCommand] {
+        var command = PaneCommand(
+            id: "editor.vimMode", title: "Vim Mode", icon: .symbol("keyboard"),
+            keywords: ["vi", "keys", "motions", "modal", "editor"]
+        ) {
+            state.vimMode.toggle()
+        }
+        command.isChosen = state.vimMode
+        return [command]
+    }
+
+    func menuItems(in state: AppState) -> some View {
+        @Bindable var state = state
+
+        Toggle("Vim Mode", isOn: $state.vimMode)
+    }
+    #endif
 }
 
 /// A file in the editor. The editing belongs to the pane's view of the file: it is made when the file is
@@ -38,13 +59,20 @@ private struct TextFileView: View {
     /// Nil until the file has been looked at.
     @State private var editing: FileEditing?
 
+    /// Vim's keys for the editor while they are on. Its `:` shows the palette, where the app's commands are.
+    private var vim: EditorVim? {
+        guard state.vimMode else { return nil }
+        let store = file.pane.store
+        return EditorVim { store.togglePalette() }
+    }
+
     var body: some View {
         Group {
             if let editing, editing.isLoaded {
                 if editing.hasText {
                     FileEditorView(
                         editing: editing, type: file.info.type, inset: FileMetrics.inset(for: horizontalSizeClass),
-                        hasKeys: hasKeys
+                        hasKeys: hasKeys, vim: vim
                     )
                 } else {
                     FileUnavailableView(name: file.name)
@@ -137,6 +165,8 @@ private struct FileEditorView: View {
     let inset: CGFloat
     /// Whether keys pressed in the window are for this file's pane.
     let hasKeys: Bool
+    /// Vim's keys, when the person has them on.
+    let vim: EditorVim?
 
     @State private var editor = EditorState()
 
@@ -163,7 +193,7 @@ private struct FileEditorView: View {
         return EditorConfig(
             kind: kind, theme: theme(for: kind),
             padding: EdgeInsets(top: inset, leading: inset, bottom: inset, trailing: inset),
-            drawsBackground: false, claimsTextKeys: true, autocorrection: isProse, spellChecking: isProse,
+            drawsBackground: false, claimsTextKeys: true, vim: vim, autocorrection: isProse, spellChecking: isProse,
             editable: editing.isEditable
         )
     }

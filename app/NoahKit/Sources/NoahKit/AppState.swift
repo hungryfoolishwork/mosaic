@@ -35,6 +35,12 @@ public final class AppState {
         didSet { defaults?.set(markdownTheme.id, forKey: Self.themeKey) }
     }
 
+    /// Whether files are edited with Vim's keys: modes, motions and operators in place of the Mac's own keys.
+    /// The Mac only.
+    public var vimMode: Bool {
+        didSet { defaults?.set(vimMode, forKey: Self.vimKey) }
+    }
+
     /// How long typing in a file has to pause before the file is saved.
     var saveDelay: Duration = .seconds(1)
 
@@ -117,6 +123,7 @@ public final class AppState {
         self.hosts = hosts
         self.remote = remote
         self.markdownTheme = .named(defaults?.string(forKey: Self.themeKey))
+        self.vimMode = defaults?.bool(forKey: Self.vimKey) ?? false
 
         let session = HostSession(deviceName: Self.deviceName)
         self.session = session
@@ -657,6 +664,7 @@ public final class AppState {
     private static let knownKey = "workspaces.known"
     private static let hostsKey = "hosts.known"
     private static let themeKey = "markdown.theme"
+    private static let vimKey = "editor.vimMode"
     private let defaults: UserDefaults?
     private let saveDebouncer = Debouncer(delay: .milliseconds(500))
 

@@ -323,7 +323,7 @@ import Testing
         try #require(state.fileCommands(for: file).first { $0.title == "Show as Text" }).action()
         let shown = try #require(state.focusedFile)
         #expect(shown.viewer.id == "text")
-        #expect(state.fileCommands(for: shown).map(\.title) == ["Show as Markdown", "Show as Quick Look"])
+        #expect(state.fileCommands(for: shown).map(\.title) == ["Vim Mode", "Show as Markdown", "Show as Quick Look"])
 
         // The commands are the focused pane's. Beside a pane showing the file as text, a pane that reads it
         // offers what a reading pane does, and its command changes that pane.
