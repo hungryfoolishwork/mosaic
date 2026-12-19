@@ -123,8 +123,12 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                     }
                     let isMinimized = tab.float(pane.id)?.isMinimized == true
                     let description = description(of: pane)
-                    // A floating pane with focus has no ring: its shadow already sets it apart.
-                    let outline: PaneOutline = tab.focusedPaneID != pane.id ? .faint : level != nil ? .strong : .focused
+                    let hasFocus = tab.focusedPaneID == pane.id
+                    // A floating pane with focus has a firmer edge, to go with its shadow.
+                    let outline: PaneOutline = hasFocus && level != nil ? .strong : .faint
+                    // What is in the panes without focus is dimmed, which is how the one with it is told apart.
+                    // Not in one on its way to its chip, which gives up the focus as it sets off.
+                    let isDimmed = tab.focusedPaneID != nil && !hasFocus && !isMinimized
                     PanePlacement(
                         paneID: pane.id, frame: frame, bounds: bounds, isFloating: level != nil,
                         outline: outline, surface: description.surface,
@@ -146,6 +150,7 @@ struct PaneSplitView<Route: PaneRoute, Content: View>: View {
                                 store.movePane(pane.id, beside: target.paneID, direction: target.direction)
                             }
                         }
+                        .paneDimmed(isDimmed, surface: description.surface)
                         .overlay {
                             // A wash rather than opacity: fading the card would let its outline's shadow show
                             // through, and can't fade content drawn by AppKit views.

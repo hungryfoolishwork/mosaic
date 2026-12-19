@@ -5,8 +5,8 @@ enum PaneMetrics {
     /// The space around the window's edge and between neighboring panes.
     static let gutter: CGFloat = 8
     static let paneRadius: CGFloat = 8
-    /// How wide the ring around the pane with focus is. It is drawn outside the pane's edge, in the gutter.
-    static let focusRingWidth: CGFloat = 2
+    /// How far what is in a pane without focus fades into the pane's surface, from 0 to 1.
+    static let dimming: Double = 0.4
     /// The height of a pane's title bar.
     static let titleBarHeight: CGFloat = 36
     /// The top bar is as tall as a pane's title bar and starts at the same corner of the window, so the window
@@ -76,9 +76,6 @@ extension Color {
 
     static let paneSeparator = Color.primary.opacity(0.1)
 
-    /// The ring around the pane with focus.
-    static let paneFocusRing = Color.indigo
-
     /// The fill behind the tab bar and the palette's field.
     static let paneWell = Color.primary.opacity(0.05)
 
@@ -101,7 +98,7 @@ extension Color {
 extension View {
 
     /// Fills `shape` with the surface color behind the view and draws a hairline outline around it. `fill`
-    /// takes the surface color's place. A focused outline is a ring around the surface.
+    /// takes the surface color's place.
     ///
     /// A floating pane's surface is see-through, with what is beneath it blurred, and a shadow lifts it off the
     /// panes it is over. `floating` is how much of that the surface is, from 0 to 1, and `solid` how much of
@@ -138,20 +135,11 @@ extension View {
                 .transition(.identity)
             }
             if solid > 0 {
-                ZStack {
-                    shape
-                        .fill(fill)
-                        .shadow(color: .black.opacity(outline.shadowOpacity), radius: 0.5)
-                    if outline == .focused {
-                        // From the surface's edge outward, so the ring takes no room from what is inside.
-                        shape
-                            .inset(by: -PaneMetrics.focusRingWidth)
-                            .strokeBorder(Color.paneFocusRing, lineWidth: PaneMetrics.focusRingWidth)
-                            .transition(.identity)
-                    }
-                }
-                .opacity(solid)
-                .transition(.identity)
+                shape
+                    .fill(fill)
+                    .shadow(color: .black.opacity(outline.shadowOpacity), radius: 0.5)
+                    .opacity(solid)
+                    .transition(.identity)
             }
         }
         .overlay {
@@ -164,6 +152,23 @@ extension View {
 }
 
 extension View {
+
+    /// Dims what is in the view a little, as what is in a pane without focus is, so the pane with focus stands
+    /// out from the rest. `surface` is the color behind the view, which stays as it is: only what is drawn on
+    /// it fades.
+    ///
+    /// A wash of the surface's color over the view rather than opacity, which can't fade content drawn by
+    /// AppKit views.
+    func paneDimmed(_ isDimmed: Bool, surface: Color? = nil) -> some View {
+        overlay {
+            Rectangle()
+                .fill(surface ?? Color.paneSurface)
+                .opacity(isDimmed ? PaneMetrics.dimming : 0)
+                .animation(.easeInOut(duration: 0.1), value: isDimmed)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
 
     /// Draws the view for a light or a dark setting whatever is around it. Nil leaves it as it is. The view
     /// is the same one either way, so it keeps its state when the setting comes or goes.
@@ -199,29 +204,24 @@ private struct PaneIdealWidthCap: Layout {
 
 /// How strongly a surface is outlined.
 enum PaneOutline {
-    /// A pane that doesn't have focus.
+    /// A pane in the split, and a floating pane that doesn't have focus.
     case faint
-    /// A surface that stands out from the ones beside it: the selected tab, and a floating pane with focus,
-    /// which its shadow already sets apart.
+    /// A surface that stands out from the ones beside it: the selected tab, and a floating pane with focus.
     case strong
-    /// A pane in the split with focus. It has a ring around it.
-    case focused
     /// A pane with no outline.
     case none
 
     var shadowOpacity: Double {
         switch self {
         case .faint: 0.3
-        // The ring covers a focused pane's hairline in light mode.
-        case .strong, .focused: 1
+        case .strong: 1
         case .none: 0
         }
     }
 
     var edgeOpacity: Double {
         switch self {
-        // Inside the ring a strong edge would read as a second ring.
-        case .faint, .focused: 0.06
+        case .faint: 0.06
         case .strong: 0.2
         case .none: 0
         }
